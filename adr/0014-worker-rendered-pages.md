@@ -1,6 +1,6 @@
 # 0014: The Worker may render HTML pages outside /api
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 - Supersedes in part: [ADR 0004](0004-apis.md) (every Worker route is JSON and lives under `/api/*`; one file per API) and [ADR 0005](0005-cloudflare-workers-deployment.md) item 1 (`run_worker_first` is only `/api/*`)
 

@@ -1,6 +1,6 @@
 # 0012: Stateful APIs store data in one D1 database
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 
 ## Context
