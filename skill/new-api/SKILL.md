@@ -62,12 +62,12 @@ Rules are in [ADR 0004](../../adr/0004-apis.md); [0002](../../adr/0002-no-web-bu
 - **Caching:** add `Cache-Control: public, max-age=...` only when the response is deterministic for the URL. If it depends on the current time or other changing state, send `Cache-Control: no-store`.
 - **Request id:** Cloudflare sends one in the `cf-ray` request header. It is not guaranteed unique and is absent locally, so use `crypto.randomUUID()` where true uniqueness is needed.
 - **CORS:** off unless wanted; then `app.use("*", cors())`.
-- **Auth:** none. Every route is public, including ones that write. Anything needing protection needs its own ADR first.
+- **Auth:** none by default; every route is public, including ones that write. To require a signed-in user, use `requireUser` from `api/auth-lib/session.ts` ([ADR 0013](../../adr/0013-passkey-authentication.md)): `app.use("*", requireUser)`, then `c.get("auth").user`. Type the app as `new Hono<Env>()` with `Env` from the same module.
 - **Shared logic with a page:** a plain `.js` ES module in `web/<name>/` with JSDoc types, imported as `../web/<name>/x.js`. Wrangler bundles it for the Worker; the page loads it as-is. Add `web/<name>/x.js` to `include` in `tsconfig.json` so `checkJs` covers it.
 
 ## Needs storage or secrets
 
-Storage is **not yet decided** (ADR 0004, Open). Before the first stateful API, stop and propose a new ADR covering which services, shared versus per-API resources, and preview isolation. Then, per binding:
+Storage is **D1** ([ADR 0012](../../adr/0012-d1-storage.md), Proposed): one shared database, binding `DB`, tables prefixed by feature, numbered SQL files in `migrations/` applied before each deploy, and a separate preview database. KV, R2 and Durable Objects still need their own ADR before first use. Per binding:
 
 1. Add the binding to `wrangler.jsonc` **and** a matching entry under `previews` pointing at test resources, never production ones. Previews do not inherit production bindings or vars.
 2. Run `npm run types`; type the app as `new Hono<{ Bindings: Env }>()`.
