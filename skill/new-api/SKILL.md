@@ -77,6 +77,10 @@ Storage is **D1** ([ADR 0012](../../adr/0012-d1-storage.md), Proposed): one shar
 6. The namespace or database must exist before the first deploy. Create it by hand and note the steps in the PR.
 7. Two bindings edits in `wrangler.jsonc` can conflict between sessions; keep both.
 
+## Worker-rendered pages
+
+A page that depends on the visitor's session is a Hono sub-app served at `/<name>/` rather than a static `web/` page: follow [ADR 0014](../../adr/0014-worker-rendered-pages.md), and `api/account.ts` as the example. Add `/<name>` and `/<name>/*` to `assets.run_worker_first`.
+
 ## Do not
 
 - Add a second Worker or a `wrangler.jsonc` per API.
