@@ -1,0 +1,124 @@
+// Database schema, applied by the Worker itself (ADR 0012). There is no deploy-time migration step:
+// the first request that needs the database in each Worker instance runs `ensureSchema`, so production,
+// every preview branch and local dev set themselves up.
+//
+// Rules for MIGRATIONS:
+//   - Append only. Never edit or reorder a migration that has shipped; add a new one.
+//   - Write statements idempotently where SQLite allows (CREATE ... IF NOT EXISTS, INSERT OR IGNORE). Two
+//     instances can race to apply the same migration; a migration is one atomic batch, and a loser whose
+//     batch fails is fine if the winner has recorded the migration (ALTER TABLE ADD COLUMN relies on this).
+//   - Be backwards compatible with the code still serving traffic: add, don't rename or drop in the same release.
+//   - Tables are prefixed by feature (ADR 0012).
+
+export interface Migration {
+  /** Sortable, unique, never reused: `NNNN_name`. */
+  id: string;
+  statements: string[];
+}
+
+export const MIGRATIONS: Migration[] = [
+  {
+    // Passkey accounts (ADR 0013). Times are epoch milliseconds.
+    id: "0001_auth",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS auth_users (
+  id          TEXT PRIMARY KEY,
+  username    TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  created_at  INTEGER NOT NULL
+)`,
+      `CREATE TABLE IF NOT EXISTS auth_passkeys (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES auth_users(id),
+  public_key      TEXT NOT NULL,
+  counter         INTEGER NOT NULL DEFAULT 0,
+  transports      TEXT NOT NULL DEFAULT '[]',
+  aaguid          TEXT NOT NULL DEFAULT '',
+  device_type     TEXT NOT NULL DEFAULT '',
+  backed_up       INTEGER NOT NULL DEFAULT 0,
+  nickname        TEXT NOT NULL,
+  created_at      INTEGER NOT NULL,
+  last_used_at    INTEGER,
+  deactivated_at  INTEGER
+)`,
+      `CREATE INDEX IF NOT EXISTS auth_passkeys_user ON auth_passkeys(user_id)`,
+      `CREATE TABLE IF NOT EXISTS auth_challenges (
+  id          TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL,
+  user_id     TEXT,
+  challenge   TEXT NOT NULL,
+  data        TEXT NOT NULL DEFAULT '{}',
+  expires_at  INTEGER NOT NULL
+)`,
+      `CREATE TABLE IF NOT EXISTS auth_sessions (
+  id_hash         TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES auth_users(id),
+  method          TEXT NOT NULL,
+  created_at      INTEGER NOT NULL,
+  last_seen_at    INTEGER NOT NULL,
+  expires_at      INTEGER NOT NULL,
+  unlocked_until  INTEGER NOT NULL,
+  ip              TEXT NOT NULL DEFAULT '',
+  user_agent      TEXT NOT NULL DEFAULT '',
+  revoked_at      INTEGER,
+  revoked_reason  TEXT
+)`,
+      `CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions(user_id)`,
+      `CREATE TABLE IF NOT EXISTS auth_backup_codes (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     TEXT NOT NULL REFERENCES auth_users(id),
+  code_hash   TEXT NOT NULL,
+  batch       INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,
+  used_at     INTEGER
+)`,
+      `CREATE INDEX IF NOT EXISTS auth_backup_codes_user ON auth_backup_codes(user_id)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS auth_backup_codes_hash ON auth_backup_codes(user_id, code_hash)`,
+      `CREATE TABLE IF NOT EXISTS auth_events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     TEXT,
+  kind        TEXT NOT NULL,
+  detail      TEXT NOT NULL DEFAULT '',
+  ip          TEXT NOT NULL DEFAULT '',
+  user_agent  TEXT NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL
+)`,
+      `CREATE INDEX IF NOT EXISTS auth_events_user ON auth_events(user_id, id)`,
+      `CREATE INDEX IF NOT EXISTS auth_events_ip ON auth_events(ip, created_at)`,
+    ],
+  },
+];
+
+const ready = new WeakMap<object, Promise<void>>();
+
+/** Applies pending migrations once per database binding per Worker instance. Safe to call on every request. */
+export function ensureSchema(db: D1Database): Promise<void> {
+  const existing = ready.get(db);
+  if (existing) return existing;
+  const p = applyMigrations(db).then(() => undefined, (err) => {
+    ready.delete(db); // try again on the next request
+    throw err;
+  });
+  ready.set(db, p);
+  return p;
+}
+
+export async function applyMigrations(db: D1Database, migrations: Migration[] = MIGRATIONS): Promise<string[]> {
+  await db.prepare("CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)").run();
+  const done = new Set((await db.prepare("SELECT id FROM schema_migrations").all<{ id: string }>()).results.map((r) => r.id));
+  const applied: string[] = [];
+  for (const m of migrations) {
+    if (done.has(m.id)) continue;
+    try {
+      await db.batch([
+        ...m.statements.map((s) => db.prepare(s)),
+        db.prepare("INSERT OR IGNORE INTO schema_migrations (id, applied_at) VALUES (?, ?)").bind(m.id, Date.now()),
+      ]);
+      applied.push(m.id);
+    } catch (err) {
+      // The batch is atomic, so if another instance applied this migration first it is recorded now: not an error.
+      const row = await db.prepare("SELECT id FROM schema_migrations WHERE id = ?").bind(m.id).first();
+      if (!row) throw err;
+    }
+  }
+  return applied;
+}

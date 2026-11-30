@@ -62,20 +62,24 @@ Rules are in [ADR 0004](../../adr/0004-apis.md); [0002](../../adr/0002-no-web-bu
 - **Caching:** add `Cache-Control: public, max-age=...` only when the response is deterministic for the URL. If it depends on the current time or other changing state, send `Cache-Control: no-store`.
 - **Request id:** Cloudflare sends one in the `cf-ray` request header. It is not guaranteed unique and is absent locally, so use `crypto.randomUUID()` where true uniqueness is needed.
 - **CORS:** off unless wanted; then `app.use("*", cors())`.
-- **Auth:** none. Every route is public, including ones that write. Anything needing protection needs its own ADR first.
+- **Auth:** none by default; every route is public, including ones that write. To require a signed-in user, use `requireUser` from `api/auth-lib/session.ts` ([ADR 0013](../../adr/0013-passkey-authentication.md)): `app.use("*", requireUser)`, then `c.get("auth").user`. Type the app as `new Hono<Env>()` with `Env` from the same module.
 - **Shared logic with a page:** a plain `.js` ES module in `web/<name>/` with JSDoc types, imported as `../web/<name>/x.js`. Wrangler bundles it for the Worker; the page loads it as-is. Add `web/<name>/x.js` to `include` in `tsconfig.json` so `checkJs` covers it.
 
 ## Needs storage or secrets
 
-Storage is **not yet decided** (ADR 0004, Open). Before the first stateful API, stop and propose a new ADR covering which services, shared versus per-API resources, and preview isolation. Then, per binding:
+Storage is **D1** ([ADR 0012](../../adr/0012-d1-storage.md), Proposed): one shared database, binding `DB`, tables prefixed by feature, a numbered migration list in `api/db/schema.ts` that the Worker applies itself on first use, and a separate preview database. KV, R2 and Durable Objects still need their own ADR before first use. Per binding:
 
 1. Add the binding to `wrangler.jsonc` **and** a matching entry under `previews` pointing at test resources, never production ones. Previews do not inherit production bindings or vars.
 2. Run `npm run types`; type the app as `new Hono<{ Bindings: Env }>()`.
 3. In tests, pass a stub env as the third argument: `app.request(path, init, { MY_KV: fakeKv })`.
-4. D1: add `migrations/` and decide how they are applied (Workers Builds runs only `wrangler deploy`); add `migrations/` to the dashboard watch paths. Durable Objects: the class must be exported from `api/index.ts`, with a `migrations` block in `wrangler.jsonc`.
+4. D1: append a migration to `MIGRATIONS` in `api/db/schema.ts` (never edit a shipped one; idempotent statements; tables prefixed by feature) and call `ensureSchema(c.env.DB)` before the first query, for example in a middleware. No dashboard step. Durable Objects: the class must be exported from `api/index.ts`, with a `migrations` block in `wrangler.jsonc`.
 5. Secrets: never committed. `wrangler secret put` for production, `.dev.vars` (gitignored) locally.
 6. The namespace or database must exist before the first deploy. Create it by hand and note the steps in the PR.
 7. Two bindings edits in `wrangler.jsonc` can conflict between sessions; keep both.
+
+## Worker-rendered pages
+
+A page that depends on the visitor's session is a Hono sub-app served at `/<name>/` rather than a static `web/` page: follow [ADR 0014](../../adr/0014-worker-rendered-pages.md), and `api/account.ts` as the example. Add `/<name>` and `/<name>/*` to `assets.run_worker_first`.
 
 ## Do not
 

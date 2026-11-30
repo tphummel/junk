@@ -15,6 +15,9 @@ How the site (`web/`), API (`api/`) and Docker image projects are built and ship
 | [0009](0009-style-sheets.md) | Style sheets: a named, hand-designed look in `web/styles/<name>/` with a sheet other pages can link and a storybook page that documents it |
 | [0010](0010-page-version-string.md) | Every webpage shows a version string (an ISO UTC timestamp to the second, `2026-11-22T14:37:09Z`) in `#version` at the end of the page, rewritten by hand with any change to the page |
 | [0011](0011-web-project-data-management.md) | Browser-stored page data: one JSON export/import format, a weekly backup reminder with last backup time, an `id`, time and UTC offset on each record, and location opted into through the browser's permission prompt where the use case needs it |
+| [0012](0012-d1-storage.md) | Stateful APIs use one D1 database (`DB`) with feature-prefixed tables, numbered migrations applied before every deploy, and a separate preview database |
+| [0013](0013-passkey-authentication.md) | Passkey accounts for junk.tomhummel.com in the existing Worker: server-side sessions, two active passkeys, backup codes, and server-rendered `/account/` pages |
+| [0014](0014-worker-rendered-pages.md) | The Worker may render HTML at `/<name>/` (outside `/api`) for session-dependent pages: escaped by construction, `no-store`, POST-redirect-GET with cross-site write checks; partly supersedes 0004 and 0005 |
 
 ## Adding one
 

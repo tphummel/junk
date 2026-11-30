@@ -25,6 +25,17 @@ npm run typecheck && npm test  # CI runs both on PRs
 
 Pages that import ES modules need the dev server; they do not load from `file://`.
 
+### Passkey accounts (`/account/`)
+
+[ADR 0013](adr/0013-passkey-authentication.md); storage is [ADR 0012](adr/0012-d1-storage.md). Passkeys are bound to the relying party `junk.tomhummel.com`, so for local work:
+
+```sh
+echo 'RP_ID=localhost' > .dev.vars                 # gitignored; overrides the var in wrangler.jsonc
+npx wrangler dev --local-upstream localhost:8787   # without this, dev rewrites the host to junk.tomhummel.com
+```
+
+The Worker creates its own tables on the first request ([ADR 0012](adr/0012-d1-storage.md)); there is nothing to migrate by hand. Open `http://localhost:8787/account/signup`. Chrome DevTools → WebAuthn can add a virtual authenticator if you have no passkey provider. Other routes can require a signed-in user with `requireUser` from `api/auth-lib/session.ts`.
+
 ## Working here
 
 - Work on a branch and open a PR; don't push to `main`.
