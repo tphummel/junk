@@ -34,7 +34,7 @@ echo 'RP_ID=localhost' > .dev.vars                 # gitignored; overrides the v
 npx wrangler dev --local-upstream localhost:8787   # without this, dev rewrites the host to junk.tomhummel.com
 ```
 
-The Worker creates its own tables on the first request ([ADR 0012](adr/0012-d1-storage.md)); there is nothing to migrate by hand. Open `http://localhost:8787/account/signup`. Chrome DevTools → WebAuthn can add a virtual authenticator if you have no passkey provider. To protect an API, make `app.use("*", protect)` its first line ([ADR 0015](adr/0015-protecting-apis.md)); only account ids in the `ALLOWED_USERS` var (shown on `/account/`) get through.
+The Worker creates its own tables on the first request ([ADR 0012](adr/0012-d1-storage.md)); there is nothing to migrate by hand. Open `http://localhost:8787/account/signup`. Chrome DevTools → WebAuthn can add a virtual authenticator if you have no passkey provider. An API can require sign-in with `app.use("*", requireUser)` as its first line ([ADR 0015](adr/0015-requiring-sign-in.md)). That is authentication only; any account passes, so authorization is up to the API.
 
 ## Working here
 

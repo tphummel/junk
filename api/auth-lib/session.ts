@@ -114,13 +114,6 @@ export async function loadAuth(c: Ctx, now = Date.now()): Promise<Auth | null> {
   return auth;
 }
 
-/** Any signed-in user, no allowlist. Not an authorization check: signup may be open. Use `protect` for APIs. */
-export const requireUser: MiddlewareHandler<Env> = async (c, next) => {
-  const auth = await loadAuth(c);
-  if (!auth) return c.json({ error: "sign in at /account/login" }, 401);
-  await next();
-};
-
 /** A 403 response if this is a write that a browser sent from another site, else null. */
 function crossSiteRefusal(c: Ctx): Response | null {
   const method = c.req.method;
@@ -142,25 +135,18 @@ export const sameOriginWrites: MiddlewareHandler<Env> = async (c, next) => {
   await next();
 };
 
-/** The ids in ALLOWED_USERS, lowercased. Unset or empty is an empty set: nobody is allowed (fails closed). */
-export function allowedUserIds(env: AuthEnv): Set<string> {
-  return new Set((env.ALLOWED_USERS ?? "").split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean));
-}
-
 /**
- * Protects an API (ADR 0015): `app.use("*", protect)` as the first line of its sub-app, then read
- * `c.get("auth")` in handlers. 401 JSON when signed out, 403 JSON when signed in but not in
- * ALLOWED_USERS, cross-site writes refused, responses never cacheable. No redirects, no CORS.
+ * Authentication guard for an API (ADR 0015): `app.use("*", requireUser)` as the first line of its
+ * sub-app, then read `c.get("auth")` in handlers. 401 JSON when there is no valid session, cross-site
+ * writes refused, responses never cacheable. No redirects, no CORS. It says who is calling, never
+ * what they may do: authorization is up to the API.
  */
-export const protect: MiddlewareHandler<Env> = async (c, next) => {
+export const requireUser: MiddlewareHandler<Env> = async (c, next) => {
   const refused = crossSiteRefusal(c);
   if (refused) return refused;
   c.header("Cache-Control", "private, no-store");
   const auth = await loadAuth(c);
   if (!auth) return c.json({ error: "sign in at /account/login" }, 401);
-  if (!allowedUserIds(c.env).has(auth.user.id.toLowerCase())) {
-    return c.json({ error: "this account is not allowed to use this API" }, 403);
-  }
   await next();
-  c.header("Cache-Control", "private, no-store"); // a handler cannot make a protected response public
+  c.header("Cache-Control", "private, no-store"); // a handler cannot make a signed-in response public
 };

@@ -56,8 +56,6 @@ test("the passkey list shows each key, escapes names, and offers add and identif
   assert.match(html, /data-passkey="add"/);
   assert.match(html, /Sign out \(tom\)/);
   assert.match(html, /iCloud Keychain/);
-  const id = (await (await b.request("/api/auth/me")).json()).user.id;
-  assert.ok(html.includes(`<code>${id}</code>`), "the account id is shown for access lists");
 });
 
 test("deactivating needs an unlock, leaves a tombstone, and the tombstone cannot sign in", async () => {

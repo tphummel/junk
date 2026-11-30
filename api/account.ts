@@ -191,7 +191,6 @@ app.get("/", async (c) => {
     flash: flash(c),
     body: h`<h1>Passkeys</h1>
       <p>Signed in as <strong>${auth.user.username}</strong> with ${auth.recovery ? "a backup code (recovery session)" : "a passkey"}.</p>
-      <p class="muted">Account id (for access lists): <code>${auth.user.id}</code></p>
       ${lock}
       <p>You have <strong>${active.length} of ${store.MAX_ACTIVE_PASSKEYS}</strong> active passkeys. Deactivated passkeys stay here as tombstones and can never sign in again.
         ${active.length < 2 ? "Keep a second passkey on another device so losing one does not lock you out." : "Deactivate one to make room for a new one."}</p>

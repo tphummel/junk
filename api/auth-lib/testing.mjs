@@ -129,13 +129,13 @@ export class SoftAuthenticator {
 export const HOST = "junk.tomhummel.com";
 export const ORIGIN = `https://${HOST}`;
 
-export function setup({ signup = "open", rpId = HOST, allowedUsers = "", mount } = {}) {
+export function setup({ signup = "open", rpId = HOST, mount } = {}) {
   const DB = createD1();
-  const env = { DB, RP_ID: rpId, RP_NAME: "junk", SIGNUP: signup, ALLOWED_USERS: allowedUsers };
+  const env = { DB, RP_ID: rpId, RP_NAME: "junk", SIGNUP: signup };
   const app = new Hono();
   app.route("/account/", account);
   app.route("/api/auth", auth);
-  mount?.(app); // extra routes under test, e.g. a sample protected API
+  mount?.(app); // extra routes under test, e.g. a sample API using requireUser
   const sql = DB.raw;
 
   class Browser {
