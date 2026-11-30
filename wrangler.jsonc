@@ -23,11 +23,12 @@
   // entries here that point at test resources. See
   // https://developers.cloudflare.com/workers/previews/configuration/
   "previews": {
-    "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk (preview)", "SIGNUP": "open" },
+    "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk (preview)", "SIGNUP": "open", "ALLOWED_USERS": "" },
     "d1_databases": [{ "binding": "DB", "database_name": "junk-preview", "database_id": "18178a4e-4ae5-4e56-b963-e470dcbc9784" }]
   },
   // Passkey auth (ADR 0013). Passkeys are bound to RP_ID for good; override with RP_ID=localhost in .dev.vars.
-  "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk", "SIGNUP": "open" },
+  // ALLOWED_USERS (ADR 0015): account ids (shown on /account/) allowed through `protect`. Empty allows nobody. Previews have their own accounts, so set theirs in the previews block above.
+  "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk", "SIGNUP": "open", "ALLOWED_USERS": "" },
   // One D1 database (ADR 0012). Create it by hand: `npx wrangler d1 create junk`, then put the id here.
   // The Worker creates and migrates its own tables on first use (api/db/schema.ts); nothing runs at deploy time.
   "d1_databases": [{ "binding": "DB", "database_name": "junk", "database_id": "5f0f0d17-1c67-4426-91fa-e61c868929ec" }]

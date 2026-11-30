@@ -182,7 +182,7 @@ for (const form of document.querySelectorAll('form[data-passkey]')) {
 }
 `;
 
-export const VERSION = "2026-11-30T06:47:33Z";
+export const VERSION = "2026-11-30T07:46:37Z";
 
 export interface PageOpts {
   title: string;

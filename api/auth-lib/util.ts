@@ -5,6 +5,8 @@ export type AuthEnv = {
   RP_ID: string;
   RP_NAME?: string;
   SIGNUP?: string;
+  /** User ids (comma or space separated) allowed through `protect` (ADR 0015). Unset or empty allows nobody. */
+  ALLOWED_USERS?: string;
 };
 
 const enc = new TextEncoder();
