@@ -24,7 +24,7 @@
   // https://developers.cloudflare.com/workers/previews/configuration/
   "previews": {
     "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk (preview)", "SIGNUP": "open" },
-    "d1_databases": [{ "binding": "DB", "database_name": "junk-preview" }]
+    "d1_databases": [{ "binding": "DB", "database_name": "junk-preview", "database_id": "18178a4e-4ae5-4e56-b963-e470dcbc9784" }]
   },
   // Passkey auth (ADR 0013). Passkeys are bound to RP_ID for good; override with RP_ID=localhost in .dev.vars.
   "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk", "SIGNUP": "open" },
