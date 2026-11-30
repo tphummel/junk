@@ -29,6 +29,6 @@
   // Passkey auth (ADR 0013). Passkeys are bound to RP_ID for good; override with RP_ID=localhost in .dev.vars.
   "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk", "SIGNUP": "open" },
   // One D1 database (ADR 0012). Create it by hand: `npx wrangler d1 create junk`, then put the id here. Migrations are in migrations/.
-  "d1_databases": [{ "binding": "DB", "database_name": "junk" }]
+  "d1_databases": [{ "binding": "DB", "database_name": "junk", "database_id": "5f0f0d17-1c67-4426-91fa-e61c868929ec" }]
   // Other bindings (KV, R2, Durable Objects) get added here as APIs need them.
 }
