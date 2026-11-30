@@ -77,6 +77,10 @@ Storage is **D1** ([ADR 0012](../../adr/0012-d1-storage.md), Proposed): one shar
 6. The namespace or database must exist before the first deploy. Create it by hand and note the steps in the PR.
 7. Two bindings edits in `wrangler.jsonc` can conflict between sessions; keep both.
 
+## Per-user data
+
+An API that keeps data owned by each user ([ADR 0016](../../adr/0016-owner-scoped-data.md)) uses `requireUser`, takes the owner only from `c.get("auth").user.id`, looks records up by owner and id together (404 for someone else's), and stores them in shared D1 (`app_<name>_*` tables with a `user_id` column; the default) or a Durable Object per user (`getByName(user.id)`). It must call `registerUserData({ name, export, delete })` from `api/auth-lib/user-data.ts` so `/account/data` can export and delete the data, set a per-user cap, and test isolation between two users (see `api/user-data.test.mjs`).
+
 ## Worker-rendered pages
 
 A page that depends on the visitor's session is a Hono sub-app served at `/<name>/` rather than a static `web/` page: follow [ADR 0014](../../adr/0014-worker-rendered-pages.md), and `api/account.ts` as the example. Add `/<name>` and `/<name>/*` to `assets.run_worker_first`.

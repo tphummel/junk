@@ -274,3 +274,17 @@ export async function tooManyFailures(db: D1Database, userId: string | null, ip:
   }
   return false;
 }
+
+// ---- account deletion ----
+
+/** Removes the account and everything the auth tables hold for it, children first, in one atomic batch. */
+export async function deleteAccount(db: D1Database, userId: string): Promise<void> {
+  await db.batch([
+    db.prepare("DELETE FROM auth_backup_codes WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM auth_sessions WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM auth_challenges WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM auth_events WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM auth_passkeys WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM auth_users WHERE id = ?").bind(userId),
+  ]);
+}

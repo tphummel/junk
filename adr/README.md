@@ -19,6 +19,7 @@ How the site (`web/`), API (`api/`) and Docker image projects are built and ship
 | [0013](0013-passkey-authentication.md) | Passkey accounts for junk.tomhummel.com in the existing Worker: server-side sessions, two active passkeys, backup codes, and server-rendered `/account/` pages |
 | [0014](0014-worker-rendered-pages.md) | The Worker may render HTML at `/<name>/` (outside `/api`) for session-dependent pages: escaped by construction, `no-store`, POST-redirect-GET with cross-site write checks; partly supersedes 0004 and 0005 |
 | [0015](0015-requiring-sign-in.md) | An `api/` route requires sign-in with one line, `app.use("*", requireUser)`: 401 JSON if signed out, identity in `c.get("auth")`, never cached, no CORS, cross-site writes refused; authentication only, authorization is each API's job; partly supersedes 0004 item 5 |
+| [0016](0016-owner-scoped-data.md) | Per-user data: ownership is the authorization (owner from `user.id` only, look up by owner and id, 404 for others), stored in shared D1 or a Durable Object per user, and every app must register export and delete for the account's Your data page; extends 0012 and 0015 |
 
 ## Adding one
 
