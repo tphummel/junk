@@ -1,5 +1,6 @@
 // Server-side sessions (ADR 0013): the cookie is a random token, the database keeps only its SHA-256.
 import type { Context, MiddlewareHandler } from "hono";
+import { ensureSchema } from "../db/schema.ts";
 import * as store from "./store.ts";
 import { DAY, MINUTE, randomToken, sha256Hex, type AuthEnv } from "./util.ts";
 
@@ -21,6 +22,12 @@ export interface Auth {
   unlocked: boolean;
   recovery: boolean;
 }
+
+/** First middleware of every auth route: makes sure the tables exist (ADR 0012). */
+export const schemaReady: MiddlewareHandler<Env> = async (c, next) => {
+  await ensureSchema(c.env.DB);
+  await next();
+};
 
 export function isSecure(c: Ctx): boolean {
   return new URL(c.req.url).protocol === "https:";
@@ -83,6 +90,7 @@ export function clearSessionCookie(c: Ctx): void {
 export async function loadAuth(c: Ctx, now = Date.now()): Promise<Auth | null> {
   const cached = c.get("auth");
   if (cached) return cached;
+  await ensureSchema(c.env.DB);
   const token = readCookie(c, cookieName(isSecure(c)));
   if (!token || token.length > 128) return null;
   const idHash = await sha256Hex(token);

@@ -8,13 +8,14 @@
 import { Hono } from "hono";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import * as store from "./auth-lib/store.ts";
-import { loadAuth, requestMeta, sameOriginWrites, startSession, UNLOCK_MS, type Ctx, type Env } from "./auth-lib/session.ts";
+import { loadAuth, requestMeta, sameOriginWrites, schemaReady, startSession, UNLOCK_MS, type Ctx, type Env } from "./auth-lib/session.ts";
 import { cleanNickname, USERNAME_RE } from "./auth-lib/util.ts";
 import * as wa from "./auth-lib/webauthn.ts";
 
 const app = new Hono<Env>();
 
 app.use("*", sameOriginWrites);
+app.use("*", schemaReady);
 app.use("*", async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");

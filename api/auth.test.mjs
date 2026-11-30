@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import * as store from "./auth-lib/store.ts";
+import { ensureSchema } from "./db/schema.ts";
 import { createD1, ORIGIN, setup, SoftAuthenticator } from "./auth-lib/testing.mjs";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -147,6 +148,7 @@ test("adding a passkey needs an unlock, and two active is the limit", async () =
 
   // The limit also holds at the SQL layer, whatever the route does.
   const db = createD1();
+  await ensureSchema(db);
   db.raw.exec("INSERT INTO auth_users VALUES ('u', 'u', 1)");
   const mk = (id) => ({ id, user_id: "u", public_key: "k", counter: 0, transports: "[]", aaguid: "", device_type: "", backed_up: 0, nickname: id, created_at: 1, last_used_at: null, deactivated_at: null });
   assert.equal(await store.insertPasskey(db, mk("a")), true);

@@ -15,6 +15,7 @@ import {
   loadAuth,
   requestMeta,
   sameOriginWrites,
+  schemaReady,
   SESSION_IDLE_MS,
   startSession,
   type Auth,
@@ -27,6 +28,7 @@ import { providerName } from "./auth-lib/webauthn.ts";
 const app = new Hono<Env>();
 
 app.use("*", sameOriginWrites);
+app.use("*", schemaReady);
 app.use("*", async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");

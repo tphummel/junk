@@ -29,8 +29,7 @@
   // Passkey auth (ADR 0013). Passkeys are bound to RP_ID for good; override with RP_ID=localhost in .dev.vars.
   "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk", "SIGNUP": "open" },
   // One D1 database (ADR 0012). Create it by hand: `npx wrangler d1 create junk`, then put the id here.
-  // preview_database_id is what `wrangler d1 migrations apply DB --preview` targets (the junk-preview database).
-  // Migrations are in migrations/.
-  "d1_databases": [{ "binding": "DB", "database_name": "junk", "database_id": "5f0f0d17-1c67-4426-91fa-e61c868929ec", "preview_database_id": "18178a4e-4ae5-4e56-b963-e470dcbc9784" }]
+  // The Worker creates and migrates its own tables on first use (api/db/schema.ts); nothing runs at deploy time.
+  "d1_databases": [{ "binding": "DB", "database_name": "junk", "database_id": "5f0f0d17-1c67-4426-91fa-e61c868929ec" }]
   // Other bindings (KV, R2, Durable Objects) get added here as APIs need them.
 }

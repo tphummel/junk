@@ -31,11 +31,10 @@ Pages that import ES modules need the dev server; they do not load from `file://
 
 ```sh
 echo 'RP_ID=localhost' > .dev.vars                 # gitignored; overrides the var in wrangler.jsonc
-npx wrangler d1 migrations apply DB --local        # once, and after each new migrations/*.sql
 npx wrangler dev --local-upstream localhost:8787   # without this, dev rewrites the host to junk.tomhummel.com
 ```
 
-Open `http://localhost:8787/account/signup`. Chrome DevTools → WebAuthn can add a virtual authenticator if you have no passkey provider. Other routes can require a signed-in user with `requireUser` from `api/auth-lib/session.ts`.
+The Worker creates its own tables on the first request ([ADR 0012](adr/0012-d1-storage.md)); there is nothing to migrate by hand. Open `http://localhost:8787/account/signup`. Chrome DevTools → WebAuthn can add a virtual authenticator if you have no passkey provider. Other routes can require a signed-in user with `requireUser` from `api/auth-lib/session.ts`.
 
 ## Working here
 

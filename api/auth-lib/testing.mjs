@@ -1,7 +1,6 @@
 // Test helpers for the auth APIs (ADR 0012, 0013): a D1-shaped shim over node:sqlite, a software
 // WebAuthn authenticator that produces real attestation/assertion data, and a cookie-keeping browser.
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import account from "../account.ts";
@@ -9,13 +8,10 @@ import auth from "../auth.ts";
 
 // ---- D1 shim ----
 
-const MIGRATIONS = new URL("../../migrations/", import.meta.url);
-
+/** An empty database. The app creates its own tables on the first request (ensureSchema), as in production. */
 export function createD1() {
   const db = new DatabaseSync(":memory:");
-  for (const f of readdirSync(MIGRATIONS).filter((n) => n.endsWith(".sql")).sort()) {
-    db.exec(readFileSync(new URL(f, MIGRATIONS), "utf8"));
-  }
+  let queue = Promise.resolve();
   const clean = (args) => args.map((a) => (a === undefined ? null : a));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, clean(a)),
@@ -31,17 +27,23 @@ export function createD1() {
   });
   return {
     prepare: (sql) => stmt(sql),
-    batch: async (stmts) => {
-      db.exec("BEGIN");
-      try {
-        const out = [];
-        for (const s of stmts) out.push(await s.run());
-        db.exec("COMMIT");
-        return out;
-      } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
-      }
+    // Batches are atomic and run one at a time, as in D1.
+    batch: (stmts) => {
+      const run = async () => {
+        db.exec("BEGIN");
+        try {
+          const out = [];
+          for (const s of stmts) out.push(await s.run());
+          db.exec("COMMIT");
+          return out;
+        } catch (e) {
+          db.exec("ROLLBACK");
+          throw e;
+        }
+      };
+      const result = queue.then(run, run);
+      queue = result.catch(() => {});
+      return result;
     },
     raw: db,
   };

@@ -67,12 +67,12 @@ Rules are in [ADR 0004](../../adr/0004-apis.md); [0002](../../adr/0002-no-web-bu
 
 ## Needs storage or secrets
 
-Storage is **D1** ([ADR 0012](../../adr/0012-d1-storage.md), Proposed): one shared database, binding `DB`, tables prefixed by feature, numbered SQL files in `migrations/` applied before each deploy, and a separate preview database. KV, R2 and Durable Objects still need their own ADR before first use. Per binding:
+Storage is **D1** ([ADR 0012](../../adr/0012-d1-storage.md), Proposed): one shared database, binding `DB`, tables prefixed by feature, a numbered migration list in `api/db/schema.ts` that the Worker applies itself on first use, and a separate preview database. KV, R2 and Durable Objects still need their own ADR before first use. Per binding:
 
 1. Add the binding to `wrangler.jsonc` **and** a matching entry under `previews` pointing at test resources, never production ones. Previews do not inherit production bindings or vars.
 2. Run `npm run types`; type the app as `new Hono<{ Bindings: Env }>()`.
 3. In tests, pass a stub env as the third argument: `app.request(path, init, { MY_KV: fakeKv })`.
-4. D1: add `migrations/` and decide how they are applied (Workers Builds runs only `wrangler deploy`); add `migrations/` to the dashboard watch paths. Durable Objects: the class must be exported from `api/index.ts`, with a `migrations` block in `wrangler.jsonc`.
+4. D1: append a migration to `MIGRATIONS` in `api/db/schema.ts` (never edit a shipped one; idempotent statements; tables prefixed by feature) and call `ensureSchema(c.env.DB)` before the first query, for example in a middleware. No dashboard step. Durable Objects: the class must be exported from `api/index.ts`, with a `migrations` block in `wrangler.jsonc`.
 5. Secrets: never committed. `wrangler secret put` for production, `.dev.vars` (gitignored) locally.
 6. The namespace or database must exist before the first deploy. Create it by hand and note the steps in the PR.
 7. Two bindings edits in `wrangler.jsonc` can conflict between sessions; keep both.

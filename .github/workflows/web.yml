@@ -8,7 +8,6 @@ on:
       - main
     paths:
       - 'api/**'
-      - 'migrations/**'
       - 'web/**'
       - 'package.json'
       - 'package-lock.json'
@@ -20,7 +19,6 @@ on:
       - main
     paths:
       - 'api/**'
-      - 'migrations/**'
       - 'web/**'
       - 'package.json'
       - 'package-lock.json'
