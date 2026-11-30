@@ -20,6 +20,12 @@ app.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
 });
 
+// Unexpected failures (a database error, say) are logged for the Worker's observability and shown as JSON, never a stack trace.
+app.onError((err, c) => {
+  console.error("auth error", err instanceof Error ? err.message : err);
+  return c.json({ error: "something went wrong on the server; try again, and check the Worker logs if it keeps happening" }, 500);
+});
+
 const fail = (c: Ctx, status: 400 | 401 | 403 | 404 | 409 | 429, error: string) => c.json({ error }, status);
 
 async function readJson(c: Ctx): Promise<Record<string, unknown> | null> {

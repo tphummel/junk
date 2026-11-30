@@ -310,3 +310,13 @@ test("login page hides nothing from signed-in users: they go to the account", as
   assert.equal((await b.request("/account/login")).headers.get("location"), "/account/");
   assert.equal((await b.request("/account/signup")).headers.get("location"), "/account/");
 });
+
+test("a database failure renders an error page with no details", async () => {
+  const { app, env } = setup();
+  const broken = { ...env, DB: { prepare: () => { throw new Error("no such table: auth_sessions"); } } };
+  const res = await app.request("https://junk.tomhummel.com/account/", { headers: { cookie: "__Host-junk_session=abc" } }, broken);
+  assert.equal(res.status, 500);
+  const html = await res.text();
+  assert.match(html, /Something went wrong/);
+  assert.ok(!html.includes("auth_sessions"));
+});

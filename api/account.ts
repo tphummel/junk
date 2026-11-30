@@ -32,6 +32,14 @@ app.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
 });
 
+app.onError((err, c) => {
+  console.error("account error", err instanceof Error ? err.message : err);
+  return c.html(
+    renderPage({ title: "Error", body: h`<h1>Something went wrong</h1><p>The server hit an error. Try again, and check the Worker logs if it keeps happening.</p><p><a href="/account/">Back to your account</a></p>` }),
+    500,
+  );
+});
+
 type Page = Parameters<typeof renderPage>[0];
 
 function page(c: Ctx, o: Page, status: 200 | 400 | 401 | 403 | 404 | 429 = 200) {

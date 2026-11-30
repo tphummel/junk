@@ -217,3 +217,17 @@ test("API responses are not cacheable", async () => {
   const res = await new Browser().request("/api/auth/me");
   assert.equal(res.headers.get("cache-control"), "no-store");
 });
+
+test("a database failure is a JSON 500 with no details", async () => {
+  const { app, env } = setup();
+  const broken = { ...env, DB: { prepare: () => { throw new Error("no such table: auth_users"); }, batch: async () => { throw new Error("no such table"); } } };
+  const res = await app.request("https://junk.tomhummel.com/api/auth/signup/options", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "tom", acknowledged: true }),
+  }, broken);
+  assert.equal(res.status, 500);
+  const body = await res.json();
+  assert.ok(body.error);
+  assert.ok(!JSON.stringify(body).includes("auth_users"));
+});
