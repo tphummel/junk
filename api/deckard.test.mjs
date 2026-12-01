@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, INTERACTIONS, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, cardYaml, toYaml, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_TEMPLATE, INTERACTIONS, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
   richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
@@ -314,7 +314,7 @@ test("a card exports as markdown and text for reading, without location or count
   assert.equal(cardFileName("2027-01-01", "md"), "deckard-card-2027-01-01.md");
 });
 
-test("a card's JSON is a backup envelope the full import can read; YAML is the same data", () => {
+test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
   assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 5, "card", 1]);
@@ -324,16 +324,6 @@ test("a card's JSON is a backup envelope the full import can read; YAML is the s
   assert.deepEqual(r.days[0].loc, { lat: 40.712775, lon: -74.005973, acc: 12 }); // JSON keeps everything
   assert.equal(r.template, null);
   assert.equal(r.days[0].values.die[0].n, 4);
-  const y = cardYaml(d, T);
-  assert.match(y, /^app: "deckard"\nschema: 5\nkind: "card"\n/);
-  assert.match(y, /\n {2}- id: "2027-01-01"\n/);
-});
-
-test("toYaml: block style, quoted strings, empty collections inline", () => {
-  assert.equal(toYaml({ a: "x: #y", b: [], c: {}, d: [1, "two", { e: null }], "9k": true, f: "l1\nl2" }),
-    'a: "x: #y"\nb: []\nc: {}\nd:\n  - 1\n  - "two"\n  - e: null\n"9k": true\nf: "l1\\nl2"\n');
-  assert.equal(toYaml([[1, 2], []]), "- - 1\n  - 2\n- []\n");
-  assert.equal(toYaml("s"), '"s"\n');
 });
 
 test("an unlock lasts 15 minutes from when it was made", () => {

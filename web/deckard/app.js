@@ -1,7 +1,7 @@
 // Deckard UI: one blank card per day built from your template at local midnight. Data stays in this browser (ADR 0011):
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  cardFileName, cardJson, cardMarkdown, cardText, cardYaml, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
+  cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
   INTERACTIONS, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
@@ -434,20 +434,21 @@ function exportRow() {
   /** @type {[string, string, string, (d: import("./logic.js").Day, now: number) => string][]} */
   const formats = [
     ["JSON", "json", "application/json", cardJson],
-    ["YAML", "yaml", "text/yaml", cardYaml],
     ["Markdown", "md", "text/markdown", (d) => cardMarkdown(d)],
     ["Text", "txt", "text/plain", (d) => cardText(d)],
   ];
   return h("div", { class: "cardexport" },
     h("div", { class: "muted" }, "Export this card"),
-    h("div", { class: "row" },
-      ...formats.map(([name, ext, type, make]) => h("button", { class: "ghost small", onclick: () => {
+    h("div", { class: "row" }, h("span", { class: "muted" }, "Download"),
+      ...formats.map(([name, ext, type, make]) => h("button", { class: "ghost small", "aria-label": `Download ${name}`, onclick: () => {
         const d = currentDay();
         const file = new File([make(d, Date.now())], cardFileName(d.id, ext), { type: `${type};charset=utf-8` });
         download(file);
         say(`Exported ${file.name}.`);
-      } }, name)),
-      h("button", { class: "ghost small", onclick: async () => say((await copyText(cardMarkdown(currentDay()))) ? "Copied the card as Markdown." : "Could not copy; use the Markdown download instead.") }, "Copy markdown")),
+      } }, name))),
+    h("div", { class: "row" }, h("span", { class: "muted" }, "Copy"),
+      ...formats.map(([name, , , make]) => h("button", { class: "ghost small", "aria-label": `Copy ${name}`, onclick: async () =>
+        say((await copyText(make(currentDay(), Date.now()))) ? `Copied the card as ${name}.` : `Could not copy; use the ${name} download instead.`) }, name))),
     h("div", { id: "cardmsg", class: "muted", role: "status" }));
 }
 
@@ -613,14 +614,11 @@ function applyTemplateImport() {
   render();
 }
 
-/** A file picker that is also a drop target. @param {string} id @param {string} text @param {(f: File) => void} onFile */
-function fileDrop(id, text, onFile) {
-  const box = h("div", { class: "section", tabindex: "0" },
+/** A labeled file picker for a JSON file. @param {string} id @param {string} text @param {(f: File) => void} onFile */
+function filePick(id, text, onFile) {
+  return h("div", { class: "section" },
     h("label", { for: id, class: "label" }, text),
     h("input", { type: "file", id, accept: "application/json,.json", onchange: (/** @type {any} */ e) => { if (e.target.files[0]) onFile(e.target.files[0]); } }));
-  box.addEventListener("dragover", (e) => e.preventDefault());
-  box.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) onFile(f); });
-  return box;
 }
 
 function renderBackup() {
@@ -640,7 +638,7 @@ function renderBackup() {
       h("p", { class: "muted" }, "All cards with their edit logs, plus your template."),
       h("p", {}, `Last backup: ${last}`),
       h("div", { class: "row" }, h("button", { onclick: exportBackup }, "Export backup"), canShare && h("button", { class: "ghost", onclick: shareBackup }, "Share…"))),
-    fileDrop("file", "Import a backup (or drop a file here)", readImport),
+    filePick("file", "Import a backup", readImport),
     p && h("div", { class: "banner" },
       h("p", {}, `${p.name}: ${plural(p.days.length, "day")}${p.template ? `, template with ${count(p.template)}` : ", no template"}${p.dropped ? ` (${p.dropped} unreadable ones skipped)` : ""}.`),
       p.template && h("label", { class: "check", for: "use-template" }, useTemplate, "Also use the template from this file"),
@@ -654,7 +652,7 @@ function renderBackup() {
       h("h3", {}, "Template only"),
       h("p", { class: "muted" }, `Your current template: ${count(state.template)}. A template file works on any device, and does not count as a backup.`),
       h("div", { class: "row" }, h("button", { onclick: exportTemplate }, "Export template"))),
-    fileDrop("template-file", "Import a template (a template file or a full backup)", readTemplateImport),
+    filePick("template-file", "Import a template (a template file or a full backup)", readTemplateImport),
     pt && h("div", { class: "banner" },
       h("p", {}, `${pt.name}: template with ${count(pt.template)}.`),
       h("p", { class: "muted" }, `This replaces your current template (${count(state.template)}) for today and new days. Earlier cards keep their layout and nothing you wrote is deleted.`),

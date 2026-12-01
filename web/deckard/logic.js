@@ -466,39 +466,6 @@ export const buildCardExport = (day, now) => ({ app: APP, schema: SCHEMA, kind: 
 /** @param {Day} day @param {number} now */
 export const cardJson = (day, now) => JSON.stringify(buildCardExport(day, now), null, 2) + "\n";
 
-/** @param {any} v */
-const yamlScalar = (v) => (v === null || v === undefined ? "null" : typeof v === "string" ? JSON.stringify(v) : String(v)); // a JSON string is a YAML string
-const yamlKey = (/** @type {string} */ k) => (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(k) ? k : JSON.stringify(k));
-const isCollection = (/** @type {any} */ v) => v !== null && typeof v === "object";
-const isEmptyCollection = (/** @type {any} */ v) => isCollection(v) && (Array.isArray(v) ? v.length === 0 : Object.keys(v).length === 0);
-const yamlInline = (/** @type {any} */ v) => (isEmptyCollection(v) ? (Array.isArray(v) ? "[]" : "{}") : yamlScalar(v));
-
-/** Block-style YAML lines for a value indented `ind` spaces. @param {any} v @param {number} ind @returns {string[]} */
-function yamlLines(v, ind) {
-  const pad = " ".repeat(ind);
-  /** @type {string[]} */
-  const out = [];
-  if (Array.isArray(v)) {
-    for (const x of v) {
-      if (!isCollection(x) || isEmptyCollection(x)) out.push(`${pad}- ${yamlInline(x)}`);
-      else { const [first, ...rest] = yamlLines(x, ind + 2); out.push(pad + "- " + first.slice(ind + 2), ...rest); }
-    }
-  } else {
-    for (const [k, x] of Object.entries(v)) {
-      if (x === undefined) continue;
-      if (!isCollection(x) || isEmptyCollection(x)) out.push(`${pad}${yamlKey(k)}: ${yamlInline(x)}`);
-      else out.push(`${pad}${yamlKey(k)}:`, ...yamlLines(x, ind + 2));
-    }
-  }
-  return out;
-}
-
-/** Plain YAML for JSON-shaped data (no anchors or tags; strings are always double-quoted). @param {any} v */
-export const toYaml = (v) => (isCollection(v) && !isEmptyCollection(v) ? yamlLines(v, 0).join("\n") : yamlInline(v)) + "\n";
-
-/** @param {Day} day @param {number} now */
-export const cardYaml = (day, now) => toYaml(buildCardExport(day, now));
-
 /**
  * What the user wrote on a card, for reading: no location, interaction counts or reference notes.
  * @param {Day} day
