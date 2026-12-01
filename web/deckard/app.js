@@ -512,10 +512,11 @@ function renderItem(item) {
           /** @type {HTMLElement} */ (box.querySelector("input[type=text]")).focus();
         };
         input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+        // The box to type in comes first, so adding an entry never means scrolling past the ones already there; the entries sit below it.
         box.replaceChildren(name.cloneNode(true),
-          ...get().map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, h("time", {}, fmtTime(e)), h("span", {}, e.text),
-            h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, onclick: () => { userEdit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw(); } }, "✕"))),
-          h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")));
+          h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
+          h("div", { style: "margin-top:.35rem" }, ...get().map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, h("time", {}, fmtTime(e)), h("span", {}, e.text),
+            h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, onclick: () => { userEdit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw(); } }, "✕")))));
       };
       draw();
       return box;
