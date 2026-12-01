@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>farmers almanac</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2D98D2 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #257EAD;
+      --support: #557B91;
+      --accent:  #D22D68;
+      --bg: #FFFFFF;
+      --text: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #2D98D2;
+        --support: #5F89A1;
+        --accent:  #D74579;
+        --bg: #111111;
+        --text: #EEEEEE;
+      }
+    }
+    body { background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; }
+    h1 { color: var(--primary); margin: 0 0 .25rem; }
+    button, input { font: inherit; }
+    button { background: var(--primary); color: var(--bg); border: 0; border-radius: .3rem; padding: .4rem .8rem; cursor: pointer; }
+    label { display: inline-block; margin: .25rem .5rem .25rem 0; }
+    input { width: 7rem; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .3rem; padding: .3rem; }
+    #where, #status, #version { color: var(--support); }
+    table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: .2rem .5rem; border-bottom: 1px solid var(--support); }
+    th { position: sticky; top: 0; background: var(--bg); color: var(--primary); }
+    tr.month td { color: var(--primary); font-weight: bold; padding-top: 1rem; border-bottom-color: var(--primary); }
+    tr.today td { outline: 2px solid var(--accent); outline-offset: -2px; }
+    tr.sun td:first-child { color: var(--accent); }
+    @media print { button, form { display: none; } th { position: static; } }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/farmers-almanac/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/farmers-almanac/apple-touch-icon.png">
+  <link rel="manifest" href="/farmers-almanac/manifest.webmanifest">
+</head>
+<body>
+  <h1>farmers almanac <span id="year"></span></h1>
+  <p id="where">no location yet</p>
+  <button id="locate" type="button">use my location</button>
+  <form id="manual">
+    <label>lat <input id="lat" inputmode="decimal" placeholder="40.71"></label>
+    <label>lon <input id="lon" inputmode="decimal" placeholder="-74.01"></label>
+    <button type="submit">set</button>
+  </form>
+  <p id="status"></p>
+  <table id="almanac" hidden>
+    <thead><tr><th>date</th><th>day</th><th>sunrise</th><th>sunset</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <small id="version">2026-12-01T22:48:51Z</small>
+  <script type="module">
+    import { sunTimes, daysOfYear } from "./sun.js";
+
+    const YEAR = 2027;
+    const KEY = "farmers-almanac-location";
+    const $ = (id) => document.getElementById(id);
+    $("year").textContent = YEAR;
+
+    const fmtTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+    const fmtDay = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
+    const fmtMonth = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
+    const pad = (n) => String(n).padStart(2, "0");
+
+    function render({ lat, lon }) {
+      const tbody = $("almanac").tBodies[0];
+      tbody.replaceChildren();
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+      let lastMonth = -1;
+      let todayRow = null;
+      for (const { y, m, d } of daysOfYear(YEAR)) {
+        if (m !== lastMonth) {
+          lastMonth = m;
+          const hdr = tbody.insertRow();
+          hdr.className = "month";
+          const cell = hdr.insertCell();
+          cell.colSpan = 4;
+          cell.textContent = fmtMonth.format(Date.UTC(y, m, d));
+        }
+        const s = sunTimes(y, m, d, lat, lon);
+        const row = tbody.insertRow();
+        const day = fmtDay.format(Date.UTC(y, m, d));
+        const none = s.polar === "day" ? "up all day" : "down all day";
+        row.insertCell().textContent = `${y}-${pad(m + 1)}-${pad(d)}`;
+        row.insertCell().textContent = day;
+        row.insertCell().textContent = s.sunrise ? fmtTime.format(s.sunrise) : none;
+        row.insertCell().textContent = s.sunset ? fmtTime.format(s.sunset) : none;
+        if (day === "Sun") row.className = "sun";
+        if (`${y}-${m}-${d}` === todayKey) { row.classList.add("today"); todayRow = row; }
+      }
+      $("almanac").hidden = false;
+      $("where").textContent =
+        `lat ${lat.toFixed(3)}, lon ${lon.toFixed(3)}, times in ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
+      todayRow?.scrollIntoView({ block: "center" });
+    }
+
+    function use(loc) {
+      localStorage.setItem(KEY, JSON.stringify(loc));
+      $("status").textContent = "";
+      render(loc);
+    }
+
+    $("locate").addEventListener("click", () => {
+      if (!navigator.geolocation) { $("status").textContent = "geolocation is not available"; return; }
+      $("status").textContent = "locating…";
+      navigator.geolocation.getCurrentPosition(
+        (p) => use({ lat: p.coords.latitude, lon: p.coords.longitude }),
+        (e) => { $("status").textContent = `could not get location (${e.message}); enter lat and lon instead`; },
+        { maximumAge: 86400000, timeout: 20000 },
+      );
+    });
+
+    $("manual").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const lat = parseFloat($("lat").value);
+      const lon = parseFloat($("lon").value);
+      if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { $("status").textContent = "lat must be -90..90 and lon -180..180"; return; }
+      use({ lat, lon });
+    });
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
+      if (saved && Number.isFinite(saved.lat) && Number.isFinite(saved.lon)) render(saved);
+      else $("locate").click();
+    } catch { /* ignore corrupt saved location */ }
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/farmers-almanac/sw.js', { scope: '/farmers-almanac/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
