@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, INTERACTIONS, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_TEMPLATE, INTERACTIONS, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, cardYaml, toYaml, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
   richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
@@ -280,6 +280,58 @@ test("cards older than 15 days are locked; the 15th day back is still open", () 
   assert.equal(isLocked("2027-03-01", "2027-03-31"), true);
   assert.equal(isLocked("2027-02-28", "2027-03-15"), false); // 15 days across a short month
   assert.ok("unlocks" in INTERACTIONS);
+});
+
+const exportDay = () => {
+  const T = Date.UTC(2027, 0, 1, 18, 12, 24); // 1:12:24 PM at UTC-5
+  let d = makeDay("2027-01-01", DEFAULT_TEMPLATE, T, -300);
+  d = editValue(d, item("scratch-text"), "line one\nline two", T, -300);
+  d = editValue(d, item("weight"), true, T, -300);
+  d = addEntry(d, item("done"), "shipped it", T + 60000, -300);
+  d = addRoll(d, item("die"), 4, T + 5000, -300);
+  return { T, d: { ...d, loc: makeLoc(40.7127753, -74.0059728, 12), interactions: { taps: 3 } } };
+};
+
+test("a card exports as markdown and text for reading, without location or counts", () => {
+  const { d } = exportDay();
+  const md = cardMarkdown(d);
+  assert.match(md, /^# Friday, January 1, 2027\n/);
+  assert.match(md, /## ✏️ Scratch Area\n\n\*\*Scratch\*\*\n> line one\n> line two/);
+  assert.match(md, /- \[x\] ⚖️ Measure Weight\n- \[ \] 📸 Face Picture\n- \[ \] 🦷 Brush Teeth/); // a run of checkboxes is one list
+  assert.match(md, /- 1:13 PM · shipped it/);
+  assert.match(md, /\*\*🎲 Roll \(d6\)\*\*\n- 1:12:29 PM · 4/);
+  assert.match(md, /_\(nothing\)_/);
+  assert.doesNotMatch(md, /Daily Quick Reference|40\.71|taps/); // notes, location and counts stay out
+  assert.match(md, /_Richness 27 characters · 4 edits_\n$/);
+  const txt = cardText(d);
+  assert.match(txt, /^Friday, January 1, 2027\n={23}\n/);
+  assert.match(txt, /Scratch:\n  line one\n  line two/);
+  assert.match(txt, /\[x\] ⚖️ Measure Weight\n\[ \] 📸 Face Picture/);
+  assert.match(txt, /  - 1:13 PM  shipped it/);
+  assert.doesNotMatch(txt, /\*\*|^> /m); // no markdown syntax in the plain version
+  assert.equal(cardFileName("2027-01-01", "md"), "deckard-card-2027-01-01.md");
+});
+
+test("a card's JSON is a backup envelope the full import can read; YAML is the same data", () => {
+  const { d, T } = exportDay();
+  const file = JSON.parse(cardJson(d, T));
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 3, "card", 1]);
+  assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
+  const r = parseImport(cardJson(d, T));
+  assert.ok(r.ok);
+  assert.deepEqual(r.days[0].loc, { lat: 40.712775, lon: -74.005973, acc: 12 }); // JSON keeps everything
+  assert.equal(r.template, null);
+  assert.equal(r.days[0].values.die[0].n, 4);
+  const y = cardYaml(d, T);
+  assert.match(y, /^app: "deckard"\nschema: 3\nkind: "card"\n/);
+  assert.match(y, /\n {2}- id: "2027-01-01"\n/);
+});
+
+test("toYaml: block style, quoted strings, empty collections inline", () => {
+  assert.equal(toYaml({ a: "x: #y", b: [], c: {}, d: [1, "two", { e: null }], "9k": true, f: "l1\nl2" }),
+    'a: "x: #y"\nb: []\nc: {}\nd:\n  - 1\n  - "two"\n  - e: null\n"9k": true\nf: "l1\\nl2"\n');
+  assert.equal(toYaml([[1, 2], []]), "- - 1\n  - 2\n- []\n");
+  assert.equal(toYaml("s"), '"s"\n');
 });
 
 test("parseImport rejects bad files and drops bad days", () => {

@@ -1,7 +1,7 @@
 // Deckard UI: one blank card per day built from your template at local midnight. Data stays in this browser (ADR 0011):
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  DEFAULT_SIDES, LOCK_DAYS, isLocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
+  cardFileName, cardJson, cardMarkdown, cardText, cardYaml, DEFAULT_SIDES, LOCK_DAYS, isLocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
   INTERACTIONS, bumpInteraction, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
@@ -410,6 +410,41 @@ function lockFooter() {
     } }, "Unlock to edit"));
 }
 
+/** Copy text to the clipboard; falls back to a hidden textarea where the async API is unavailable. @param {string} text */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
+  const ta = h("textarea", { style: "position:fixed;opacity:0", "aria-hidden": "true" });
+  ta.value = text;
+  document.body.append(ta);
+  ta.select();
+  const ok = safe(() => document.execCommand("copy"), false);
+  ta.remove();
+  return !!ok;
+}
+
+/** Export just the card on screen. Partial exports do not count as a backup (ADR 0011), and read-only cards can be exported too. */
+function exportRow() {
+  const say = (/** @type {string} */ t) => { const el = document.getElementById("cardmsg"); if (el) el.textContent = t; };
+  /** @type {[string, string, string, (d: import("./logic.js").Day, now: number) => string][]} */
+  const formats = [
+    ["JSON", "json", "application/json", cardJson],
+    ["YAML", "yaml", "text/yaml", cardYaml],
+    ["Markdown", "md", "text/markdown", (d) => cardMarkdown(d)],
+    ["Text", "txt", "text/plain", (d) => cardText(d)],
+  ];
+  return h("div", { class: "cardexport" },
+    h("div", { class: "muted" }, "Export this card"),
+    h("div", { class: "row" },
+      ...formats.map(([name, ext, type, make]) => h("button", { class: "ghost small", onclick: () => {
+        const d = currentDay();
+        const file = new File([make(d, Date.now())], cardFileName(d.id, ext), { type: `${type};charset=utf-8` });
+        download(file);
+        say(`Exported ${file.name}.`);
+      } }, name)),
+      h("button", { class: "ghost small", onclick: async () => say((await copyText(cardMarkdown(currentDay()))) ? "Copied the card as Markdown." : "Could not copy; use the Markdown download instead.") }, "Copy markdown")),
+    h("div", { id: "cardmsg", class: "muted", role: "status" }));
+}
+
 function renderDay() {
   const day = currentDay();
   return [
@@ -420,6 +455,7 @@ function renderDay() {
       !allItems(day.template).length && h("p", { class: "muted" }, "This template is empty. Add sections and items under Template.")),
     h("details", { class: "logbox", ontoggle: updateLogPanel }, h("summary", {}, "Edit log"), h("ul", { id: "log", class: "log" })),
     lockFooter(),
+    exportRow(),
   ];
 }
 

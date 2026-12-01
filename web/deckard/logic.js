@@ -461,6 +461,110 @@ export function parseTemplateImport(text) {
   return { ok: true, template };
 }
 
+/* ---------- exporting one card ---------- */
+
+/** "6:12 PM" (or "6:12:24 PM") in the zone the moment was recorded in. @param {number} at @param {number} offset @param {boolean} [seconds] */
+function clock(at, offset, seconds = false) {
+  const d = new Date(at + offset * 60000);
+  const h = d.getUTCHours();
+  const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
+  return `${h % 12 || 12}:${two(d.getUTCMinutes())}${seconds ? ":" + two(d.getUTCSeconds()) : ""} ${h >= 12 ? "PM" : "AM"}`;
+}
+
+/** "Friday, January 1, 2027". @param {string} key */
+const longDate = (key) => new Date(key + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+
+/** @param {string} id @param {string} ext */
+export const cardFileName = (id, ext) => `${APP}-card-${id}.${ext}`;
+
+/** One card as a file the full import can read back: the backup envelope with `kind: "card"` and a single day. @param {Day} day @param {number} now */
+export const buildCardExport = (day, now) => ({ app: APP, schema: SCHEMA, kind: "card", exportedAt: new Date(now).toISOString(), days: [day] });
+
+/** @param {Day} day @param {number} now */
+export const cardJson = (day, now) => JSON.stringify(buildCardExport(day, now), null, 2) + "\n";
+
+/** @param {any} v */
+const yamlScalar = (v) => (v === null || v === undefined ? "null" : typeof v === "string" ? JSON.stringify(v) : String(v)); // a JSON string is a YAML string
+const yamlKey = (/** @type {string} */ k) => (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(k) ? k : JSON.stringify(k));
+const isCollection = (/** @type {any} */ v) => v !== null && typeof v === "object";
+const isEmptyCollection = (/** @type {any} */ v) => isCollection(v) && (Array.isArray(v) ? v.length === 0 : Object.keys(v).length === 0);
+const yamlInline = (/** @type {any} */ v) => (isEmptyCollection(v) ? (Array.isArray(v) ? "[]" : "{}") : yamlScalar(v));
+
+/** Block-style YAML lines for a value indented `ind` spaces. @param {any} v @param {number} ind @returns {string[]} */
+function yamlLines(v, ind) {
+  const pad = " ".repeat(ind);
+  /** @type {string[]} */
+  const out = [];
+  if (Array.isArray(v)) {
+    for (const x of v) {
+      if (!isCollection(x) || isEmptyCollection(x)) out.push(`${pad}- ${yamlInline(x)}`);
+      else { const [first, ...rest] = yamlLines(x, ind + 2); out.push(pad + "- " + first.slice(ind + 2), ...rest); }
+    }
+  } else {
+    for (const [k, x] of Object.entries(v)) {
+      if (x === undefined) continue;
+      if (!isCollection(x) || isEmptyCollection(x)) out.push(`${pad}${yamlKey(k)}: ${yamlInline(x)}`);
+      else out.push(`${pad}${yamlKey(k)}:`, ...yamlLines(x, ind + 2));
+    }
+  }
+  return out;
+}
+
+/** Plain YAML for JSON-shaped data (no anchors or tags; strings are always double-quoted). @param {any} v */
+export const toYaml = (v) => (isCollection(v) && !isEmptyCollection(v) ? yamlLines(v, 0).join("\n") : yamlInline(v)) + "\n";
+
+/** @param {Day} day @param {number} now */
+export const cardYaml = (day, now) => toYaml(buildCardExport(day, now));
+
+/**
+ * What the user wrote on a card, for reading: no location, interaction counts or reference notes.
+ * @param {Day} day
+ * @param {"md" | "txt"} fmt
+ */
+function cardReadable(day, fmt) {
+  const md = fmt === "md";
+  const date = longDate(day.id);
+  /** @type {string[]} */
+  const blocks = [md ? `# ${date}` : `${date}\n${"=".repeat(date.length)}`];
+  const none = md ? "_(nothing)_" : "  (nothing)";
+  const bold = (/** @type {string} */ l) => (md ? `**${l}**` : `${l}:`);
+  const quote = (/** @type {string} */ t) => t.split("\n").map((l) => (md ? `> ${l}` : `  ${l}`)).join("\n");
+  for (const sec of day.template.sections) {
+    const title = sec.title || "(untitled section)";
+    blocks.push(md ? `## ${title}` : `${title}\n${"-".repeat([...title].length)}`);
+    for (const item of sec.items) {
+      const name = item.label || "(untitled)";
+      const v = getValue(day, item);
+      switch (item.type) {
+        case "text": blocks.push(`${bold(name)}\n${v.trim() ? quote(v.trimEnd()) : none}`); break;
+        case "checkbox": {
+          const line = `${md ? "- " : ""}[${v ? "x" : " "}] ${name}`;
+          if (/^(- )?\[[ x]\] /.test(blocks[blocks.length - 1])) blocks[blocks.length - 1] += "\n" + line; // keep a run of checkboxes as one list
+          else blocks.push(line);
+          break;
+        }
+        case "single": blocks.push(`${bold(name)} ${v || (md ? "_(none)_" : "(none)")}`); break;
+        case "multi": case "tags": blocks.push(`${bold(name)} ${v.length ? v.join(", ") : md ? "_(none)_" : "(none)"}`); break;
+        case "entries":
+          blocks.push(`${bold(name)}\n${v.length ? v.map((/** @type {Entry} */ e) => `${md ? "-" : "  -"} ${clock(e.at, e.offset)}${md ? " ·" : " "} ${e.text}`).join("\n") : none}`);
+          break;
+        case "dice":
+          blocks.push(`${bold(`${name} (d${item.sides || DEFAULT_SIDES})`)}\n${v.length ? v.map((/** @type {{ at: number, offset: number, n: number }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}${md ? " ·" : " "} ${r.n}`).join("\n") : none}`);
+          break;
+        default: break; // reference notes are not card data
+      }
+    }
+  }
+  const s = stats(day);
+  blocks.push(`${md ? "---\n_" : ""}Richness ${s.richness} characters · ${s.edits} ${s.edits === 1 ? "edit" : "edits"}${md ? "_" : ""}`);
+  return blocks.join("\n\n") + "\n";
+}
+
+/** @param {Day} day */
+export const cardMarkdown = (day) => cardReadable(day, "md");
+/** @param {Day} day */
+export const cardText = (day) => cardReadable(day, "txt");
+
 /** Should the weekly backup banner show? @param {{ hasData: boolean, lastBackupAt: number | null, remindAfter: number | null, now: number }} s */
 export function backupDue({ hasData, lastBackupAt, remindAfter, now }) {
   if (!hasData) return false;
