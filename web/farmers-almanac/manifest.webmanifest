@@ -1,7 +1,7 @@
 {
   "name": "farmers almanac",
   "short_name": "almanac",
-  "description": "sunrise and sunset for every day of 2027 at your location, offline",
+  "description": "sunrise and sunset for every day of any year at your location, offline",
   "start_url": "/farmers-almanac/",
   "scope": "/farmers-almanac/",
   "display": "standalone",

@@ -30,6 +30,7 @@
     button, input { font: inherit; }
     button { background: var(--primary); color: var(--bg); border: 0; border-radius: .3rem; padding: .4rem .8rem; cursor: pointer; }
     label { display: inline-block; margin: .25rem .5rem .25rem 0; }
+    select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .3rem; padding: .3rem; }
     input { width: 7rem; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .3rem; padding: .3rem; }
     #where, #status, #version { color: var(--support); }
     table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-variant-numeric: tabular-nums; }
@@ -38,7 +39,7 @@
     tr.month td { color: var(--primary); font-weight: bold; padding-top: 1rem; border-bottom-color: var(--primary); }
     tr.today td { outline: 2px solid var(--accent); outline-offset: -2px; }
     tr.sun td:first-child { color: var(--accent); }
-    @media print { button, form { display: none; } th { position: static; } }
+    @media print { button, form, label { display: none; } th { position: static; } }
   </style>
   <meta name="theme-color" content="#111111">
   <link rel="icon" href="/farmers-almanac/icon.svg" type="image/svg+xml">
@@ -46,8 +47,9 @@
   <link rel="manifest" href="/farmers-almanac/manifest.webmanifest">
 </head>
 <body>
-  <h1>farmers almanac <span id="year"></span></h1>
+  <h1>farmers almanac</h1>
   <p id="where">no location yet</p>
+  <label>year <select id="year"></select></label>
   <button id="locate" type="button">use my location</button>
   <form id="manual">
     <label>lat <input id="lat" inputmode="decimal" placeholder="40.71"></label>
@@ -59,14 +61,20 @@
     <thead><tr><th>date</th><th>day</th><th>sunrise</th><th>sunset</th><th>daylight</th></tr></thead>
     <tbody></tbody>
   </table>
-  <small id="version">2026-12-01T23:17:46Z</small>
+  <small id="version">2026-12-01T23:18:34Z</small>
   <script type="module">
     import { sunTimes, daysOfYear } from "./sun.js";
 
-    const YEAR = 2027;
+    const thisYear = new Date().getFullYear();
+    let year = thisYear;
     const KEY = "farmers-almanac-location";
     const $ = (id) => document.getElementById(id);
-    $("year").textContent = YEAR;
+    for (let y = thisYear - 5; y <= thisYear + 20; y++) $("year").add(new Option(y, y, y === thisYear, y === thisYear));
+    $("year").addEventListener("change", () => {
+      year = Number($("year").value);
+      if (loc) render(loc);
+    });
+    let loc = null;
 
     const fmtTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
     const fmtDay = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
@@ -78,13 +86,14 @@
     const pad = (n) => String(n).padStart(2, "0");
 
     function render({ lat, lon }) {
+      loc = { lat, lon };
       const tbody = $("almanac").tBodies[0];
       tbody.replaceChildren();
       const now = new Date();
       const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
       let lastMonth = -1;
       let todayRow = null;
-      for (const { y, m, d } of daysOfYear(YEAR)) {
+      for (const { y, m, d } of daysOfYear(year)) {
         if (m !== lastMonth) {
           lastMonth = m;
           const hdr = tbody.insertRow();
