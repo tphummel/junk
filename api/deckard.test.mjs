@@ -176,7 +176,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.template, DEFAULT_TEMPLATE);
   const out = buildExport(DEFAULT_TEMPLATE, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 7, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 8, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the template and edit logs; schema 1 backups still import", () => {
@@ -342,7 +342,7 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 7, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 8, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
@@ -426,25 +426,41 @@ test("origin: set by the first edit as day-of or after-the-fact, and never by lo
   assert.equal(normalizeDay({ ...sameDay, meta: { ...sameDay.meta, origin: "bogus" } }).meta.origin, "day-of"); // a bad value is worked out again
 });
 
-test("import carries provenance forward: an organic card stays organic, and the import is noted separately", () => {
+test("import carries provenance forward: origin is never replaced, and every import adds a layer to the card's history", () => {
   const organic = editValue(day(), item("dream"), "x", T0 + 3600000, 0); // day-of
-  const later = editValue(day("2027-01-02"), item("dream"), "y", Date.UTC(2027, 0, 9), 0); // after-the-fact
-  const T1 = Date.UTC(2027, 1, 1);
-  const a = markImported(organic, T1);
-  assert.deepEqual([a.meta.origin, a.meta.importedAt], ["day-of", T1]); // origin kept, import time added
-  assert.equal(markImported(later, T1).meta.origin, "after-the-fact");
-  assert.equal(organic.meta.importedAt, undefined); // the original card is untouched
-  // an edit after the import does not rewrite where the card came from
-  assert.equal(editValue(a, item("weight"), true, T1 + 1000, 0).meta.origin, "day-of");
-  // a card with content and no provenance at all is "imported"; a blank one has nothing to say
+  const T1 = Date.UTC(2027, 1, 1), T2 = Date.UTC(2027, 2, 1), T3 = Date.UTC(2027, 3, 1);
+  const first = markImported(organic, T1);
+  assert.equal(first.meta.origin, "day-of"); // the original provenance stays
+  assert.deepEqual(first.meta.imports, [{ at: T1, via: "backup" }]);
+  assert.equal(organic.meta.imports, undefined); // the card it was made from is untouched
+  // imported again (another device, another file): a second layer on top, nothing lost
+  const second = markImported(first, T2, "card", "notion");
+  assert.equal(second.meta.origin, "day-of");
+  assert.deepEqual(second.meta.imports, [{ at: T1, via: "backup" }, { at: T2, via: "card", source: "notion" }]);
+  // the same import recorded twice is one layer; a new moment is a new layer
+  assert.equal(markImported(second, T2, "card", "notion").meta.imports.length, 2);
+  assert.equal(markImported(second, T3).meta.imports.length, 3);
+  // an edit after importing does not rewrite where the card came from
+  assert.equal(editValue(second, item("weight"), true, T3, 0).meta.origin, "day-of");
+  // a card with content and no provenance at all is "imported"; a blank one stays unmarked but still records the import
   const { origin, ...bare } = organic.meta;
   const noLog = { ...organic, log: [], meta: bare, values: { dream: "x" } };
   assert.equal(markImported(noLog, T1).meta.origin, "imported");
   assert.equal(markImported(day(), T1).meta.origin, undefined);
-  assert.equal(markImported(day(), T1).meta.importedAt, T1);
-  // all of it survives a backup round trip
-  const file = JSON.stringify(buildExport(DEFAULT_TEMPLATE, [a], T1));
-  assert.deepEqual(parseImport(file).days[0].meta, a.meta);
+  assert.deepEqual(markImported(day(), T1).meta.imports, [{ at: T1, via: "backup" }]);
+  // the whole history survives export and import, and the import that reads it adds the next layer
+  const file = JSON.stringify(buildExport(DEFAULT_TEMPLATE, [second], T2));
+  assert.deepEqual(parseImport(file).days[0].meta, second.meta);
+  const r = parseImport(file);
+  assert.deepEqual([r.via, r.source], ["backup", undefined]);
+  assert.deepEqual(markImported(r.days[0], T3, r.via, r.source).meta.imports.map((l) => l.at), [T1, T2, T3]);
+  // a card file says so
+  assert.equal(parseImport(cardJson(second, T2)).via, "card");
+  // schema 7 kept only the time of the latest import; it becomes one layer
+  const { imports, ...v7meta } = second.meta;
+  assert.deepEqual(normalizeDay({ ...second, meta: { ...v7meta, importedAt: T2 } }).meta.imports, [{ at: T2, via: "backup" }]);
+  // junk layers are dropped
+  assert.deepEqual(normalizeDay({ ...second, meta: { ...second.meta, imports: [{ at: "x", via: "backup" }, { at: T1, via: "carrier pigeon" }, { at: T1, via: "card", source: "bogus" }] } }).meta.imports, [{ at: T1, via: "card" }]);
 });
 
 test("a Notion-shaped file: a top-level source marks its cards, each card can say otherwise, and cards may leave out their template", () => {
@@ -476,19 +492,33 @@ test("a Notion-shaped file: a top-level source marks its cards, each card can sa
   assert.equal(markImported(r.days[1], T0).meta.origin, "notion");
 });
 
-test("merging: the winning copy brings its origin and its import time", () => {
-  const local = editValue(day(), item("dream"), "mine", T0 + 10, 0); // day-of
-  const theirsOlder = markImported({ ...editValue(day(), item("dream"), "theirs", T0 + 5, 0), meta: { views: 0, interactions: {}, origin: "notion" } }, T0 + 99);
-  const theirsNewer = markImported({ ...editValue(day(), item("dream"), "theirs", T0 + 20, 0), meta: { views: 0, interactions: {}, origin: "notion" } }, T0 + 99);
-  assert.deepEqual([mergeDays([local], [theirsOlder])[0].meta.origin, mergeDays([local], [theirsOlder])[0].meta.importedAt], ["day-of", undefined]);
-  assert.deepEqual([mergeDays([local], [theirsNewer])[0].meta.origin, mergeDays([local], [theirsNewer])[0].meta.importedAt], ["notion", T0 + 99]);
+test("merging: the winner's content and origin are kept, and both copies' import layers are stacked", () => {
+  const T1 = Date.UTC(2027, 1, 1), T2 = Date.UTC(2027, 2, 1);
+  const local = markImported(editValue(day(), item("dream"), "mine", T0 + 10, 0), T1); // day-of, imported once at T1
+  const asNotion = (d, at) => markImported({ ...d, meta: { ...d.meta, origin: "notion" } }, at, "backup");
+  const theirsOlder = asNotion(editValue(day(), item("dream"), "theirs", T0 + 5, 0), T2);
+  const theirsNewer = asNotion(editValue(day(), item("dream"), "theirs", T0 + 20, 0), T2);
+  const keepsLocal = mergeDays([local], [theirsOlder])[0];
+  assert.deepEqual([keepsLocal.values.dream, keepsLocal.meta.origin], ["mine", "day-of"]);
+  assert.deepEqual(keepsLocal.meta.imports.map((l) => l.at), [T1, T2]); // even a copy that loses leaves its layer
+  const takesTheirs = mergeDays([local], [theirsNewer])[0];
+  assert.deepEqual([takesTheirs.values.dream, takesTheirs.meta.origin], ["theirs", "notion"]);
+  assert.deepEqual(takesTheirs.meta.imports.map((l) => l.at), [T1, T2]);
+  // importing the same file again layers again, but never loses the original origin or the earlier layers
+  const again = mergeDays([takesTheirs], [asNotion(theirsNewer, T2 + 1000)])[0];
+  assert.equal(again.meta.origin, "notion");
+  assert.equal(again.meta.imports.length, 3);
+  // the other copy fills in an origin the winner lacks
+  const blankWinner = { ...editValue(day(), item("dream"), "z", T0 + 30, 0), meta: { views: 0, interactions: {} } };
+  assert.equal(mergeDays([blankWinner], [theirsOlder])[0].meta.origin, "notion");
   assert.equal(mergeDays([], [theirsNewer])[0].meta.origin, "notion");
+  assert.deepEqual(mergeDays([local], [local]), [local]); // identical copies stay identical
 });
 
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 8 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 9 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);

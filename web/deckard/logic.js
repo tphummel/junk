@@ -1,7 +1,7 @@
 // Pure logic for Deckard: templates, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
 export const APP = "deckard";
-export const SCHEMA = 7; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin and an import time (older backups still import)
+export const SCHEMA = 8; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -22,13 +22,25 @@ export const ORIGINS = {
 /** The organic origin of an edit made at `now`: on the card's own day, or later. @param {string} id the card's day @param {number} now @param {number} offset @returns {keyof typeof ORIGINS} */
 const originOf = (id, now, offset) => (dateKey(now, offset) === id ? "day-of" : "after-the-fact");
 
+/** The layers of two import histories together, oldest first, each layer once. @param {ImportLayer[] | undefined} a @param {ImportLayer[] | undefined} b @returns {ImportLayer[]} */
+const mergeImports = (a = [], b = []) => {
+  const seen = new Map([...a, ...b].map((l) => [`${l.at}|${l.via}|${l.source ?? ""}`, l]));
+  return [...seen.values()].sort((x, y) => x.at - y.at);
+};
+
 /**
- * Note that a card arrived through an import. Its own provenance is kept; only a card with content and no provenance gets "imported".
- * @param {Day} day @param {number} now @returns {Day}
+ * Note that a card arrived through an import: add a layer to its import history. The card's own provenance is never replaced; only a
+ * card with content and no provenance at all gets "imported". Importing again adds another layer.
+ * @param {Day} day @param {number} now @param {"backup" | "card"} [via] what kind of file it came in @param {keyof typeof ORIGINS} [source] what the file said
+ * @returns {Day}
  */
-export const markImported = (day, now) => ({
+export const markImported = (day, now, via = "backup", source = undefined) => ({
   ...day,
-  meta: { ...day.meta, importedAt: now, ...(!day.meta.origin && hasContent(day) ? { origin: /** @type {const} */ ("imported") } : {}) },
+  meta: {
+    ...day.meta,
+    imports: mergeImports(day.meta.imports, [{ at: now, via, ...(source ? { source } : {}) }]),
+    ...(!day.meta.origin && hasContent(day) ? { origin: /** @type {const} */ ("imported") } : {}),
+  },
 });
 
 /** One unlock covers every old card for this long, or until the page is reloaded. */
@@ -70,7 +82,8 @@ export const TYPES = {
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
  * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove", prev?: any, value?: any }} Edit
  * @typedef {{ lat: number, lon: number, acc?: number }} Loc
- * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, importedAt?: number }} Meta card metadata: bookkeeping about how the card was used, never an edit
+ * @typedef {{ at: number, via: "backup" | "card", source?: keyof typeof ORIGINS }} ImportLayer one import of a card: when, from what kind of file, and what the file said its source was
+ * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[] }} Meta card metadata: bookkeeping about how the card was used, never an edit
  * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
  */
 
@@ -401,7 +414,13 @@ export function normalizeDay(d, fallbackTemplate = null, source = undefined) {
   const valid = (/** @type {any} */ o) => typeof o === "string" && Object.hasOwn(ORIGINS, o);
   const origin = valid(d.meta?.origin) ? d.meta.origin : valid(source) ? source : log[0] ? originOf(d.id, log[0].at, log[0].offset) : undefined;
   if (origin) meta.origin = origin;
-  if (Number.isFinite(d.meta?.importedAt)) meta.importedAt = d.meta.importedAt;
+  // The import history. (Schema 7 kept just the time of the latest import; that becomes its one layer.)
+  /** @type {ImportLayer[]} */
+  const layers = (Array.isArray(d.meta?.imports) ? d.meta.imports : [])
+    .filter((/** @type {any} */ l) => l && Number.isFinite(l.at) && (l.via === "backup" || l.via === "card"))
+    .map((/** @type {any} */ l) => ({ at: l.at, via: l.via, ...(valid(l.source) ? { source: l.source } : {}) }));
+  if (!layers.length && Number.isFinite(d.meta?.importedAt)) layers.push({ at: d.meta.importedAt, via: "backup" });
+  if (layers.length) meta.imports = mergeImports(layers, []);
   const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values, log, meta };
   const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc);
   if (loc) out.loc = loc;
@@ -420,7 +439,10 @@ export function mergeDays(current, incoming) {
     /** @type {Record<string, number>} */
     const interactions = { ...have.meta.interactions };
     for (const [k, n] of Object.entries(d.meta.interactions)) interactions[k] = Math.max(interactions[k] || 0, n);
-    map.set(d.id, { ...winner, meta: { views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(winner.meta.origin ? { origin: winner.meta.origin } : {}), ...(winner.meta.importedAt ? { importedAt: winner.meta.importedAt } : {}) } });
+    // Origin is where the content began, so the winner's is kept, falling back to the other copy's. The import histories of both copies are layered together.
+    const origin = winner.meta.origin ?? (winner === d ? have : d).meta.origin;
+    const imports = mergeImports(have.meta.imports, d.meta.imports);
+    map.set(d.id, { ...winner, meta: { views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
@@ -437,7 +459,7 @@ export const exportName = (now) => `${APP}-backup-${new Date(now).toISOString().
  * Check a backup file before anything is written. Days that leave out a template use the file's, then `currentTemplate`; days with no
  * provenance take the file's top-level `source` (for example "notion").
  * @param {string} text @param {Template | null} [currentTemplate]
- * @returns {{ ok: true, template: Template | null, days: Day[], dropped: number } | { ok: false, error: string }}
+ * @returns {{ ok: true, template: Template | null, days: Day[], dropped: number, via: "backup" | "card", source?: keyof typeof ORIGINS } | { ok: false, error: string }}
  */
 export function parseImport(text, currentTemplate = null) {
   let data;
@@ -455,7 +477,7 @@ export function parseImport(text, currentTemplate = null) {
   const source = typeof data.source === "string" && Object.hasOwn(ORIGINS, data.source) ? data.source : undefined;
   // A day may leave out its template: it then uses the file's, or failing that the one in use now (so a Notion-shaped file can be just dates and values).
   const days = rawDays.map((d) => normalizeDay(d, template || currentTemplate, source)).filter((d) => d !== null);
-  return { ok: true, template, days: mergeDays([], /** @type {Day[]} */ (days)), dropped: rawDays.length - days.length };
+  return { ok: true, template, days: mergeDays([], /** @type {Day[]} */ (days)), dropped: rawDays.length - days.length, via: /** @type {"backup" | "card"} */ (data.kind === "card" ? "card" : "backup"), source };
 }
 
 /** The template-only file: the same envelope as a backup with `kind: "template"` and no days. @param {Template} template @param {number} now */

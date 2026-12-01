@@ -233,7 +233,8 @@ function updateLogPanel() {
   const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
   const shown = day.log.slice(-200).reverse();
   log.replaceChildren(
-    h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"}${day.meta.importedAt ? ` · imported ${new Date(day.meta.importedAt + day.offset * 60000).toLocaleDateString([], { dateStyle: "medium", timeZone: "UTC" })}` : ""} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
+    h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"}${day.meta.imports?.length ? ` · imported ${plural(day.meta.imports.length, "time")}` : ""} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
+    day.meta.imports?.length && h("li", {}, h("b", {}, "Imports: "), day.meta.imports.map((l) => `${new Date(l.at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")),
     h("li", {}, h("b", {}, "Location: "), where),
     h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
     ...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))),
@@ -575,7 +576,7 @@ async function applyImport(mode, useTemplate) {
     const t = state.days.get(state.today);
     if (t) state.days.set(t.id, retemplate(t, state.template, Date.now()));
   }
-  const merged = mergeDays([...state.days.values()], p.days.map((d) => markImported(d, Date.now()))); // note the import; each card keeps its own provenance
+  const merged = mergeDays([...state.days.values()], p.days.map((d) => markImported(d, Date.now(), p.via, p.source))); // layer this import onto each card; its own provenance stays
   state.days = new Map(merged.map((d) => [d.id, d]));
   await Promise.all(merged.map((d) => tx("readwrite", (s) => s.put(d))));
   if (mode === "replace") setLastBackup(); // the data now matches a file the user holds
