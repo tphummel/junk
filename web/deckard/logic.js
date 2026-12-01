@@ -29,7 +29,8 @@ export const INTERACTIONS = {
 
 /** Item types a template can hold. */
 export const TYPES = {
-  text: "Free text",
+  line: "Single line",
+  text: "Text area",
   checkbox: "Checkbox",
   single: "Single choice",
   multi: "Multi select",
@@ -177,7 +178,7 @@ export function makeDay(key, template, now, offset) {
 /** Is this value usable for the item's type? @param {Item} item @param {any} v */
 function fits(item, v) {
   switch (item.type) {
-    case "text": return typeof v === "string";
+    case "text": case "line": return typeof v === "string";
     case "checkbox": return typeof v === "boolean";
     case "single": return typeof v === "string";
     case "multi": case "tags": return Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -196,7 +197,7 @@ export function getValue(day, item) {
 /** Has the user put anything in this item? @param {Item} item @param {any} v */
 export function isFilled(item, v) {
   if (!fits(item, v)) return false;
-  return item.type === "text" || item.type === "single" ? v.trim() !== "" : item.type === "checkbox" ? v === true : v.length > 0;
+  return item.type === "text" || item.type === "line" || item.type === "single" ? v.trim() !== "" : item.type === "checkbox" ? v === true : v.length > 0;
 }
 
 /** Store a value with no log entry (use editValue for user edits). @param {Day} day @param {string} itemId @param {any} value @param {number} now @returns {Day} */
@@ -214,7 +215,7 @@ const same = (/** @type {any} */ a, /** @type {any} */ b) => JSON.stringify(a) =
 function logEdit(day, item, kind, prev, value, now, offset) {
   const log = day.log.slice();
   const last = log[log.length - 1];
-  if (item.type === "text" && last && last.item === item.id && last.kind === "set" && now - last.at < BURST_MS) {
+  if ((item.type === "text" || item.type === "line") && last && last.item === item.id && last.kind === "set" && now - last.at < BURST_MS) {
     if (same(last.prev, value)) log.pop();
     else log[log.length - 1] = { ...last, at: now, offset, label: item.label, value };
   } else {
@@ -267,7 +268,7 @@ export function richness(day) {
   let n = 0;
   for (const item of allItems(day.template)) {
     const v = getValue(day, item);
-    if (item.type === "text") n += chars(v);
+    if (item.type === "text" || item.type === "line") n += chars(v);
     else if (item.type === "entries") for (const e of v) n += chars(e.text);
   }
   return n;
@@ -486,6 +487,7 @@ function cardReadable(day, fmt) {
       const name = item.label || "(untitled)";
       const v = getValue(day, item);
       switch (item.type) {
+        case "line": blocks.push(`${bold(name)} ${v.trim() || (md ? "_(nothing)_" : "(nothing)")}`); break;
         case "text": blocks.push(`${bold(name)}\n${v.trim() ? quote(v.trimEnd()) : none}`); break;
         case "checkbox": {
           const line = `${md ? "- " : ""}[${v ? "x" : " "}] ${name}`;

@@ -343,6 +343,11 @@ function renderItem(item) {
   const set = (/** @type {any} */ v, /** @type {boolean} */ immediate = true) => userEdit(editValue(currentDay(), item, v, Date.now(), offsetNow()), immediate);
   const name = h("div", { class: "label" }, label(item));
   switch (item.type) {
+    case "line": {
+      const id = "t-" + item.id;
+      return h("div", { class: "item" }, h("label", { for: id }, label(item)),
+        h("input", { type: "text", id, value: get(), autocomplete: "off", oninput: (/** @type {any} */ e) => set(e.target.value, false) }));
+    }
     case "text": {
       const id = "t-" + item.id;
       return h("div", { class: "item" }, h("label", { for: id }, label(item)),

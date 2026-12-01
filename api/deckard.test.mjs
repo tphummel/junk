@@ -36,6 +36,31 @@ test("a new day is a blank snapshot of the template", () => {
   assert.equal(hasContent(d), false);
 });
 
+test("single line and text area are separate types that behave alike in the data", () => {
+  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "l", type: "line", label: "Line" }, { id: "a", type: "text", label: "Area" }] }] });
+  const [line, area] = t.sections[0].items;
+  assert.deepEqual([line.type, area.type], ["line", "text"]);
+  let d = makeDay("2027-01-01", t, T0, 0);
+  assert.equal(getValue(d, line), "");
+  d = editValue(d, line, "one line", T0, 0);
+  d = editValue(d, area, "two\nlines", T0 + 1, 0);
+  assert.equal(richness(d), 17);
+  assert.equal(hasContent(d), true);
+  // typing in a single line is also one edit per burst
+  let typed = makeDay("2027-01-01", t, T0, 0);
+  for (const [i, v] of ["a", "ab", "abc"].entries()) typed = editValue(typed, line, v, T0 + i * 1000, 0);
+  assert.equal(typed.log.length, 1);
+  assert.equal(typed.log[0].type, "line");
+  const back = parseImport(JSON.stringify(buildExport(t, [d], T0))).days[0];
+  assert.deepEqual(back.values, { l: "one line", a: "two\nlines" });
+  const md = cardMarkdown(d);
+  assert.match(md, /\*\*Line\*\* one line\n/); // a line reads inline
+  assert.match(md, /\*\*Area\*\*\n> two\n> lines/); // an area is quoted
+  assert.match(cardText(d), /Line: one line\n/);
+  assert.match(cardMarkdown(makeDay("2027-01-01", t, T0, 0)), /\*\*Line\*\* _\(nothing\)_/);
+  assert.equal(normalizeDay({ ...d, values: { l: 5, a: "ok" } }).values.l, undefined); // wrong shape dropped
+});
+
 test("richness counts typed characters in text and entries, nothing else", () => {
   let d = day();
   d = editValue(d, item("dream"), "flying 🦅", T0, 0); // 8 characters, the emoji counts once
