@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>day cards</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #A92DD2 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #A92DD2;
+      --support: #905FA1;
+      --accent:  #777B1A;
+      --bg: #FFFFFF;
+      --text: #111111;
+      --on-primary: #FFFFFF;
+      --card: #F6F1F8;
+      --line: #D9CCDF;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #B64CD9;
+        --support: #996BA8;
+        --accent:  #CBD22D;
+        --bg: #111111;
+        --text: #EEEEEE;
+        --on-primary: #111111;
+        --card: #1C171F;
+        --line: #3A3040;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font: 1rem/1.5 system-ui, sans-serif;
+      margin: 0;
+      padding: env(safe-area-inset-top) 1rem calc(5rem + env(safe-area-inset-bottom));
+    }
+    main, header { max-width: 40rem; margin: 0 auto; }
+    h1, h2, h3 { color: var(--primary); margin: 0; }
+    h1 { font-size: 1.4rem; }
+    h2 { font-size: 1.15rem; margin-bottom: .5rem; }
+    header { padding: .75rem 0 .25rem; }
+    .daynav { display: flex; align-items: center; gap: .5rem; }
+    .daynav h1 { flex: 1; text-align: center; }
+    .bar { height: .4rem; background: var(--line); border-radius: .2rem; margin: .5rem 0; overflow: hidden; }
+    .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+    .meta, .muted { color: var(--support); font-size: .875rem; }
+    .section { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: .75rem; margin: .75rem 0; }
+    .item { margin: .75rem 0; }
+    .item > label, .item > .label { display: block; font-weight: 600; margin-bottom: .25rem; }
+    button, select, input, textarea { font: inherit; color: inherit; }
+    input[type=text], input[type=date], textarea, select {
+      width: 100%; background: var(--bg); border: 1px solid var(--support); border-radius: .5rem; padding: .5rem;
+    }
+    textarea { min-height: 5rem; resize: vertical; }
+    button {
+      background: var(--primary); color: var(--on-primary); border: 0; border-radius: .5rem; padding: .5rem .9rem; min-height: 2.75rem; cursor: pointer;
+    }
+    button.ghost { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+    button.small { min-height: 2.25rem; padding: .25rem .6rem; }
+    button:disabled { opacity: .4; cursor: default; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .check, .choice { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; font-weight: 400; }
+    .check { font-weight: 600; }
+    input[type=checkbox], input[type=radio] { width: 1.4rem; height: 1.4rem; accent-color: var(--primary); flex: none; }
+    .row { display: flex; gap: .5rem; align-items: center; }
+    .row > input { flex: 1; }
+    .entry { display: flex; gap: .5rem; align-items: baseline; padding: .25rem 0; border-bottom: 1px solid var(--line); }
+    .entry time { color: var(--support); font-size: .8rem; white-space: nowrap; }
+    .entry span { flex: 1; overflow-wrap: anywhere; }
+    details pre { white-space: pre-wrap; font: .85rem/1.4 ui-monospace, monospace; margin: .5rem 0 0; overflow-wrap: anywhere; }
+    details summary { font-weight: 600; cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; }
+    .banner { background: var(--card); border: 2px solid var(--accent); border-radius: .75rem; padding: .75rem; margin: .75rem 0; }
+    .banner .row { margin-top: .5rem; flex-wrap: wrap; }
+    .list button.day { display: flex; width: 100%; justify-content: space-between; background: var(--card); color: var(--text); border: 1px solid var(--line); margin: .35rem 0; text-align: left; }
+    .edit-item { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .5rem; }
+    .edit-item .row { margin: .35rem 0; flex-wrap: wrap; }
+    .edit-item select { width: auto; flex: none; }
+    nav {
+      position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--line);
+      display: flex; justify-content: center; gap: .25rem; padding: .35rem .5rem calc(.35rem + env(safe-area-inset-bottom));
+    }
+    nav button { flex: 1; max-width: 10rem; background: transparent; color: var(--text); }
+    nav button[aria-current=page] { background: var(--primary); color: var(--on-primary); }
+    #version { display: block; text-align: center; color: var(--support); margin-top: 2rem; }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/day-cards/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/day-cards/apple-touch-icon.png">
+  <link rel="manifest" href="/day-cards/manifest.webmanifest">
+</head>
+<body>
+  <header id="head"></header>
+  <main id="main"></main>
+  <nav id="nav" aria-label="Views"></nav>
+  <noscript>day cards needs JavaScript.</noscript>
+  <small id="version">2026-12-01T05:55:48Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <script type="module" src="/day-cards/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/day-cards/sw.js', { scope: '/day-cards/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
