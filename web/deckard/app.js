@@ -614,11 +614,14 @@ function applyTemplateImport() {
   render();
 }
 
-/** A labeled file picker for a JSON file. @param {string} id @param {string} text @param {(f: File) => void} onFile */
-function filePick(id, text, onFile) {
-  return h("div", { class: "section" },
+/** A file picker that is also a drop target (ADR 0011). @param {string} id @param {string} text @param {(f: File) => void} onFile */
+function fileDrop(id, text, onFile) {
+  const box = h("div", { class: "section", tabindex: "0" },
     h("label", { for: id, class: "label" }, text),
     h("input", { type: "file", id, accept: "application/json,.json", onchange: (/** @type {any} */ e) => { if (e.target.files[0]) onFile(e.target.files[0]); } }));
+  box.addEventListener("dragover", (e) => e.preventDefault());
+  box.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) onFile(f); });
+  return box;
 }
 
 function renderBackup() {
@@ -638,7 +641,7 @@ function renderBackup() {
       h("p", { class: "muted" }, "All cards with their edit logs, plus your template."),
       h("p", {}, `Last backup: ${last}`),
       h("div", { class: "row" }, h("button", { onclick: exportBackup }, "Export backup"), canShare && h("button", { class: "ghost", onclick: shareBackup }, "Share…"))),
-    filePick("file", "Import a backup", readImport),
+    fileDrop("file", "Import a backup (or drop a file here)", readImport),
     p && h("div", { class: "banner" },
       h("p", {}, `${p.name}: ${plural(p.days.length, "day")}${p.template ? `, template with ${count(p.template)}` : ", no template"}${p.dropped ? ` (${p.dropped} unreadable ones skipped)` : ""}.`),
       p.template && h("label", { class: "check", for: "use-template" }, useTemplate, "Also use the template from this file"),
@@ -652,7 +655,7 @@ function renderBackup() {
       h("h3", {}, "Template only"),
       h("p", { class: "muted" }, `Your current template: ${count(state.template)}. A template file works on any device, and does not count as a backup.`),
       h("div", { class: "row" }, h("button", { onclick: exportTemplate }, "Export template"))),
-    filePick("template-file", "Import a template (a template file or a full backup)", readTemplateImport),
+    fileDrop("template-file", "Import a template (or drop a file here)", readTemplateImport),
     pt && h("div", { class: "banner" },
       h("p", {}, `${pt.name}: template with ${count(pt.template)}.`),
       h("p", { class: "muted" }, `This replaces your current template (${count(state.template)}) for today and new days. Earlier cards keep their layout and nothing you wrote is deleted.`),
