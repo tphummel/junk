@@ -1,7 +1,7 @@
 // Deckard UI: one blank card per day built from your template at local midnight. Data stays in this browser (ADR 0011):
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  DEFAULT_SIDES, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
+  DEFAULT_SIDES, LOCK_DAYS, isLocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
   INTERACTIONS, bumpInteraction, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
@@ -19,6 +19,7 @@ const state = {
   template: normalizeTemplate(safe(() => JSON.parse(lsGet(KEY.template) || "null"))) || cloneTemplate(DEFAULT_TEMPLATE),
   /** @type {Map<string, import("./logic.js").Day>} */ days: new Map(),
   /** @type {import("./logic.js").Day | null} */ draft: null,
+  /** @type {Set<string>} old cards unlocked for editing; forgotten when you leave the card or reload */ unlocked: new Set(),
   view: "day",
   today: todayKey(),
   key: todayKey(),
@@ -98,12 +99,15 @@ function commit(day, now = false) {
   updateStats();
 }
 
+/** Old cards are read-only until unlocked. Checked on every edit path, not only by the disabled controls. */
+const locked = () => isLocked(state.key, state.today) && !state.unlocked.has(state.key);
+
 /* ---------- interaction counts and first-edit location ---------- */
 
 let ready = false;
 /** Count one interaction on the card on screen (counts only). Today's card is stored; a past card with no record yet is held in memory until its first edit. @param {keyof typeof INTERACTIONS} kind */
 function bump(kind) {
-  if (!ready || state.view !== "day") return;
+  if (!ready || state.view !== "day" || locked()) return; // looking at a locked card changes nothing
   const day = bumpInteraction(currentDay(), kind, Date.now());
   if (state.days.has(day.id)) { state.days.set(day.id, day); queueSave(day, false, 2000); } else state.draft = day;
   updateLogPanel();
@@ -134,6 +138,7 @@ async function locate(id) {
 
 /** A user edit: store it, and on a card's first edit look up where it happened. @param {import("./logic.js").Day} day @param {boolean} [now] */
 function userEdit(day, now = false) {
+  if (locked()) return;
   commit(day, now);
   if (day.log.length > 0 && !day.loc) locate(day.id);
 }
@@ -247,7 +252,7 @@ function renderTags(item) {
   const draw = () => {
     const input = h("input", { type: "text", placeholder: "New option", "aria-label": "New option for " + label(item) });
     const add = () => {
-      if (!input.value.trim()) return;
+      if (locked() || !input.value.trim()) return;
       const text = input.value;
       const day = reshape((c) => addChoice(c, text));
       const pick = canonChoice(options(), text);
@@ -263,7 +268,7 @@ function renderTags(item) {
           type: "checkbox", checked: picked().includes(c),
           onchange: (/** @type {any} */ e) => { userEdit(editValue(currentDay(), item, e.target.checked ? [...picked().filter((x) => x !== c), c] : picked().filter((x) => x !== c), Date.now(), offsetNow()), true); draw(); },
         }), c),
-        editing && !picked().includes(c) && h("button", { class: "ghost small", "aria-label": "Remove option " + c, onclick: () => { commit(reshape((l) => l.filter((x) => x !== c)), true); draw(); } }, "✕"))),
+        editing && !picked().includes(c) && h("button", { class: "ghost small", "aria-label": "Remove option " + c, onclick: () => { if (locked()) return; commit(reshape((l) => l.filter((x) => x !== c)), true); draw(); } }, "✕"))),
       h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
       options().length > 0 && h("button", { class: "ghost small", style: "margin-top:.5rem", "aria-pressed": String(editing), onclick: () => { editing = !editing; draw(); } }, editing ? "Done" : "Remove options"));
   };
@@ -386,14 +391,35 @@ function backupBanner() {
       h("button", { class: "ghost", onclick: () => { state.remindAfter = Date.now() + DAY; lsSet(KEY.remind, String(state.remindAfter)); render(); } }, "Remind me tomorrow")));
 }
 
+/** The footer of an old card: the way to unlock it, or to lock it again. */
+function lockFooter() {
+  const key = state.key;
+  if (!isLocked(key, state.today)) return null;
+  const when = fmtDay(key, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  if (state.unlocked.has(key)) {
+    return h("p", { class: "lockbar" }, "🔓 Unlocked for editing until you leave this card. ",
+      h("a", { href: "#", onclick: (/** @type {Event} */ e) => { e.preventDefault(); state.unlocked.delete(key); render(); } }, "Lock again"));
+  }
+  return h("p", { class: "lockbar" }, `🔒 This card is more than ${LOCK_DAYS} days old, so it is read-only. `,
+    h("a", { href: "#", onclick: (/** @type {Event} */ e) => {
+      e.preventDefault();
+      if (!confirm(`Unlock ${when} for editing?\n\nEdits are logged on the card, but this changes a record that is more than ${LOCK_DAYS} days old. It locks again when you leave the card.`)) return;
+      state.unlocked.add(key);
+      render();
+      bump("unlocks");
+    } }, "Unlock to edit"));
+}
+
 function renderDay() {
   const day = currentDay();
   return [
     !state.dbOk && h("div", { class: "banner" }, "Browser storage is blocked, so cards will not be saved after you close this page."),
     backupBanner(),
-    day.template.sections.map((s) => h("section", { class: "section" }, s.title && h("h2", {}, s.title), s.items.map(renderItem))),
-    !allItems(day.template).length && h("p", { class: "muted" }, "This template is empty. Add sections and items under Template."),
+    h("fieldset", { class: "card", disabled: locked() },
+      day.template.sections.map((s) => h("section", { class: "section" }, s.title && h("h2", {}, s.title), s.items.map(renderItem))),
+      !allItems(day.template).length && h("p", { class: "muted" }, "This template is empty. Add sections and items under Template.")),
     h("details", { class: "logbox", ontoggle: updateLogPanel }, h("summary", {}, "Edit log"), h("ul", { id: "log", class: "log" })),
+    lockFooter(),
   ];
 }
 
@@ -415,7 +441,7 @@ function renderHistory() {
 }
 
 /** @param {string} key */
-function openDay(key) { state.key = key; state.draft = null; state.view = "day"; render(); window.scrollTo(0, 0); bump("opens"); }
+function openDay(key) { state.unlocked.clear(); state.key = key; state.draft = null; state.view = "day"; render(); window.scrollTo(0, 0); bump("opens"); }
 
 /* ---------- template editor ---------- */
 
@@ -607,7 +633,7 @@ function render() {
       h("button", { class: "ghost", "aria-label": "Previous day", onclick: () => openDay(addDays(day, -1)) }, "←"),
       h("h1", {}, fmtDay(day, { weekday: "long", month: "long", day: "numeric", year: "numeric" })),
       h("button", { class: "ghost", "aria-label": "Next day", disabled: day >= state.today, onclick: () => openDay(addDays(day, 1)) }, "→")),
-    h("div", { class: "meta" }, h("span", { id: "stats" }), day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
+    h("div", { class: "meta" }, h("span", { id: "stats" }), locked() && [" · 🔒 locked"], day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
   ] : [h("h1", {}, "Deckard")]));
   $("main").replaceChildren(...[renderDay, renderHistory, renderTemplate, renderBackup][VIEWS.findIndex(([v]) => v === state.view)]().flat().filter(Boolean));
   $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; render(); window.scrollTo(0, 0); } }, n)));

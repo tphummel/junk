@@ -6,6 +6,8 @@ export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
 export const BURST_MS = 60000;
+/** Cards older than this many days are read-only until unlocked. */
+export const LOCK_DAYS = 15;
 export const DEFAULT_SIDES = 6;
 export const MAX_SIDES = 100;
 
@@ -19,6 +21,7 @@ export const INTERACTIONS = {
   focuses: "focuses",
   pastes: "pastes",
   copies: "copies",
+  unlocks: "unlocks",
 };
 
 /** Item types a template can hold. */
@@ -109,6 +112,12 @@ export const DEFAULT_TEMPLATE = {
     { id: "fidget", title: "🎲 Fidget", items: [{ id: "die", type: "dice", label: "🎲 Roll", sides: 6 }] },
   ],
 };
+
+/** Whole days from `a` to `b` (YYYY-MM-DD keys). @param {string} a @param {string} b */
+export const daysBetween = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / DAY_MS);
+
+/** Is a card too old to edit without unlocking? The 15th day back is still open; the 16th is locked. @param {string} key @param {string} today */
+export const isLocked = (key, today) => daysBetween(key, today) > LOCK_DAYS;
 
 /** Item types that offer a list of options. @param {string} type */
 export const hasChoices = (type) => type === "single" || type === "multi" || type === "tags";

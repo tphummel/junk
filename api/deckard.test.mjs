@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, INTERACTIONS, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_TEMPLATE, INTERACTIONS, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
   richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
@@ -268,6 +268,18 @@ test("tags: options can be added on the fly, are stored per card, and picked val
   assert.deepEqual(allItems(back.template).find((i) => i.id === "tags").choices, ["Work", "Rest"]);
   assert.deepEqual(back.values.tags, ["Rest"]);
   assert.deepEqual(getValue(day(), tags), []);
+});
+
+test("cards older than 15 days are locked; the 15th day back is still open", () => {
+  assert.equal(LOCK_DAYS, 15);
+  assert.equal(daysBetween("2027-01-01", "2027-01-16"), 15);
+  assert.equal(isLocked("2027-01-01", "2027-01-01"), false);
+  assert.equal(isLocked("2027-01-01", "2027-01-16"), false); // 15 days ago
+  assert.equal(isLocked("2027-01-01", "2027-01-17"), true); // 16 days ago
+  assert.equal(isLocked("2026-12-15", "2027-01-20"), true); // across a year boundary
+  assert.equal(isLocked("2027-03-01", "2027-03-31"), true);
+  assert.equal(isLocked("2027-02-28", "2027-03-15"), false); // 15 days across a short month
+  assert.ok("unlocks" in INTERACTIONS);
 });
 
 test("parseImport rejects bad files and drops bad days", () => {
