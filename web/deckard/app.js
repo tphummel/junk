@@ -1,7 +1,7 @@
 // Deckard UI: one blank card per day built from your template at local midnight. Data stays in this browser (ADR 0011):
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  DEFAULT_TEMPLATE, TYPES, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
+  DEFAULT_SIDES, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
   INTERACTIONS, bumpInteraction, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
@@ -191,6 +191,7 @@ const snip = (/** @type {string} */ t) => (t.length > 80 ? t.slice(0, 80) + "…
 
 /** One line describing a logged edit. @param {import("./logic.js").Edit} e */
 function describe(e) {
+  if (e.kind === "add" && e.type === "dice") return `rolled ${e.value?.n}`;
   if (e.kind === "add") return `added “${snip(e.value?.text || "")}”`;
   if (e.kind === "remove") return `removed “${snip(e.prev?.text || "")}”`;
   if (e.type === "checkbox") return e.value ? "checked" : "unchecked";
@@ -226,6 +227,58 @@ function updateLogPanel() {
     !shown.length && h("li", { class: "muted" }, "No edits yet."));
 }
 
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const fmtClock = (/** @type {{ at: number, offset: number }} */ r) => new Date(r.at + r.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" });
+
+/** A die to tap. Every tap records a roll and its time at once; the tumble is only decoration and a new tap restarts it. @param {import("./logic.js").Item} item */
+function renderDice(item) {
+  const sides = item.sides || DEFAULT_SIDES;
+  const face = h("span", { class: "face", "aria-hidden": "true" });
+  const die = h("button", { class: "die", type: "button" }, face);
+  const said = h("span", { class: "sr", role: "status" });
+  const count = h("span", { class: "muted" });
+  const recent = h("div", { class: "rolls" });
+  const show = (/** @type {number | null} */ n) => {
+    face.replaceChildren();
+    face.classList.toggle("pips", sides === 6 && !!n);
+    if (n == null) face.textContent = `d${sides}`;
+    else if (sides === 6) for (let i = 0; i < 9; i++) face.append(h("i", { class: PIPS[/** @type {1} */ (n)].includes(i) ? "on" : "" }));
+    else face.textContent = String(n);
+  };
+  const rolls = () => getValue(currentDay(), item);
+  const draw = () => {
+    const all = rolls();
+    die.setAttribute("aria-label", `Roll d${sides}${all.length ? `, last roll ${all[all.length - 1].n}` : ""}`);
+    count.textContent = `${plural(all.length, "roll")}${all.length ? ` · average ${(all.reduce((a, r) => a + r.n, 0) / all.length).toFixed(1)}` : ""}`;
+    recent.replaceChildren(...all.slice(-12).reverse().map((r) => h("span", { class: "roll" }, h("b", {}, String(r.n)), " ", h("time", {}, fmtClock(r)))));
+  };
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  let tumble;
+  die.addEventListener("click", () => {
+    const n = rollDie(sides);
+    userEdit(addRoll(currentDay(), item, n, Date.now(), offsetNow()), true); // recorded now, whatever the animation does
+    draw();
+    clearInterval(tumble);
+    die.classList.remove("rolling", "landed");
+    if (reduced()) { show(n); said.textContent = `Rolled ${n}`; return; }
+    void die.offsetWidth; // restart the CSS animation on a quick second tap
+    die.classList.add("rolling");
+    let ticks = 0;
+    tumble = setInterval(() => {
+      if (++ticks < 7) return show(rollDie(sides));
+      clearInterval(tumble);
+      show(n);
+      die.classList.replace("rolling", "landed");
+      said.textContent = `Rolled ${n}`;
+    }, 65);
+  });
+  const all = rolls();
+  show(all.length ? all[all.length - 1].n : null);
+  draw();
+  return h("div", { class: "item" }, h("div", { class: "label" }, label(item)), h("div", { class: "row dice" }, die, count), said, recent);
+}
+
 /** @param {import("./logic.js").Item} item */
 function renderItem(item) {
   const get = () => getValue(currentDay(), item);
@@ -254,6 +307,7 @@ function renderItem(item) {
           type: "checkbox", checked: get().includes(c),
           onchange: (/** @type {any} */ e) => set(e.target.checked ? [...get().filter((/** @type {string} */ x) => x !== c), c] : get().filter((/** @type {string} */ x) => x !== c)),
         }), c)));
+    case "dice": return renderDice(item);
     case "entries": {
       const box = h("div", { class: "item" });
       const draw = () => {
@@ -339,10 +393,13 @@ function renderTemplate() {
             it.type = e.target.value;
             if ((it.type === "single" || it.type === "multi") && !it.choices) it.choices = [];
             if (it.type === "note" && it.text == null) it.text = "";
+            if (it.type === "dice" && !it.sides) it.sides = DEFAULT_SIDES;
             change();
           } }, Object.entries(TYPES).map(([v, n]) => h("option", { value: v, selected: v === it.type }, n)))),
         (it.type === "single" || it.type === "multi") && h("textarea", { "aria-label": "Choices, one per line", placeholder: "Choices, one per line", value: (it.choices || []).join("\n"),
           oninput: (/** @type {any} */ e) => { it.choices = parseChoices(e.target.value); change(false); } }),
+        it.type === "dice" && h("label", { class: "muted" }, "Sides ", h("input", { type: "number", min: 2, max: MAX_SIDES, step: 1, value: it.sides || DEFAULT_SIDES, style: "width:5rem",
+          oninput: (/** @type {any} */ e) => { const n = Math.round(Number(e.target.value)); if (n >= 2 && n <= MAX_SIDES) { it.sides = n; change(false); } } })),
         it.type === "note" && h("textarea", { "aria-label": "Reference text", placeholder: "Reference text shown on every day", value: it.text || "",
           oninput: (/** @type {any} */ e) => { it.text = e.target.value; change(false); } }),
         h("div", { class: "row" },

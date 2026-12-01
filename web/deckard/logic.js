@@ -6,6 +6,8 @@ export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
 export const BURST_MS = 60000;
+export const DEFAULT_SIDES = 6;
+export const MAX_SIDES = 100;
 
 /** What is counted per card (counts only, never what was touched): times shown, taps, scroll gestures, key presses, inputs, focuses, pastes, copies. */
 export const INTERACTIONS = {
@@ -26,11 +28,12 @@ export const TYPES = {
   single: "Single choice",
   multi: "Multi select",
   entries: "Multi entry",
+  dice: "Dice roll fidget",
   note: "Reference note",
 };
 
 /**
- * @typedef {{ id: string, type: keyof typeof TYPES, label: string, choices?: string[], text?: string }} Item
+ * @typedef {{ id: string, type: keyof typeof TYPES, label: string, choices?: string[], text?: string, sides?: number }} Item
  * @typedef {{ id: string, title: string, items: Item[] }} Section
  * @typedef {{ sections: Section[] }} Template
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
@@ -159,6 +162,7 @@ export function normalizeTemplate(t) {
       /** @type {Item} */
       const item = { id: freshId(it.id), type: it.type, label: str(it.label) };
       if (it.type === "single" || it.type === "multi") item.choices = parseChoices((Array.isArray(it.choices) ? it.choices : []).filter((c) => typeof c === "string").join("\n"));
+      if (it.type === "dice") item.sides = Number.isInteger(it.sides) && it.sides >= 2 && it.sides <= MAX_SIDES ? it.sides : DEFAULT_SIDES;
       if (it.type === "note") item.text = typeof it.text === "string" ? it.text : "";
       items.push(item);
     }
@@ -182,7 +186,7 @@ function fits(item, v) {
     case "checkbox": return typeof v === "boolean";
     case "single": return typeof v === "string";
     case "multi": return Array.isArray(v) && v.every((x) => typeof x === "string");
-    case "entries": return Array.isArray(v);
+    case "entries": case "dice": return Array.isArray(v);
     default: return false;
   }
 }
@@ -191,7 +195,7 @@ function fits(item, v) {
 export function getValue(day, item) {
   const v = day.values[item.id];
   if (v !== undefined && fits(item, v)) return v;
-  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "entries" ? [] : "";
+  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "entries" || item.type === "dice" ? [] : "";
 }
 
 /** Has the user put anything in this item? @param {Item} item @param {any} v */
@@ -241,6 +245,16 @@ export function addEntry(day, item, text, now, offset) {
   if (!clean) return day;
   const entry = { id: uid(), at: now, offset, text: clean };
   return logEdit(setValue(day, item.id, [...getValue(day, item), entry], now), item, "add", undefined, entry, now, offset);
+}
+
+/** One roll of a die with `sides` faces, 1 to sides. `rand` is injectable for tests. @param {number} sides @param {() => number} [rand] */
+export const rollDie = (sides, rand = Math.random) => 1 + Math.floor(rand() * sides);
+
+/** Record a roll with its time. Rolls outside the die's faces are ignored. @param {Day} day @param {Item} item @param {number} n @param {number} now @param {number} offset @returns {Day} */
+export function addRoll(day, item, n, now, offset) {
+  if (item.type !== "dice" || !Number.isInteger(n) || n < 1 || n > (item.sides || DEFAULT_SIDES)) return day;
+  const roll = { id: uid(), at: now, offset, n };
+  return logEdit(setValue(day, item.id, [...getValue(day, item), roll], now), item, "add", undefined, roll, now, offset);
 }
 
 /** @param {Day} day @param {Item} item @param {string} entryId @param {number} now @param {number} offset @returns {Day} */
@@ -320,6 +334,12 @@ export function normalizeDay(d) {
       v = v
         .filter((e) => e && typeof e.text === "string" && e.text.trim() && Number.isFinite(e.at))
         .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), text: e.text.trim() }));
+    }
+    if (item.type === "dice" && Array.isArray(v)) {
+      const sides = item.sides || DEFAULT_SIDES;
+      v = v
+        .filter((e) => e && Number.isInteger(e.n) && e.n >= 1 && e.n <= sides && Number.isFinite(e.at))
+        .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), n: e.n }));
     }
     if (fits(item, v)) values[item.id] = v;
   }

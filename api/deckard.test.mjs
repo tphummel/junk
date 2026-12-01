@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, INTERACTIONS, addDays, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_TEMPLATE, INTERACTIONS, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
   richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
@@ -207,6 +207,39 @@ test("location: rounded, validated, optional accuracy, attached once", () => {
   assert.deepEqual(back.loc, { lat: 1, lon: 2, acc: 3 });
   assert.equal("loc" in day(), false);
   assert.equal("loc" in normalizeDay({ ...day(), loc: { lat: "x", lon: 1 } }), false);
+});
+
+test("dice: each roll is recorded with its time, logged, and validated", () => {
+  const die = { id: "die", type: "dice", label: "Fidget", sides: 6 };
+  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [die, { id: "d20", type: "dice", label: "d20", sides: 20 }, { id: "bad", type: "dice", label: "bad", sides: 1 }] }] });
+  assert.deepEqual(t.sections[0].items.map((i) => i.sides), [6, 20, 6]); // an impossible die falls back to d6
+  const [d6, d20] = t.sections[0].items;
+  let d = makeDay("2027-01-01", t, T0, 0);
+  assert.deepEqual(getValue(d, d6), []);
+  d = addRoll(d, d6, 4, T0 + 1000, -300);
+  d = addRoll(d, d6, 1, T0 + 2000, -300);
+  assert.equal(addRoll(d, d6, 7, T0 + 3000, 0), d); // not a face of a d6
+  assert.equal(addRoll(d, d6, 0, T0 + 3000, 0), d);
+  assert.equal(addRoll(d, d6, 2.5, T0 + 3000, 0), d);
+  const rolls = getValue(d, d6);
+  assert.deepEqual(rolls.map((r) => [r.n, r.at, r.offset]), [[4, T0 + 1000, -300], [1, T0 + 2000, -300]]);
+  assert.deepEqual(d.log.map((e) => [e.kind, e.type, e.value.n]), [["add", "dice", 4], ["add", "dice", 1]]);
+  assert.equal(richness(d), 0);
+  assert.equal(hasContent(d), true);
+  d = addRoll(d, d20, 17, T0 + 4000, 0);
+  const back = parseImport(JSON.stringify(buildExport(t, [d], T0))).days[0];
+  assert.deepEqual(getValue(back, d6), rolls);
+  assert.equal(getValue(back, d20)[0].n, 17);
+  const forged = normalizeDay({ ...d, values: { die: [{ n: 9, at: T0 }, { n: 3, at: T0 }, { n: 2 }] } });
+  assert.deepEqual(forged.values.die.map((r) => r.n), [3]);
+});
+
+test("rollDie covers every face, and only those", () => {
+  assert.equal(rollDie(6, () => 0), 1);
+  assert.equal(rollDie(6, () => 0.999999), 6);
+  assert.equal(rollDie(20, () => 0.5), 11);
+  const seen = new Set(Array.from({ length: 2000 }, () => rollDie(6)));
+  assert.deepEqual([...seen].sort(), [1, 2, 3, 4, 5, 6]);
 });
 
 test("parseImport rejects bad files and drops bad days", () => {

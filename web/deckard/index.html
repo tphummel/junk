@@ -47,6 +47,28 @@
     .daynav { display: flex; align-items: center; gap: .5rem; }
     .daynav h1 { flex: 1; text-align: center; }
     .meta { text-align: center; margin: .5rem 0; }
+    .dice { gap: 1rem; }
+    .die {
+      width: 4.5rem; height: 4.5rem; padding: 0; border-radius: 1rem; background: var(--primary); color: var(--on-primary);
+      font-size: 1.6rem; font-weight: 700; display: grid; place-items: center; touch-action: manipulation; user-select: none;
+      box-shadow: 0 .2rem 0 var(--support);
+    }
+    .die:active { transform: translateY(.1rem); box-shadow: 0 .1rem 0 var(--support); }
+    .face.pips { display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); width: 3.2rem; height: 3.2rem; }
+    .face.pips i { place-self: center; width: .6rem; height: .6rem; border-radius: 50%; }
+    .face.pips i.on { background: var(--on-primary); }
+    .die.rolling { animation: tumble .45s ease-in-out; }
+    .die.landed { animation: land .22s ease-out; }
+    @keyframes tumble {
+      0% { transform: rotate(0) scale(1); } 30% { transform: translateY(-.5rem) rotate(150deg) scale(1.1); }
+      65% { transform: translateY(-.2rem) rotate(290deg) scale(1.05); } 100% { transform: rotate(360deg) scale(1); }
+    }
+    @keyframes land { 0% { transform: scale(1.2); box-shadow: 0 0 0 .5rem var(--accent); } 100% { transform: scale(1); box-shadow: 0 .2rem 0 var(--support); } }
+    @media (prefers-reduced-motion: reduce) { .die.rolling, .die.landed { animation: none; } }
+    .rolls { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
+    .roll { border: 1px solid var(--line); border-radius: .5rem; padding: .1rem .5rem; font-size: .8rem; background: var(--bg); }
+    .roll time { color: var(--support); }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .logbox { margin: 1.5rem 0 0; color: var(--support); font-size: .85rem; }
     .logbox summary { cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; }
     .log { list-style: none; padding: 0; margin: .5rem 0 0; font-size: .85rem; }
@@ -101,7 +123,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-01T06:27:39Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-01T06:31:05Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
