@@ -105,24 +105,21 @@ const locked = () => isLocked(state.key, state.today) && !isUnlocked(state.unloc
 /* ---------- interaction counts and first-edit location ---------- */
 
 let ready = false;
-/** Count one interaction on the card on screen (counts only). Today's card is stored; a past card with no record yet is held in memory until its first edit. @param {keyof typeof INTERACTIONS} kind */
-function bump(kind) {
-  if (!ready || state.view !== "day" || locked()) return; // looking at a locked card changes nothing
-  const day = bumpInteraction(currentDay(), kind, Date.now());
-  if (state.days.has(day.id)) { state.days.set(day.id, day); queueSave(day, false, 2000); } else state.draft = day;
-  updateLogPanel();
-}
-
 /**
- * Count a view of the card on screen. It is card metadata, not an edit or an interaction: it counts on locked and old cards too,
- * leaves updatedAt alone, and does not feed the interaction counts. A past card that was never stored is not created just to count it.
+ * Change the metadata of the card on screen. Views and interaction counts are card metadata, not edits: they count on locked and
+ * old cards too and leave updatedAt alone. Today's card is stored; a past card with no record is held in memory until its first
+ * edit, so counting never creates a card.
+ * @param {(day: import("./logic.js").Day) => import("./logic.js").Day} change
  */
-function view() {
+function touchMeta(change) {
   if (!ready || state.view !== "day") return;
-  const day = recordView(currentDay(), Date.now());
+  const day = change(currentDay());
   if (state.days.has(day.id)) { state.days.set(day.id, day); queueSave(day, false, 2000); } else state.draft = day;
   updateLogPanel();
 }
+/** @param {keyof typeof INTERACTIONS} kind */
+const bump = (kind) => touchMeta((d) => bumpInteraction(d, kind));
+const view = () => touchMeta((d) => recordView(d, Date.now()));
 
 /** @type {Set<string>} cards we already asked about this session, so a refusal is not retried on every edit */
 const located = new Set();
@@ -232,7 +229,7 @@ function updateLogPanel() {
   const log = document.getElementById("log");
   if (!log || !log.parentElement?.hasAttribute("open")) return;
   const day = currentDay();
-  const activity = Object.entries(INTERACTIONS).filter(([k]) => day.interactions[k]).map(([k, name]) => `${day.interactions[k].toLocaleString()} ${name}`);
+  const activity = Object.entries(INTERACTIONS).filter(([k]) => day.meta.interactions[k]).map(([k, name]) => `${day.meta.interactions[k].toLocaleString()} ${name}`);
   const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
   const shown = day.log.slice(-200).reverse();
   log.replaceChildren(
