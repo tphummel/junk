@@ -254,7 +254,7 @@ function describe(e) {
   if (e.kind === "remove") return `removed “${snip(e.prev?.text || "")}”`;
   if (e.type === "checkbox") return e.value ? "checked" : "unchecked";
   if (e.type === "multi" || e.type === "tags") return e.value?.length ? `now: ${snip(e.value.join(", "))}` : "cleared";
-  if (e.type === "single") return e.value ? `chose “${snip(e.value)}”` : "cleared";
+  if (e.type === "single" || e.type === "pick") return e.value ? `chose “${snip(e.value)}”` : "cleared";
   return e.value ? `${[...(e.prev || "")].length} → ${plural([...e.value].length, "character")}: “${snip(e.value)}”` : "cleared";
 }
 
@@ -300,12 +300,23 @@ function updateLogPanel() {
     !shown.length && h("li", { class: "muted" }, "No edits yet."));
 }
 
-/** Multi select whose options you grow from the card. New options join the template (so tomorrow has them) and this card; removing one only
- * takes it off the list, never out of a card where it was picked (so a picked option has no remove button). @param {import("./logic.js").Item} item */
-function renderTags(item) {
-  const box = h("div", { class: "item", role: "group", "aria-label": label(item) });
+/**
+ * Single or multi select whose options you grow from the card. A new option joins the template (so tomorrow has it) and this card, and is
+ * picked. Removing one only takes it off the list, never out of a card where it was picked (so a picked option has no remove button).
+ * @param {import("./logic.js").Item} item "pick" chooses one option (tap the chosen one again to clear it); "tags" chooses any number
+ */
+function renderGrowing(item) {
+  const multi = item.type === "tags";
+  const box = h("div", { class: "item", role: multi ? "group" : "radiogroup", "aria-label": label(item) });
   let editing = false;
-  const picked = () => getValue(currentDay(), item);
+  /** The options chosen now, as a list either way. @returns {string[]} */
+  const picked = () => { const v = getValue(currentDay(), item); return multi ? v : v ? [v] : []; };
+  /** Choose or unchoose one option. @param {string} c @param {boolean} on */
+  const choose = (c, on) => {
+    const value = multi ? (on ? [...picked().filter((x) => x !== c), c] : picked().filter((x) => x !== c)) : on ? c : "";
+    userEdit(editValue(currentDay(), item, value, Date.now(), offsetNow()), true);
+    draw();
+  };
   const options = () => {
     const mine = allItems(currentDay().template).find((i) => i.id === item.id);
     return [...new Set([...(mine?.choices || item.choices || []), ...picked()])];
@@ -323,19 +334,18 @@ function renderTags(item) {
       if (!input.value.trim()) return;
       const text = input.value;
       const day = reshape((c) => addChoice(c, text));
-      const pick = canonChoice(options(), text);
-      const now = picked().includes(pick) ? day : editValue(day, item, [...picked(), pick], Date.now(), offsetNow());
-      userEdit(now, true);
+      const chosen = canonChoice(options(), text);
+      const value = multi ? [...picked().filter((x) => x !== chosen), chosen] : chosen;
+      userEdit(picked().includes(chosen) ? day : editValue(day, item, value, Date.now(), offsetNow()), true);
       draw();
       /** @type {HTMLElement} */ (box.querySelector("input[type=text]")).focus();
     };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
     box.replaceChildren(h("div", { class: "label" }, label(item)),
       ...options().map((c) => h("div", { class: "row" },
-        h("label", { class: "choice", style: "flex:1" }, h("input", {
-          type: "checkbox", checked: picked().includes(c),
-          onchange: (/** @type {any} */ e) => { userEdit(editValue(currentDay(), item, e.target.checked ? [...picked().filter((x) => x !== c), c] : picked().filter((x) => x !== c), Date.now(), offsetNow()), true); draw(); },
-        }), c),
+        h("label", { class: "choice", style: "flex:1" }, h("input", multi
+          ? { type: "checkbox", checked: picked().includes(c), onchange: (/** @type {any} */ e) => choose(c, e.target.checked) }
+          : { type: "radio", name: item.id, checked: picked().includes(c), onclick: () => choose(c, !picked().includes(c)) }), c),
         editing && !picked().includes(c) && h("button", { class: "ghost small", "aria-label": "Remove option " + c, onclick: () => { commit(reshape((l) => l.filter((x) => x !== c)), true); draw(); } }, "✕"))),
       h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
       options().length > 0 && h("button", { class: "ghost small", style: "margin-top:.5rem", "aria-pressed": String(editing), onclick: () => { editing = !editing; draw(); } }, editing ? "Done" : "Remove options"));
@@ -430,7 +440,7 @@ function renderItem(item) {
           onchange: (/** @type {any} */ e) => set(e.target.checked ? [...get().filter((/** @type {string} */ x) => x !== c), c] : get().filter((/** @type {string} */ x) => x !== c)),
         }), c)));
     case "dice": return renderDice(item);
-    case "tags": return renderTags(item);
+    case "pick": case "tags": return renderGrowing(item);
     case "entries": {
       const box = h("div", { class: "item" });
       const draw = () => {
@@ -574,7 +584,7 @@ function renderTemplate() {
             if (it.type === "dice" && !it.sides) it.sides = DEFAULT_SIDES;
             change();
           } }, Object.entries(TYPES).map(([v, n]) => h("option", { value: v, selected: v === it.type }, n)))),
-        hasChoices(it.type) && h("textarea", { "aria-label": it.type === "tags" ? "Starting options, one per line" : "Choices, one per line", placeholder: it.type === "tags" ? "Starting options, one per line (you can add more from the card)" : "Choices, one per line", value: (it.choices || []).join("\n"),
+        hasChoices(it.type) && h("textarea", { "aria-label": it.type === "tags" || it.type === "pick" ? "Starting options, one per line" : "Choices, one per line", placeholder: it.type === "tags" || it.type === "pick" ? "Starting options, one per line (you can add more from the card)" : "Choices, one per line", value: (it.choices || []).join("\n"),
           oninput: (/** @type {any} */ e) => { it.choices = parseChoices(e.target.value); change(false); } }),
         it.type === "dice" && h("label", { class: "muted" }, "Sides ", h("input", { type: "number", min: 2, max: MAX_SIDES, step: 1, value: it.sides || DEFAULT_SIDES, style: "width:5rem",
           oninput: (/** @type {any} */ e) => { const n = Math.round(Number(e.target.value)); if (n >= 2 && n <= MAX_SIDES) { it.sides = n; change(false); } } })),

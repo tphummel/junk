@@ -661,6 +661,42 @@ test("date facts: calendar, season, moon and sun", () => {
   assert.match(describeFacts(dateFacts("2026-06-21", { lat: 69.6492, lon: 18.9553 }), 0), /the sun does not set/);
 });
 
+test("single select, add options as you go: one chosen value, options on the card and the template", () => {
+  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "p", type: "pick", label: "Mood", choices: ["calm", " calm ", "busy", ""] }] }] });
+  const pick = t.sections[0].items[0];
+  assert.equal(pick.type, "pick");
+  assert.deepEqual(pick.choices, ["calm", "busy"]); // cleaned like any list of options
+  let d = makeDay("2027-01-01", t, T0, 0);
+  assert.equal(getValue(d, pick), ""); // a string, not a list
+  assert.equal(hasContent(d), false);
+  // an option added from the card goes on this card only; the template is untouched
+  d = setChoices(d, "p", [...pick.choices, addChoice(["x"], "Tired")[1]], T0 + 1);
+  const mine = allItems(d.template)[0];
+  assert.deepEqual(mine.choices, ["calm", "busy", "Tired"]);
+  assert.deepEqual(pick.choices, ["calm", "busy"]);
+  // choosing, switching, clearing
+  d = editValue(d, mine, "Tired", T0 + 2, 0);
+  d = editValue(d, mine, "calm", T0 + 3, 0);
+  d = editValue(d, mine, "", T0 + 4, 0);
+  assert.deepEqual(d.log.map((e) => [e.type, e.prev, e.value]), [["pick", "", "Tired"], ["pick", "Tired", "calm"], ["pick", "calm", ""]]);
+  assert.equal(richness(d), 0); // choosing is not typing
+  assert.equal(d.meta.typing, undefined);
+  assert.equal(hasContent(editValue(d, mine, "busy", T0 + 5, 0)), true);
+  // a value that is not a string is dropped; a string survives a backup
+  assert.equal(normalizeDay({ ...d, values: { p: ["calm"] } }).values.p, undefined);
+  const chosen = editValue(d, mine, "busy", T0 + 5, 0);
+  const back = parseImport(JSON.stringify(buildExport(t, [chosen], T0))).days[0];
+  assert.equal(back.values.p, "busy");
+  assert.deepEqual(allItems(back.template)[0].choices, ["calm", "busy", "Tired"]);
+  // reads inline in the exports, like a single choice
+  assert.match(cardMarkdown(chosen), /\*\*Mood\*\* busy\n/);
+  assert.match(cardText(chosen), /Mood: busy\n/);
+  assert.match(cardMarkdown(makeDay("2027-01-01", t, T0, 0)), /\*\*Mood\*\* _\(none\)_/);
+  // switching an item between single choice and single select keeps what was chosen (both are one string)
+  const single = { ...mine, type: "single" };
+  assert.equal(getValue(chosen, single), "busy");
+});
+
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);

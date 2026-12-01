@@ -95,6 +95,7 @@ export const TYPES = {
   single: "Single choice",
   multi: "Multi select",
   entries: "Multi entry",
+  pick: "Single select, add options as you go",
   tags: "Multi select, add options as you go",
   dice: "Dice roll fidget",
   note: "Reference note",
@@ -147,7 +148,7 @@ export const daysBetween = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - 
 export const isLocked = (key, today) => daysBetween(key, today) > LOCK_DAYS;
 
 /** Item types that offer a list of options. @param {string} type */
-export const hasChoices = (type) => type === "single" || type === "multi" || type === "tags";
+export const hasChoices = (type) => type === "single" || type === "multi" || type === "pick" || type === "tags";
 
 /** The option list with `text` added, unless it is blank or already there (ignoring case). @param {string[]} choices @param {string} text */
 export function addChoice(choices, text) {
@@ -242,7 +243,7 @@ function fits(item, v) {
   switch (item.type) {
     case "text": case "line": return typeof v === "string";
     case "checkbox": return typeof v === "boolean";
-    case "single": return typeof v === "string";
+    case "single": case "pick": return typeof v === "string";
     case "multi": case "tags": return Array.isArray(v) && v.every((x) => typeof x === "string");
     case "entries": case "dice": return Array.isArray(v);
     default: return false;
@@ -259,7 +260,7 @@ export function getValue(day, item) {
 /** Has the user put anything in this item? @param {Item} item @param {any} v */
 export function isFilled(item, v) {
   if (!fits(item, v)) return false;
-  return item.type === "text" || item.type === "line" || item.type === "single" ? v.trim() !== "" : item.type === "checkbox" ? v === true : v.length > 0;
+  return item.type === "text" || item.type === "line" || item.type === "single" || item.type === "pick" ? v.trim() !== "" : item.type === "checkbox" ? v === true : v.length > 0;
 }
 
 /** Store a value with no log entry (use editValue for user edits). @param {Day} day @param {string} itemId @param {any} value @param {number} now @returns {Day} */
@@ -662,7 +663,7 @@ function cardReadable(day, fmt) {
           else blocks.push(line);
           break;
         }
-        case "single": blocks.push(`${bold(name)} ${v || (md ? "_(none)_" : "(none)")}`); break;
+        case "single": case "pick": blocks.push(`${bold(name)} ${v || (md ? "_(none)_" : "(none)")}`); break;
         case "multi": case "tags": blocks.push(`${bold(name)} ${v.length ? v.join(", ") : md ? "_(none)_" : "(none)"}`); break;
         case "entries":
           blocks.push(`${bold(name)}\n${v.length ? v.map((/** @type {Entry} */ e) => `${md ? "-" : "  -"} ${clock(e.at, e.offset)}${md ? " ·" : " "} ${e.text}`).join("\n") : none}`);
