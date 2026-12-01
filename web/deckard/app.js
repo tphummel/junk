@@ -233,7 +233,7 @@ function updateLogPanel() {
   const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
   const shown = day.log.slice(-200).reverse();
   log.replaceChildren(
-    h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
+    h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"}${day.meta.importedAt ? ` · imported ${new Date(day.meta.importedAt + day.offset * 60000).toLocaleDateString([], { dateStyle: "medium", timeZone: "UTC" })}` : ""} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
     h("li", {}, h("b", {}, "Location: "), where),
     h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
     ...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))),
@@ -555,7 +555,7 @@ async function shareBackup() {
 async function readImport(file) {
   state.message = "";
   state.pending = null;
-  const r = parseImport(await file.text());
+  const r = parseImport(await file.text(), state.template);
   if (!r.ok) state.message = r.error;
   else state.pending = { ...r, name: file.name };
   render();
@@ -575,7 +575,7 @@ async function applyImport(mode, useTemplate) {
     const t = state.days.get(state.today);
     if (t) state.days.set(t.id, retemplate(t, state.template, Date.now()));
   }
-  const merged = mergeDays([...state.days.values()], p.days.map(markImported)); // what arrives through an import is marked as imported
+  const merged = mergeDays([...state.days.values()], p.days.map((d) => markImported(d, Date.now()))); // note the import; each card keeps its own provenance
   state.days = new Map(merged.map((d) => [d.id, d]));
   await Promise.all(merged.map((d) => tx("readwrite", (s) => s.put(d))));
   if (mode === "replace") setLastBackup(); // the data now matches a file the user holds
@@ -648,7 +648,7 @@ function renderBackup() {
       h("div", { class: "row" }, h("button", { onclick: exportBackup }, "Export backup"), canShare && h("button", { class: "ghost", onclick: shareBackup }, "Share…"))),
     fileDrop("file", "Import a backup (or drop a file here)", readImport),
     p && h("div", { class: "banner" },
-      h("p", {}, `${p.name}: ${plural(p.days.length, "day")}${p.template ? `, template with ${count(p.template)}` : ", no template"}${p.dropped ? ` (${p.dropped} unreadable ones skipped)` : ""}.`),
+      h("p", {}, `${p.name}: ${plural(p.days.length, "day")}${p.days.some((d) => d.meta.origin === "notion") ? ` (${p.days.filter((d) => d.meta.origin === "notion").length} from Notion)` : ""}${p.template ? `, template with ${count(p.template)}` : ", no template"}${p.dropped ? ` (${p.dropped} unreadable ones skipped)` : ""}.`),
       p.template && h("label", { class: "check", for: "use-template" }, useTemplate, "Also use the template from this file"),
       h("p", { class: "muted" }, `Merge adds new days and keeps the later edit of any day on both sides. Replace deletes the ${plural(state.days.size, "day")} on this device first, and your template too if the box is ticked.`),
       h("div", { class: "row" },
@@ -692,7 +692,7 @@ async function init() {
   db = await openDb();
   state.dbOk = !!db;
   const rows = (await tx("readonly", (s) => s.getAll())) || [];
-  const days = /** @type {any[]} */ (rows).map(normalizeDay).filter(Boolean);
+  const days = /** @type {any[]} */ (rows).map((r) => normalizeDay(r)).filter(Boolean);
   state.days = new Map(days.map((d) => [d.id, d]));
   state.today = state.key = todayKey();
   tick();

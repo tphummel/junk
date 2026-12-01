@@ -1,25 +1,35 @@
 // Pure logic for Deckard: templates, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
 export const APP = "deckard";
-export const SCHEMA = 6; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin (older backups still import)
+export const SCHEMA = 7; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin and an import time (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
 export const BURST_MS = 60000;
 /** Cards older than this many days are read-only until unlocked. */
 export const LOCK_DAYS = 15;
-/** How a card came to hold what it holds: it arrived through an import, or you wrote it on its own day, or after that day was over. */
+/**
+ * Where a card's content originally came from. It travels with the card through exports and imports.
+ * "imported" is the fallback for a card that arrives with content and no provenance at all.
+ */
 export const ORIGINS = {
-  imported: "imported",
   "day-of": "organic, day of",
   "after-the-fact": "organic, after the fact",
+  notion: "from Notion",
+  imported: "imported, source unknown",
 };
 
 /** The organic origin of an edit made at `now`: on the card's own day, or later. @param {string} id the card's day @param {number} now @param {number} offset @returns {keyof typeof ORIGINS} */
 const originOf = (id, now, offset) => (dateKey(now, offset) === id ? "day-of" : "after-the-fact");
 
-/** Mark a card as having arrived through an import. @param {Day} day @returns {Day} */
-export const markImported = (day) => ({ ...day, meta: { ...day.meta, origin: "imported" } });
+/**
+ * Note that a card arrived through an import. Its own provenance is kept; only a card with content and no provenance gets "imported".
+ * @param {Day} day @param {number} now @returns {Day}
+ */
+export const markImported = (day, now) => ({
+  ...day,
+  meta: { ...day.meta, importedAt: now, ...(!day.meta.origin && hasContent(day) ? { origin: /** @type {const} */ ("imported") } : {}) },
+});
 
 /** One unlock covers every old card for this long, or until the page is reloaded. */
 export const UNLOCK_MS = 15 * 60000;
@@ -60,7 +70,7 @@ export const TYPES = {
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
  * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove", prev?: any, value?: any }} Edit
  * @typedef {{ lat: number, lon: number, acc?: number }} Loc
- * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS }} Meta card metadata: bookkeeping about how the card was used, never an edit
+ * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, importedAt?: number }} Meta card metadata: bookkeeping about how the card was used, never an edit
  * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
  */
 
@@ -334,10 +344,14 @@ export function move(arr, i, delta) {
   return out;
 }
 
-/** Validate and repair a day from a backup. @param {any} d @returns {Day | null} */
-export function normalizeDay(d) {
+/**
+ * Validate and repair a day from a backup. A day with no template of its own uses `fallbackTemplate`; a day with no provenance of its own
+ * takes `source` (a key of ORIGINS).
+ * @param {any} d @param {Template | null} [fallbackTemplate] @param {string} [source] @returns {Day | null}
+ */
+export function normalizeDay(d, fallbackTemplate = null, source = undefined) {
   if (!d || typeof d !== "object" || !isDateKey(d.id)) return null;
-  const template = normalizeTemplate(d.template);
+  const template = normalizeTemplate(d.template) || (fallbackTemplate ? cloneTemplate(fallbackTemplate) : null);
   if (!template) return null;
   const num = (/** @type {any} */ n, /** @type {number} */ dflt) => (Number.isFinite(n) ? n : dflt);
   const createdAt = num(d.createdAt, Date.parse(d.id + "T00:00:00Z"));
@@ -382,9 +396,12 @@ export function normalizeDay(d) {
   /** @type {Meta} */
   const meta = { views, interactions };
   if (Number.isFinite(d.meta?.lastViewedAt)) meta.lastViewedAt = d.meta.lastViewedAt;
-  // Cards from before origins existed: work it out from when their first edit happened.
-  const origin = Object.hasOwn(ORIGINS, d.meta?.origin) ? d.meta.origin : log[0] ? originOf(d.id, log[0].at, log[0].offset) : undefined;
+  // The card's own provenance wins, then the file's `source` (how a Notion-shaped file says where its cards came from); failing both,
+  // work it out from when the first edit happened.
+  const valid = (/** @type {any} */ o) => typeof o === "string" && Object.hasOwn(ORIGINS, o);
+  const origin = valid(d.meta?.origin) ? d.meta.origin : valid(source) ? source : log[0] ? originOf(d.id, log[0].at, log[0].offset) : undefined;
   if (origin) meta.origin = origin;
+  if (Number.isFinite(d.meta?.importedAt)) meta.importedAt = d.meta.importedAt;
   const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values, log, meta };
   const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc);
   if (loc) out.loc = loc;
@@ -403,7 +420,7 @@ export function mergeDays(current, incoming) {
     /** @type {Record<string, number>} */
     const interactions = { ...have.meta.interactions };
     for (const [k, n] of Object.entries(d.meta.interactions)) interactions[k] = Math.max(interactions[k] || 0, n);
-    map.set(d.id, { ...winner, meta: { views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(winner.meta.origin ? { origin: winner.meta.origin } : {}) } });
+    map.set(d.id, { ...winner, meta: { views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(winner.meta.origin ? { origin: winner.meta.origin } : {}), ...(winner.meta.importedAt ? { importedAt: winner.meta.importedAt } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
@@ -417,11 +434,12 @@ export function buildExport(template, days, now) {
 export const exportName = (now) => `${APP}-backup-${new Date(now).toISOString().slice(0, 10)}.json`;
 
 /**
- * Check a backup file before anything is written.
- * @param {string} text
+ * Check a backup file before anything is written. Days that leave out a template use the file's, then `currentTemplate`; days with no
+ * provenance take the file's top-level `source` (for example "notion").
+ * @param {string} text @param {Template | null} [currentTemplate]
  * @returns {{ ok: true, template: Template | null, days: Day[], dropped: number } | { ok: false, error: string }}
  */
-export function parseImport(text) {
+export function parseImport(text, currentTemplate = null) {
   let data;
   try {
     data = JSON.parse(text);
@@ -433,8 +451,11 @@ export function parseImport(text) {
   if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: "That backup has no valid schema number." };
   if (data.schema > SCHEMA) return { ok: false, error: `That backup is from a newer version (schema ${data.schema}); this page knows schema ${SCHEMA}.` };
   const rawDays = Array.isArray(data.days) ? data.days : [];
-  const days = rawDays.map(normalizeDay).filter((d) => d !== null);
-  return { ok: true, template: normalizeTemplate(data.settings?.template), days: mergeDays([], /** @type {Day[]} */ (days)), dropped: rawDays.length - days.length };
+  const template = normalizeTemplate(data.settings?.template);
+  const source = typeof data.source === "string" && Object.hasOwn(ORIGINS, data.source) ? data.source : undefined;
+  // A day may leave out its template: it then uses the file's, or failing that the one in use now (so a Notion-shaped file can be just dates and values).
+  const days = rawDays.map((d) => normalizeDay(d, template || currentTemplate, source)).filter((d) => d !== null);
+  return { ok: true, template, days: mergeDays([], /** @type {Day[]} */ (days)), dropped: rawDays.length - days.length };
 }
 
 /** The template-only file: the same envelope as a backup with `kind: "template"` and no days. @param {Template} template @param {number} now */

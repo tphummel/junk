@@ -176,7 +176,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.template, DEFAULT_TEMPLATE);
   const out = buildExport(DEFAULT_TEMPLATE, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 6, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 7, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the template and edit logs; schema 1 backups still import", () => {
@@ -342,7 +342,7 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 6, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 7, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
@@ -404,52 +404,91 @@ test("older backups: views start from schema 3's opens count, and a day with no 
   assert.deepEqual(normalizeDay({ ...noMeta, meta: { views: -1, lastViewedAt: "x" } }).meta, { views: 0, interactions: {} });
 });
 
-test("origin: set by the first edit as day-of or after-the-fact, never by looking, and imports are marked imported", () => {
-  assert.deepEqual(Object.keys(ORIGINS), ["imported", "day-of", "after-the-fact"]);
+test("origin: set by the first edit as day-of or after-the-fact, and never by looking", () => {
+  assert.deepEqual(Object.keys(ORIGINS), ["day-of", "after-the-fact", "notion", "imported"]);
   const fresh = day("2027-01-01"); // made at T0, which is 2027-01-01 12:00 UTC
   assert.equal(fresh.meta.origin, undefined);
   assert.equal(recordView(bumpInteraction(fresh, "taps"), T0).meta.origin, undefined); // looking and tapping settle nothing
   const sameDay = editValue(fresh, item("dream"), "x", T0 + 3600000, 0); // 13:00 the same day
   assert.equal(sameDay.meta.origin, "day-of");
-  const nextDay = editValue(fresh, item("dream"), "x", Date.UTC(2027, 0, 2, 9), 0); // next morning
-  assert.equal(nextDay.meta.origin, "after-the-fact");
+  assert.equal(editValue(fresh, item("dream"), "x", Date.UTC(2027, 0, 2, 9), 0).meta.origin, "after-the-fact"); // next morning
   assert.equal(editValue(day("2026-12-01"), item("dream"), "x", T0, 0).meta.origin, "after-the-fact"); // a month later
   // the zone the edit was made in decides the day: 02:00 UTC on Jan 2 is still Jan 1 at UTC-5
   assert.equal(editValue(fresh, item("dream"), "x", Date.UTC(2027, 0, 2, 2), -300).meta.origin, "day-of");
-  // the first edit settles it for good: a later edit on a different day does not change it
+  // the first edit settles it for good
   assert.equal(editValue(sameDay, item("weight"), true, Date.UTC(2027, 0, 9), 0).meta.origin, "day-of");
   assert.equal(addEntry(fresh, item("done"), "e", Date.UTC(2027, 0, 5), 0).meta.origin, "after-the-fact");
   assert.equal(addRoll(fresh, item("die"), 3, T0 + 1000, 0).meta.origin, "day-of");
-  // an import marks the card imported, and an edit afterwards does not turn it organic
-  const imported = markImported(sameDay);
-  assert.equal(imported.meta.origin, "imported");
-  assert.equal(editValue(imported, item("weight"), true, T0 + 7200000, 0).meta.origin, "imported");
-  // it survives a backup round trip
-  assert.equal(parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [sameDay, nextDay, imported].map((d, i) => ({ ...d, id: `2027-01-0${i + 1}`, date: `2027-01-0${i + 1}` })), T0))).days.map((d) => d.meta.origin).join(), "day-of,after-the-fact,imported");
-  // a bad value is ignored
-  assert.equal(normalizeDay({ ...sameDay, meta: { ...sameDay.meta, origin: "bogus" } }).meta.origin, "day-of"); // worked out again from the log
-});
-
-test("origin for cards from before it existed is worked out from their first edit; unedited cards have none", () => {
-  const edited = editValue(day(), item("dream"), "x", Date.UTC(2027, 0, 3), 0);
-  const { origin, ...metaNoOrigin } = edited.meta;
-  assert.equal(normalizeDay({ ...edited, meta: metaNoOrigin }).meta.origin, "after-the-fact");
+  // cards from before origins existed: worked out from the first edit; unedited cards have none
+  const { origin, ...noOrigin } = editValue(day(), item("dream"), "x", Date.UTC(2027, 0, 3), 0).meta;
+  assert.equal(normalizeDay({ ...editValue(day(), item("dream"), "x", Date.UTC(2027, 0, 3), 0), meta: noOrigin }).meta.origin, "after-the-fact");
   assert.equal(normalizeDay(day()).meta.origin, undefined);
+  assert.equal(normalizeDay({ ...sameDay, meta: { ...sameDay.meta, origin: "bogus" } }).meta.origin, "day-of"); // a bad value is worked out again
 });
 
-test("merging: the winning copy brings its origin, so an import that wins is imported and a local copy that wins stays organic", () => {
-  const local = editValue(day(), item("dream"), "mine", T0 + 10, 0); // origin day-of
-  const incomingOlder = markImported(editValue(day(), item("dream"), "theirs", T0 + 5, 0));
-  const incomingNewer = markImported(editValue(day(), item("dream"), "theirs", T0 + 20, 0));
-  assert.equal(mergeDays([local], [incomingOlder])[0].meta.origin, "day-of");
-  assert.equal(mergeDays([local], [incomingNewer])[0].meta.origin, "imported");
-  assert.equal(mergeDays([], [incomingNewer])[0].meta.origin, "imported");
+test("import carries provenance forward: an organic card stays organic, and the import is noted separately", () => {
+  const organic = editValue(day(), item("dream"), "x", T0 + 3600000, 0); // day-of
+  const later = editValue(day("2027-01-02"), item("dream"), "y", Date.UTC(2027, 0, 9), 0); // after-the-fact
+  const T1 = Date.UTC(2027, 1, 1);
+  const a = markImported(organic, T1);
+  assert.deepEqual([a.meta.origin, a.meta.importedAt], ["day-of", T1]); // origin kept, import time added
+  assert.equal(markImported(later, T1).meta.origin, "after-the-fact");
+  assert.equal(organic.meta.importedAt, undefined); // the original card is untouched
+  // an edit after the import does not rewrite where the card came from
+  assert.equal(editValue(a, item("weight"), true, T1 + 1000, 0).meta.origin, "day-of");
+  // a card with content and no provenance at all is "imported"; a blank one has nothing to say
+  const { origin, ...bare } = organic.meta;
+  const noLog = { ...organic, log: [], meta: bare, values: { dream: "x" } };
+  assert.equal(markImported(noLog, T1).meta.origin, "imported");
+  assert.equal(markImported(day(), T1).meta.origin, undefined);
+  assert.equal(markImported(day(), T1).meta.importedAt, T1);
+  // all of it survives a backup round trip
+  const file = JSON.stringify(buildExport(DEFAULT_TEMPLATE, [a], T1));
+  assert.deepEqual(parseImport(file).days[0].meta, a.meta);
+});
+
+test("a Notion-shaped file: a top-level source marks its cards, each card can say otherwise, and cards may leave out their template", () => {
+  const notion = {
+    app: "deckard", schema: 7, source: "notion", settings: { template: DEFAULT_TEMPLATE },
+    days: [
+      { id: "2026-11-30", values: { dream: "flying", weight: true, done: [{ text: "finished Super Metroid", at: Date.UTC(2026, 10, 30, 20, 37), offset: -300 }] } },
+      { id: "2026-11-29", values: { dream: "falling" }, meta: { origin: "day-of" } },
+    ],
+  };
+  const r = parseImport(JSON.stringify(notion));
+  assert.ok(r.ok);
+  assert.deepEqual(r.days.map((d) => [d.id, d.meta.origin]), [["2026-11-29", "day-of"], ["2026-11-30", "notion"]]);
+  const d = r.days[1];
+  assert.deepEqual(d.template, DEFAULT_TEMPLATE); // came from the file's template
+  assert.equal(d.values.dream, "flying");
+  assert.equal(d.values.done[0].text, "finished Super Metroid");
+  assert.equal(d.createdAt, Date.UTC(2026, 10, 30)); // defaulted from the date
+  assert.equal(richness(d), 6 + 22);
+  // with no template in the file, the template in use now fills in
+  const bare = JSON.stringify({ app: "deckard", schema: 7, source: "notion", days: [{ id: "2026-11-30", values: { dream: "flying" } }] });
+  assert.equal(parseImport(bare).days.length, 0); // nothing to draw it with, so it is dropped
+  assert.equal(parseImport(bare, DEFAULT_TEMPLATE).days[0].meta.origin, "notion");
+  // source also beats guessing from a log; a bad source is ignored
+  const withLog = { ...notion, days: [{ ...editValue(day("2027-01-01"), item("dream"), "x", T0, 0), meta: undefined }] };
+  assert.equal(parseImport(JSON.stringify(withLog)).days[0].meta.origin, "notion");
+  assert.equal(parseImport(JSON.stringify({ ...withLog, source: "nonsense" })).days[0].meta.origin, "day-of");
+  // an imported Notion card keeps being from Notion
+  assert.equal(markImported(r.days[1], T0).meta.origin, "notion");
+});
+
+test("merging: the winning copy brings its origin and its import time", () => {
+  const local = editValue(day(), item("dream"), "mine", T0 + 10, 0); // day-of
+  const theirsOlder = markImported({ ...editValue(day(), item("dream"), "theirs", T0 + 5, 0), meta: { views: 0, interactions: {}, origin: "notion" } }, T0 + 99);
+  const theirsNewer = markImported({ ...editValue(day(), item("dream"), "theirs", T0 + 20, 0), meta: { views: 0, interactions: {}, origin: "notion" } }, T0 + 99);
+  assert.deepEqual([mergeDays([local], [theirsOlder])[0].meta.origin, mergeDays([local], [theirsOlder])[0].meta.importedAt], ["day-of", undefined]);
+  assert.deepEqual([mergeDays([local], [theirsNewer])[0].meta.origin, mergeDays([local], [theirsNewer])[0].meta.importedAt], ["notion", T0 + 99]);
+  assert.equal(mergeDays([], [theirsNewer])[0].meta.origin, "notion");
 });
 
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 7 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 8 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
