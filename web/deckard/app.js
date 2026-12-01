@@ -1,9 +1,9 @@
 // Deckard UI: one blank card per day built from your template at local midnight. Data stays in this browser (ADR 0011):
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  DEFAULT_TEMPLATE, TYPES, addDays, addEntry, ago, allItems, backupDue, buildExport, cloneTemplate, exportName, getValue, isDateKey, localOffset,
-  makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, progress, removeEntry, retemplate, setValue,
-  todayKey, uid,
+  DEFAULT_TEMPLATE, TYPES, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
+  hasContent, isDateKey, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
+  parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
 
 const DAY = 86400000;
@@ -24,6 +24,7 @@ const state = {
   key: todayKey(),
   dbOk: false,
   /** @type {any} */ pending: null,
+  /** @type {any} */ pendingTemplate: null,
   message: "",
   lastBackupAt: lsNum(KEY.last),
   remindAfter: lsNum(KEY.remind),
@@ -70,7 +71,7 @@ function flush() {
   }
 }
 
-const hasData = () => [...state.days.values()].some((d) => progress(d).filled > 0);
+const hasData = () => [...state.days.values()].some(hasContent);
 let persistAsked = false;
 function askPersist() {
   if (persistAsked || !hasData()) return;
@@ -94,7 +95,7 @@ function commit(day, now = false) {
   if (state.draft?.id === day.id) state.draft = null;
   queueSave(day, now);
   askPersist();
-  updateProgress();
+  updateStats();
 }
 function ensureToday() {
   if (!state.days.has(state.today)) commit(makeDay(state.today, state.template, Date.now(), offsetNow()), true);
@@ -144,19 +145,40 @@ const label = (/** @type {import("./logic.js").Item} */ i) => i.label || "(untit
 
 /* ---------- day view ---------- */
 
-function updateProgress() {
-  const bar = document.getElementById("bar");
-  const txt = document.getElementById("pcount");
-  if (!bar || !txt) return;
-  const { filled, total } = progress(currentDay());
-  /** @type {HTMLElement} */ (bar.firstElementChild).style.width = total ? `${(filled / total) * 100}%` : "0";
-  txt.textContent = `${filled} of ${total} done`;
+const plural = (/** @type {number} */ n, /** @type {string} */ w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
+const snip = (/** @type {string} */ t) => (t.length > 80 ? t.slice(0, 80) + "…" : t);
+
+/** One line describing a logged edit. @param {import("./logic.js").Edit} e */
+function describe(e) {
+  if (e.kind === "add") return `added “${snip(e.value?.text || "")}”`;
+  if (e.kind === "remove") return `removed “${snip(e.prev?.text || "")}”`;
+  if (e.type === "checkbox") return e.value ? "checked" : "unchecked";
+  if (e.type === "multi") return e.value?.length ? `now: ${snip(e.value.join(", "))}` : "cleared";
+  if (e.type === "single") return e.value ? `chose “${snip(e.value)}”` : "cleared";
+  return e.value ? `${[...(e.prev || "")].length} → ${plural([...e.value].length, "character")}: “${snip(e.value)}”` : "cleared";
+}
+
+/** Refresh the card's numbers and edit log without redrawing the items. */
+function updateStats() {
+  const day = currentDay();
+  const el = document.getElementById("stats");
+  if (el) {
+    const s = stats(day);
+    el.textContent = `Richness ${s.richness.toLocaleString()} (${plural(s.richness, "character")}) · ${plural(s.edits, "edit")}`;
+  }
+  const log = document.getElementById("log");
+  if (log) {
+    const shown = day.log.slice(-200).reverse();
+    log.replaceChildren(...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))));
+    if (day.log.length > shown.length) log.append(h("li", { class: "muted" }, `Showing the latest ${shown.length} of ${day.log.length} edits.`));
+    if (!shown.length) log.append(h("li", { class: "muted" }, "No edits yet."));
+  }
 }
 
 /** @param {import("./logic.js").Item} item */
 function renderItem(item) {
   const get = () => getValue(currentDay(), item);
-  const set = (/** @type {any} */ v, /** @type {boolean} */ immediate = true) => commit(setValue(currentDay(), item.id, v, Date.now()), immediate);
+  const set = (/** @type {any} */ v, /** @type {boolean} */ immediate = true) => commit(editValue(currentDay(), item, v, Date.now(), offsetNow()), immediate);
   const name = h("div", { class: "label" }, label(item));
   switch (item.type) {
     case "text": {
@@ -194,7 +216,7 @@ function renderItem(item) {
         input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
         box.replaceChildren(name.cloneNode(true),
           ...get().map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, h("time", {}, fmtTime(e)), h("span", {}, e.text),
-            h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, onclick: () => { commit(removeEntry(currentDay(), item, e.id, Date.now()), true); draw(); } }, "✕"))),
+            h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, onclick: () => { commit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw(); } }, "✕"))),
           h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")));
       };
       draw();
@@ -221,6 +243,7 @@ function renderDay() {
     backupBanner(),
     day.template.sections.map((s) => h("section", { class: "section" }, s.title && h("h2", {}, s.title), s.items.map(renderItem))),
     !allItems(day.template).length && h("p", { class: "muted" }, "This template is empty. Add sections and items under Template."),
+    h("details", { class: "section" }, h("summary", {}, "Edit log"), h("ul", { id: "log", class: "log" })),
   ];
 }
 
@@ -234,8 +257,8 @@ function renderHistory() {
     h("div", { class: "row" }, h("label", { for: "goto", class: "muted" }, "Go to date"), pick,
       h("button", { onclick: () => { if (isDateKey(pick.value) && pick.value <= state.today) openDay(pick.value); } }, "Open")),
     h("div", { class: "list" }, days.map((d) => {
-      const p = progress(d);
-      return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, fmtDay(d.id, { weekday: "short", year: "numeric", month: "short", day: "numeric" })), h("span", { class: "muted" }, `${p.filled}/${p.total}`));
+      const s = stats(d);
+      return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, fmtDay(d.id, { weekday: "short", year: "numeric", month: "short", day: "numeric" })), h("span", { class: "muted" }, `${s.richness.toLocaleString()} · ${plural(s.edits, "edit")}`));
     })),
     !days.length && h("p", { class: "muted" }, "No cards yet."),
   ];
@@ -292,10 +315,7 @@ function backupFile() {
 }
 function exportBackup() {
   const file = backupFile();
-  const a = h("a", { href: URL.createObjectURL(file), download: file.name });
-  document.body.append(a);
-  a.click();
-  a.remove();
+  download(file);
   setLastBackup();
   state.message = `Exported ${file.name}.`;
   render();
@@ -313,53 +333,113 @@ async function readImport(file) {
   else state.pending = { ...r, name: file.name };
   render();
 }
-/** @param {"merge" | "replace"} mode */
-async function applyImport(mode) {
+/** @param {"merge" | "replace"} mode @param {boolean} useTemplate take the file's template too */
+async function applyImport(mode, useTemplate) {
   const p = state.pending;
   if (mode === "replace") {
     flush();
     await tx("readwrite", (s) => s.clear());
     state.days = new Map();
     state.draft = null;
-    state.template = p.template || cloneTemplate(DEFAULT_TEMPLATE);
+  }
+  if (useTemplate && p.template) {
+    state.template = p.template;
     lsSet(KEY.template, JSON.stringify(state.template));
+    const t = state.days.get(state.today);
+    if (t) state.days.set(t.id, retemplate(t, state.template, Date.now()));
   }
   const merged = mergeDays([...state.days.values()], p.days);
   state.days = new Map(merged.map((d) => [d.id, d]));
   await Promise.all(merged.map((d) => tx("readwrite", (s) => s.put(d))));
   if (mode === "replace") setLastBackup(); // the data now matches a file the user holds
-  state.message = mode === "replace" ? `Replaced everything with ${p.days.length} days from ${p.name}.` : `Merged ${p.days.length} days from ${p.name}; your template was kept.`;
+  const tmpl = useTemplate && p.template ? " and its template" : "; your template was kept";
+  state.message = mode === "replace" ? `Replaced everything with ${p.days.length} days from ${p.name}${tmpl}.` : `Merged ${p.days.length} days from ${p.name}${tmpl}.`;
   state.pending = null;
   ensureToday();
   askPersist();
   render();
 }
 
+/** Download a JSON file. @param {File} file */
+function download(file) {
+  const a = h("a", { href: URL.createObjectURL(file), download: file.name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+/** Template-only export: a partial export, so it does not count as a backup (ADR 0011). */
+function exportTemplate() {
+  const now = Date.now();
+  download(new File([JSON.stringify(buildTemplateExport(state.template, now), null, 2)], templateExportName(now), { type: "application/json" }));
+  state.message = "Exported the template.";
+  render();
+}
+/** @param {File} file */
+async function readTemplateImport(file) {
+  state.message = "";
+  state.pendingTemplate = null;
+  const r = parseTemplateImport(await file.text());
+  if (!r.ok) state.message = r.error;
+  else state.pendingTemplate = { template: r.template, name: file.name };
+  render();
+}
+function applyTemplateImport() {
+  const p = state.pendingTemplate;
+  state.template = p.template;
+  state.pendingTemplate = null;
+  state.message = `Replaced your template with the one from ${p.name}. It applies to today and new days.`;
+  saveTemplate();
+  render();
+}
+
+/** A file picker that is also a drop target. @param {string} id @param {string} text @param {(f: File) => void} onFile */
+function fileDrop(id, text, onFile) {
+  const box = h("div", { class: "section", tabindex: "0" },
+    h("label", { for: id, class: "label" }, text),
+    h("input", { type: "file", id, accept: "application/json,.json", onchange: (/** @type {any} */ e) => { if (e.target.files[0]) onFile(e.target.files[0]); } }));
+  box.addEventListener("dragover", (e) => e.preventDefault());
+  box.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) onFile(f); });
+  return box;
+}
+
 function renderBackup() {
   const p = state.pending;
-  const drop = h("div", { class: "section", tabindex: "0" },
-    h("label", { for: "file", class: "label" }, "Import a backup (or drop a file here)"),
-    h("input", { type: "file", id: "file", accept: "application/json,.json", onchange: (/** @type {any} */ e) => { if (e.target.files[0]) readImport(e.target.files[0]); } }));
-  drop.addEventListener("dragover", (e) => e.preventDefault());
-  drop.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) readImport(f); });
+  const pt = state.pendingTemplate;
+  const count = (/** @type {import("./logic.js").Template} */ t) => `${plural(t.sections.length, "section")}, ${plural(allItems(t).length, "item")}`;
   const canShare = safe(() => navigator.canShare?.({ files: [backupFile()] }), false);
   const last = state.lastBackupAt ? `${new Date(state.lastBackupAt).toLocaleString()} (${ago(state.lastBackupAt, Date.now())})` : "never";
+  const useTemplate = h("input", { type: "checkbox", id: "use-template", checked: true });
   return [
     h("h2", {}, "Backup"),
     h("p", { class: "muted" }, "Your cards live only in this browser. Nothing is uploaded; export and import happen on this device."),
     state.message && h("p", { role: "status", class: "banner" }, state.message),
     h("div", { class: "section" },
+      h("h3", {}, "Everything"),
+      h("p", { class: "muted" }, "All cards with their edit logs, plus your template."),
       h("p", {}, `Last backup: ${last}`),
       h("div", { class: "row" }, h("button", { onclick: exportBackup }, "Export backup"), canShare && h("button", { class: "ghost", onclick: shareBackup }, "Share…"))),
-    drop,
+    fileDrop("file", "Import a backup (or drop a file here)", readImport),
     p && h("div", { class: "banner" },
-      h("p", {}, `${p.name}: ${p.days.length} days${p.dropped ? ` (${p.dropped} unreadable ones skipped)` : ""}.`),
-      h("p", { class: "muted" }, `Merge adds new days and keeps the later edit of any day on both sides; it keeps your current template. Replace deletes the ${state.days.size} days and the template on this device first.`),
+      h("p", {}, `${p.name}: ${plural(p.days.length, "day")}${p.template ? `, template with ${count(p.template)}` : ", no template"}${p.dropped ? ` (${p.dropped} unreadable ones skipped)` : ""}.`),
+      p.template && h("label", { class: "check", for: "use-template" }, useTemplate, "Also use the template from this file"),
+      h("p", { class: "muted" }, `Merge adds new days and keeps the later edit of any day on both sides. Replace deletes the ${plural(state.days.size, "day")} on this device first, and your template too if the box is ticked.`),
       h("div", { class: "row" },
-        h("button", { onclick: () => applyImport("merge") }, "Merge"),
-        h("button", { class: "ghost", onclick: () => { if (confirm(`Replace ${state.days.size} days on this device with the file's ${p.days.length}?`)) applyImport("replace"); } }, "Replace"),
+        h("button", { onclick: () => applyImport("merge", useTemplate.checked) }, "Merge"),
+        h("button", { class: "ghost", onclick: () => { if (confirm(`Replace ${plural(state.days.size, "day")} on this device with the file's ${p.days.length}?`)) applyImport("replace", useTemplate.checked); } }, "Replace"),
         h("button", { class: "ghost", onclick: exportBackup }, "Export current first"),
         h("button", { class: "ghost", onclick: () => { state.pending = null; render(); } }, "Cancel"))),
+    h("div", { class: "section" },
+      h("h3", {}, "Template only"),
+      h("p", { class: "muted" }, `Your current template: ${count(state.template)}. A template file works on any device, and does not count as a backup.`),
+      h("div", { class: "row" }, h("button", { onclick: exportTemplate }, "Export template"))),
+    fileDrop("template-file", "Import a template (a template file or a full backup)", readTemplateImport),
+    pt && h("div", { class: "banner" },
+      h("p", {}, `${pt.name}: template with ${count(pt.template)}.`),
+      h("p", { class: "muted" }, `This replaces your current template (${count(state.template)}) for today and new days. Earlier cards keep their layout and nothing you wrote is deleted.`),
+      h("div", { class: "row" },
+        h("button", { onclick: applyTemplateImport }, "Replace template"),
+        h("button", { class: "ghost", onclick: exportTemplate }, "Export current first"),
+        h("button", { class: "ghost", onclick: () => { state.pendingTemplate = null; render(); } }, "Cancel"))),
   ];
 }
 
@@ -367,19 +447,17 @@ function renderBackup() {
 
 const VIEWS = [["day", "Day"], ["history", "History"], ["template", "Template"], ["backup", "Backup"]];
 function render() {
-  const { filled, total } = progress(currentDay());
   const day = state.key;
   $("head").replaceChildren(...(state.view === "day" ? [
     h("div", { class: "daynav" },
       h("button", { class: "ghost", "aria-label": "Previous day", onclick: () => openDay(addDays(day, -1)) }, "←"),
       h("h1", {}, fmtDay(day, { weekday: "long", month: "long", day: "numeric", year: "numeric" })),
       h("button", { class: "ghost", "aria-label": "Next day", disabled: day >= state.today, onclick: () => openDay(addDays(day, 1)) }, "→")),
-    h("div", { class: "bar", id: "bar", role: "presentation" }, h("i")),
-    h("div", { class: "meta" }, h("span", { id: "pcount" }, `${filled} of ${total} done`), day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
+    h("div", { class: "meta" }, h("span", { id: "stats" }), day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
   ] : [h("h1", {}, "Deckard")]));
   $("main").replaceChildren(...[renderDay, renderHistory, renderTemplate, renderBackup][VIEWS.findIndex(([v]) => v === state.view)]().flat().filter(Boolean));
   $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; render(); window.scrollTo(0, 0); } }, n)));
-  if (state.view === "day") updateProgress();
+  if (state.view === "day") updateStats();
 }
 
 async function init() {

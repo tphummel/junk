@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, addDays, addEntry, ago, allItems, backupDue, buildExport, dateKey, getValue, isDateKey, makeDay, mergeDays, move,
-  msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, progress, removeEntry, retemplate, setValue,
+  DEFAULT_TEMPLATE, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, isDateKey,
+  makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
+  richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
 
 const T0 = Date.UTC(2027, 0, 1, 12);
@@ -28,31 +29,64 @@ test("msUntilMidnight counts to the next local midnight", () => {
 test("a new day is a blank snapshot of the template", () => {
   const d = day();
   assert.deepEqual(d.values, {});
+  assert.deepEqual(d.log, []);
   assert.deepEqual(d.template, DEFAULT_TEMPLATE);
   assert.notEqual(d.template, DEFAULT_TEMPLATE);
-  assert.deepEqual(progress(d), { filled: 0, total: allItems(DEFAULT_TEMPLATE).length - 1 }); // the reference note does not count
+  assert.deepEqual(stats(d), { richness: 0, edits: 0 });
+  assert.equal(hasContent(d), false);
 });
 
-test("values by type, and progress", () => {
+test("richness counts typed characters in text and entries, nothing else", () => {
   let d = day();
-  assert.equal(getValue(d, item("weight")), false);
-  assert.deepEqual(getValue(d, item("done")), []);
-  d = setValue(d, "weight", true, T0 + 1);
-  d = setValue(d, "dream", "  ", T0 + 2);
-  d = setValue(d, "scratch-text", "hi", T0 + 3);
-  assert.equal(progress(d).filled, 2);
-  assert.equal(d.updatedAt, T0 + 3);
-  d = setValue(d, "weight", false, T0 + 4);
-  assert.equal(progress(d).filled, 1);
+  d = editValue(d, item("dream"), "flying 🦅", T0, 0); // 8 characters, the emoji counts once
+  d = editValue(d, item("weight"), true, T0 + 1, 0);
+  d = addEntry(d, item("done"), "abc", T0 + 2, 0);
+  d = addEntry(d, item("learn"), "de", T0 + 3, 0);
+  assert.equal(richness(d), 13);
+  assert.deepEqual(stats(d), { richness: 13, edits: 4 });
+  assert.equal(hasContent(d), true);
+});
+
+test("edit log: every user edit is recorded with before and after", () => {
+  let d = day();
+  d = editValue(d, item("weight"), true, T0, -300);
+  d = editValue(d, item("weight"), true, T0 + 1, -300); // same value: nothing logged
+  d = editValue(d, item("weight"), false, T0 + 2, -300);
+  assert.equal(d.log.length, 2);
+  assert.deepEqual(d.log.map((e) => [e.kind, e.type, e.prev, e.value, e.item]), [["set", "checkbox", false, true, "weight"], ["set", "checkbox", true, false, "weight"]]);
+  assert.equal(d.log[0].offset, -300);
+  assert.equal(d.log[0].label, "⚖️ Measure Weight");
+  d = addEntry(d, item("done"), "x", T0 + 3, 0);
+  const entryId = d.values.done[0].id;
+  d = removeEntry(d, item("done"), entryId, T0 + 4, 0);
+  assert.deepEqual(d.log.slice(2).map((e) => [e.kind, e.value?.text, e.prev?.text]), [["add", "x", undefined], ["remove", undefined, "x"]]);
+  assert.equal(removeEntry(d, item("done"), "nope", T0 + 5, 0), d);
+});
+
+test("typing is one edit per burst, and a burst that ends where it began is not an edit", () => {
+  let d = day();
+  for (const [i, v] of ["h", "he", "hel", "hello"].entries()) d = editValue(d, item("dream"), v, T0 + i * 1000, 0);
+  assert.equal(d.log.length, 1);
+  assert.deepEqual([d.log[0].prev, d.log[0].value], ["", "hello"]);
+  d = editValue(d, item("dream"), "hello!", T0 + 120000, 0); // pause: new edit
+  assert.equal(d.log.length, 2);
+  assert.equal(d.log[1].prev, "hello");
+  d = editValue(d, item("dream"), "hello", T0 + 121000, 0); // back to where the burst began
+  assert.equal(d.log.length, 1);
+  d = editValue(d, item("scratch-text"), "x", T0 + 122000, 0);
+  d = editValue(d, item("dream"), "hey", T0 + 123000, 0); // other item in between: no merge
+  assert.equal(d.log.length, 3);
 });
 
 test("single and multi choice values", () => {
   const t = { sections: [{ id: "s", title: "S", items: [{ id: "m", type: "single", label: "Mood", choices: ["a", "b"] }, { id: "x", type: "multi", label: "X", choices: ["a", "b"] }] }] };
   let d = makeDay("2027-01-01", t, T0, 0);
-  d = setValue(setValue(d, "m", "b", T0), "x", ["a", "b"], T0);
-  assert.equal(progress(d).filled, 2);
-  d = setValue(setValue(d, "m", "", T0), "x", [], T0);
-  assert.equal(progress(d).filled, 0);
+  d = editValue(editValue(d, t.sections[0].items[0], "b", T0, 0), t.sections[0].items[1], ["a", "b"], T0, 0);
+  assert.deepEqual([d.values.m, d.values.x, d.log.length], ["b", ["a", "b"], 2]);
+  assert.equal(richness(d), 0);
+  d = editValue(editValue(d, t.sections[0].items[0], "", T0, 0), t.sections[0].items[1], [], T0, 0);
+  assert.equal(hasContent(makeDay("2027-01-01", t, T0, 0)), false);
+  assert.equal(d.log.length, 4);
 });
 
 test("entries are timestamped, trimmed, and removable", () => {
@@ -61,7 +95,7 @@ test("entries are timestamped, trimmed, and removable", () => {
   const [e] = getValue(d, item("done"));
   assert.equal(getValue(d, item("done")).length, 1);
   assert.deepEqual([e.text, e.at, e.offset], ["shipped it", T0, -300]);
-  d = removeEntry(d, item("done"), e.id, T0 + 2);
+  d = removeEntry(d, item("done"), e.id, T0 + 2, 0);
   assert.equal(getValue(d, item("done")).length, 0);
 });
 
@@ -117,13 +151,38 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.template, DEFAULT_TEMPLATE);
   const out = buildExport(DEFAULT_TEMPLATE, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 1, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 2, "2027-01-01T12:00:00.000Z"]);
+});
+
+test("the full backup carries the template and edit logs; schema 1 backups still import", () => {
+  const d = editValue(day(), item("dream"), "x", T0, 0);
+  const r = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0)));
+  assert.equal(r.days[0].log.length, 1);
+  assert.deepEqual(r.template, DEFAULT_TEMPLATE);
+  const { log, ...v1day } = d;
+  const old = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: { template: DEFAULT_TEMPLATE }, days: [v1day] }));
+  assert.ok(old.ok);
+  assert.deepEqual(old.days[0].log, []);
+});
+
+test("template-only files round-trip, and full backups can supply a template", () => {
+  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "i", type: "multi", label: "L", choices: ["a", "b"] }] }] });
+  const file = buildTemplateExport(t, T0);
+  assert.deepEqual([file.app, file.kind, file.exportedAt], ["deckard", "template", "2027-01-01T12:00:00.000Z"]);
+  assert.equal(templateExportName(T0), "deckard-template-2027-01-01.json");
+  assert.deepEqual(parseTemplateImport(JSON.stringify(file)).template, t);
+  assert.deepEqual(parseTemplateImport(JSON.stringify(buildExport(t, [], T0))).template, t);
+  assert.match(parseImport(JSON.stringify(file)).error, /only a template/);
+  assert.equal(parseTemplateImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
+  assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 9, settings: {} })).error, /newer/);
+  assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no template/);
+  assert.equal(parseTemplateImport("{").ok, false);
 });
 
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 2 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 3 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);

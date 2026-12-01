@@ -1,9 +1,11 @@
-// Pure logic for Deckard: templates, days, progress, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
+// Pure logic for Deckard: templates, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
 export const APP = "deckard";
-export const SCHEMA = 1;
+export const SCHEMA = 2; // 2: days carry an edit log (schema 1 backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
+/** Text edits to one item closer together than this count as one edit in the log. */
+export const BURST_MS = 60000;
 
 /** Item types a template can hold. */
 export const TYPES = {
@@ -20,7 +22,8 @@ export const TYPES = {
  * @typedef {{ id: string, title: string, items: Item[] }} Section
  * @typedef {{ sections: Section[] }} Template
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
- * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any> }} Day
+ * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove", prev?: any, value?: any }} Edit
+ * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[] }} Day
  */
 
 const WORDLE_MARCH_2023 = `march 1 zebra
@@ -156,7 +159,7 @@ export const allItems = (t) => t.sections.flatMap((s) => s.items);
 
 /** A blank day made from a template at a moment. @param {string} key @param {Template} template @param {number} now @param {number} offset @returns {Day} */
 export function makeDay(key, template, now, offset) {
-  return { id: key, date: key, createdAt: now, offset, updatedAt: now, template: cloneTemplate(template), values: {} };
+  return { id: key, date: key, createdAt: now, offset, updatedAt: now, template: cloneTemplate(template), values: {}, log: [] };
 }
 
 /** Is this value usable for the item's type? @param {Item} item @param {any} v */
@@ -184,9 +187,39 @@ export function isFilled(item, v) {
   return item.type === "text" || item.type === "single" ? v.trim() !== "" : item.type === "checkbox" ? v === true : v.length > 0;
 }
 
-/** @param {Day} day @param {string} itemId @param {any} value @param {number} now @returns {Day} */
+/** Store a value with no log entry (use editValue for user edits). @param {Day} day @param {string} itemId @param {any} value @param {number} now @returns {Day} */
 export function setValue(day, itemId, value, now) {
   return { ...day, updatedAt: now, values: { ...day.values, [itemId]: value } };
+}
+
+const same = (/** @type {any} */ a, /** @type {any} */ b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Append an edit to a card's log. Typing is logged as one edit per burst: a text edit on the same item within BURST_MS of the
+ * last one updates that edit's result (and time) instead of adding a new one, and a burst that ends where it started disappears.
+ * @param {Day} day @param {Item} item @param {Edit["kind"]} kind @param {any} prev @param {any} value @param {number} now @param {number} offset @returns {Day}
+ */
+function logEdit(day, item, kind, prev, value, now, offset) {
+  const log = day.log.slice();
+  const last = log[log.length - 1];
+  if (item.type === "text" && last && last.item === item.id && last.kind === "set" && now - last.at < BURST_MS) {
+    if (same(last.prev, value)) log.pop();
+    else log[log.length - 1] = { ...last, at: now, offset, label: item.label, value };
+  } else {
+    /** @type {Edit} */
+    const e = { id: uid(), at: now, offset, item: item.id, label: item.label, type: item.type, kind };
+    if (prev !== undefined) e.prev = prev;
+    if (value !== undefined) e.value = value;
+    log.push(e);
+  }
+  return { ...day, log };
+}
+
+/** A user edit: store the value and log it. No-ops (same value) are ignored. @param {Day} day @param {Item} item @param {any} value @param {number} now @param {number} offset @returns {Day} */
+export function editValue(day, item, value, now, offset) {
+  const prev = getValue(day, item);
+  if (same(prev, value)) return day;
+  return logEdit(setValue(day, item.id, value, now), item, "set", prev, value, now, offset);
 }
 
 /** @param {Day} day @param {Item} item @param {string} text @param {number} now @param {number} offset @returns {Day} */
@@ -194,17 +227,35 @@ export function addEntry(day, item, text, now, offset) {
   const clean = text.trim();
   if (!clean) return day;
   const entry = { id: uid(), at: now, offset, text: clean };
-  return setValue(day, item.id, [...getValue(day, item), entry], now);
+  return logEdit(setValue(day, item.id, [...getValue(day, item), entry], now), item, "add", undefined, entry, now, offset);
 }
 
-/** @param {Day} day @param {Item} item @param {string} entryId @param {number} now @returns {Day} */
-export const removeEntry = (day, item, entryId, now) => setValue(day, item.id, getValue(day, item).filter((/** @type {Entry} */ e) => e.id !== entryId), now);
-
-/** How many answerable items (notes excluded) have something in them. @param {Day} day */
-export function progress(day) {
-  const items = allItems(day.template).filter((i) => i.type !== "note");
-  return { filled: items.filter((i) => isFilled(i, day.values[i.id])).length, total: items.length };
+/** @param {Day} day @param {Item} item @param {string} entryId @param {number} now @param {number} offset @returns {Day} */
+export function removeEntry(day, item, entryId, now, offset) {
+  const gone = getValue(day, item).find((/** @type {Entry} */ e) => e.id === entryId);
+  if (!gone) return day;
+  const rest = getValue(day, item).filter((/** @type {Entry} */ e) => e.id !== entryId);
+  return logEdit(setValue(day, item.id, rest, now), item, "remove", gone, undefined, now, offset);
 }
+
+const chars = (/** @type {string} */ t) => [...t].length;
+
+/** Characters the user has typed into this day: free text plus every entry (notes, choices and checkboxes add nothing). @param {Day} day */
+export function richness(day) {
+  let n = 0;
+  for (const item of allItems(day.template)) {
+    const v = getValue(day, item);
+    if (item.type === "text") n += chars(v);
+    else if (item.type === "entries") for (const e of v) n += chars(e.text);
+  }
+  return n;
+}
+
+/** The card's numbers: richness (characters) and edits (log length). @param {Day} day */
+export const stats = (day) => ({ richness: richness(day), edits: day.log.length });
+
+/** Does the card hold anything the user did? @param {Day} day */
+export const hasContent = (day) => day.log.length > 0 || allItems(day.template).some((i) => isFilled(i, day.values[i.id]));
 
 /** Swap in a new template for a day, keeping every stored value. @param {Day} day @param {Template} template @param {number} now @returns {Day} */
 export const retemplate = (day, template, now) => ({ ...day, updatedAt: now, template: cloneTemplate(template) });
@@ -238,7 +289,17 @@ export function normalizeDay(d) {
     }
     if (fits(item, v)) values[item.id] = v;
   }
-  return { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values };
+  /** @type {Edit[]} */
+  const log = [];
+  for (const e of Array.isArray(d.log) ? d.log : []) {
+    if (!e || typeof e.item !== "string" || !Number.isFinite(e.at) || !["set", "add", "remove"].includes(e.kind) || !(e.type in TYPES)) continue;
+    /** @type {Edit} */
+    const out = { id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), item: e.item, label: typeof e.label === "string" ? e.label : "", type: e.type, kind: e.kind };
+    if (e.prev !== undefined) out.prev = e.prev;
+    if (e.value !== undefined) out.value = e.value;
+    log.push(out);
+  }
+  return { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values, log };
 }
 
 /** Merge two lists of days by id, keeping the later edit. Importing the same file twice changes nothing. @param {Day[]} current @param {Day[]} incoming */
@@ -272,11 +333,37 @@ export function parseImport(text) {
     return { ok: false, error: "That file is not valid JSON." };
   }
   if (!data || typeof data !== "object" || data.app !== APP) return { ok: false, error: `That is not a ${APP} backup.` };
+  if (data.kind === "template") return { ok: false, error: "That file holds only a template. Use Import template." };
   if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: "That backup has no valid schema number." };
   if (data.schema > SCHEMA) return { ok: false, error: `That backup is from a newer version (schema ${data.schema}); this page knows schema ${SCHEMA}.` };
   const rawDays = Array.isArray(data.days) ? data.days : [];
   const days = rawDays.map(normalizeDay).filter((d) => d !== null);
   return { ok: true, template: normalizeTemplate(data.settings?.template), days: mergeDays([], /** @type {Day[]} */ (days)), dropped: rawDays.length - days.length };
+}
+
+/** The template-only file: the same envelope as a backup with `kind: "template"` and no days. @param {Template} template @param {number} now */
+export const buildTemplateExport = (template, now) => ({ app: APP, schema: SCHEMA, kind: "template", exportedAt: new Date(now).toISOString(), settings: { template } });
+
+/** @param {number} now */
+export const templateExportName = (now) => `${APP}-template-${new Date(now).toISOString().slice(0, 10)}.json`;
+
+/**
+ * Read a template from a template file, or from a full backup (its template only). Nothing is written.
+ * @param {string} text @returns {{ ok: true, template: Template } | { ok: false, error: string }}
+ */
+export function parseTemplateImport(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "That file is not valid JSON." };
+  }
+  if (!data || typeof data !== "object" || data.app !== APP) return { ok: false, error: `That is not a ${APP} file.` };
+  if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: "That file has no valid schema number." };
+  if (data.schema > SCHEMA) return { ok: false, error: `That file is from a newer version (schema ${data.schema}); this page knows schema ${SCHEMA}.` };
+  const template = normalizeTemplate(data.settings?.template);
+  if (!template) return { ok: false, error: "That file has no template in it." };
+  return { ok: true, template };
 }
 
 /** Should the weekly backup banner show? @param {{ hasData: boolean, lastBackupAt: number | null, remindAfter: number | null, now: number }} s */

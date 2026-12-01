@@ -8,27 +8,27 @@
   <style>
     :root {
       color-scheme: light dark;
-      /* golden-angle seed: #A92DD2 cw */
+      /* golden-angle seed: #F5C400 cw */
       /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
-      --primary: #A92DD2;
-      --support: #905FA1;
-      --accent:  #777B1A;
+      --primary: #907300;
+      --support: #86763A;
+      --accent:  #008390;
       --bg: #FFFFFF;
       --text: #111111;
       --on-primary: #FFFFFF;
-      --card: #F6F1F8;
-      --line: #D9CCDF;
+      --card: #FBF6E3;
+      --line: #E6DCB0;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --primary: #B64CD9;
-        --support: #996BA8;
-        --accent:  #CBD22D;
+        --primary: #F5C400;
+        --support: #AC984A;
+        --accent:  #00DFF5;
         --bg: #111111;
         --text: #EEEEEE;
         --on-primary: #111111;
-        --card: #1C171F;
-        --line: #3A3040;
+        --card: #1D1A10;
+        --line: #3F3818;
       }
     }
     * { box-sizing: border-box; }
@@ -46,8 +46,9 @@
     header { padding: .75rem 0 .25rem; }
     .daynav { display: flex; align-items: center; gap: .5rem; }
     .daynav h1 { flex: 1; text-align: center; }
-    .bar { height: .4rem; background: var(--line); border-radius: .2rem; margin: .5rem 0; overflow: hidden; }
-    .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+    .meta { text-align: center; margin: .5rem 0; }
+    .log { list-style: none; padding: 0; margin: .5rem 0 0; font-size: .85rem; }
+    .log li { padding: .25rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
     .meta, .muted { color: var(--support); font-size: .875rem; }
     .section { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: .75rem; margin: .75rem 0; }
     .item { margin: .75rem 0; }
@@ -98,7 +99,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-01T05:57:20Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-01T06:11:50Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
