@@ -111,7 +111,7 @@
     .list button.day { display: flex; width: 100%; justify-content: space-between; background: var(--card); color: var(--text); border: 1px solid var(--line); margin: .35rem 0; text-align: left; }
     .edit-item { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .5rem; }
     .edit-item .row { margin: .35rem 0; flex-wrap: wrap; }
-    .edit-item select { width: auto; flex: none; }
+    .edit-item .row > input[type=text], .edit-item .row > select { flex: 1 1 0; min-width: 0; width: auto; } /* label and type split the row */
     nav {
       position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--line);
       display: flex; justify-content: center; gap: .25rem; padding: .35rem .5rem calc(.35rem + env(safe-area-inset-bottom));
@@ -130,7 +130,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-01T14:42:08Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-01T14:42:37Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
