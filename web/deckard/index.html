@@ -79,6 +79,7 @@
     .logbox { margin: 1.5rem 0 0; color: var(--support); font-size: .85rem; }
     .logbox summary { cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; }
     .log { list-style: none; padding: 0; margin: .5rem 0 0; font-size: .85rem; }
+    .log li.warn { border-left: 3px solid var(--accent); padding-left: .5rem; }
     .log li { padding: .25rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
     .meta, .muted { color: var(--support); font-size: .875rem; }
     .section { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: .75rem; margin: .75rem 0; }
@@ -130,7 +131,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-01T20:32:49Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-01T21:53:55Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

@@ -1,7 +1,7 @@
 // Pure logic for Deckard: templates, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
 export const APP = "deckard";
-export const SCHEMA = 9; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats (older backups still import)
+export const SCHEMA = 10; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -14,6 +14,21 @@ export const BURST_MS = 60000;
 export const TRACK_DAYS = 1;
 /** Typing gaps up to this long count as typing time; a longer pause is a break. */
 export const TYPING_GAP_MS = 5000;
+/**
+ * What the browser says each input event was (`InputEvent.inputType`). Typing and deleting with the keyboard count toward typing stats;
+ * pastes, drops, autocorrect, cuts and undo do not. A type that is in neither list falls back to the size check below.
+ */
+export const INPUT_TYPED = new Set(["insertText", "insertCompositionText", "insertLineBreak", "insertParagraph", "deleteContentBackward", "deleteContentForward", "deleteWordBackward", "deleteWordForward", "deleteSoftLineBackward", "deleteSoftLineForward", "deleteHardLineBackward", "deleteHardLineForward"]);
+export const INPUT_NOT_TYPED = new Set(["insertFromPaste", "insertFromPasteAsQuotation", "insertFromDrop", "insertFromYank", "insertReplacementText", "insertTranspose", "deleteByCut", "deleteByDrag", "deleteContent", "historyUndo", "historyRedo"]);
+/** Plain names for the input types, for display; the rest show as they are. */
+export const INPUT_NAMES = /** @type {Record<string, string>} */ ({
+  insertText: "typed", insertCompositionText: "composed", insertLineBreak: "line breaks", insertParagraph: "line breaks", insertReplacementText: "autocorrect",
+  insertFromPaste: "pasted", insertFromDrop: "dropped", insertFromYank: "yanked", deleteContentBackward: "backspace", deleteContentForward: "forward delete",
+  deleteWordBackward: "word delete", deleteWordForward: "word delete", deleteByCut: "cut", historyUndo: "undo", historyRedo: "redo",
+});
+/** @param {string} type @returns {"typed" | "other" | undefined} */
+export const inputKind = (type) => (INPUT_TYPED.has(type) ? "typed" : INPUT_NOT_TYPED.has(type) ? "other" : undefined);
+
 /** An edit that changes a field by more than this many characters at once (a paste, a cut, an autofill) is not counted as typing. */
 export const TYPED_MAX_DELTA = 20;
 /** Cards older than this many days are read-only until unlocked. */
@@ -94,7 +109,7 @@ export const TYPES = {
  * @typedef {{ lat: number, lon: number, acc?: number }} Loc
  * @typedef {{ added: number, deleted: number, ms: number, lastAt?: number }} Typing characters typed and deleted, the time spent typing, and when the last typing edit was
  * @typedef {{ at: number, via: "backup" | "card", source?: keyof typeof ORIGINS }} ImportLayer one import of a card: when, from what kind of file, and what the file said its source was
- * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing }} Meta card metadata: bookkeeping about how the card was used, never an edit
+ * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number> }} Meta card metadata: bookkeeping about how the card was used, never an edit
  * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
  */
 
@@ -276,14 +291,20 @@ function logEdit(day, item, kind, prev, value, now, offset) {
   return { ...day, log, meta: day.meta.origin ? day.meta : { ...day.meta, origin: originOf(day.id, now, offset) } };
 }
 
-/** A user edit: store the value and log it. No-ops (same value) are ignored. @param {Day} day @param {Item} item @param {any} value @param {number} now @param {number} offset @returns {Day} */
-export function editValue(day, item, value, now, offset) {
+/**
+ * A user edit: store the value and log it. No-ops (same value) are ignored. For text, `inputType` (from the input event) says whether it was
+ * typing; without it, an edit of more than TYPED_MAX_DELTA characters is taken to be a paste.
+ * @param {Day} day @param {Item} item @param {any} value @param {number} now @param {number} offset @param {string} [inputType] @returns {Day}
+ */
+export function editValue(day, item, value, now, offset, inputType = "") {
   const prev = getValue(day, item);
   if (same(prev, value)) return day;
   const next = logEdit(setValue(day, item.id, value, now), item, "set", prev, value, now, offset);
   if (item.type !== "text" && item.type !== "line") return next;
   const delta = chars(value) - chars(prev);
-  return Math.abs(delta) > TYPED_MAX_DELTA ? next : typed(next, Math.max(delta, 0), Math.max(-delta, 0), now, offset, true);
+  const kind = inputKind(inputType);
+  if (kind === "other" || (kind === undefined && Math.abs(delta) > TYPED_MAX_DELTA)) return next;
+  return typed(next, Math.max(delta, 0), Math.max(-delta, 0), now, offset, true);
 }
 
 /** @param {Day} day @param {Item} item @param {string} text @param {number} now @param {number} offset @returns {Day} */
@@ -335,6 +356,24 @@ function typed(day, added, deleted, now, offset, timed) {
   if (timed) next.lastAt = now;
   else if (t.lastAt !== undefined) next.lastAt = t.lastAt;
   return { ...day, meta: { ...day.meta, typing: next } };
+}
+
+/**
+ * Count one input event by its type. Metadata, like the typing stats: only while the card's tracking window is open on `today`.
+ * @param {Day} day @param {string} today @param {string} type the event's `inputType` @returns {Day}
+ */
+export function addInputType(day, today, type) {
+  if (!/^[A-Za-z]{1,40}$/.test(type) || !inTrackingWindow(day.id, today)) return day;
+  const counts = day.meta.inputTypes ?? {};
+  return { ...day, meta: { ...day.meta, inputTypes: { ...counts, [type]: (counts[type] || 0) + 1 } } };
+}
+
+/** The input types as short phrases, most common first, with like names added together ("backspace" for backspace, "line breaks" for both kinds). @param {Record<string, number> | undefined} counts */
+export function inputSummary(counts) {
+  /** @type {Record<string, number>} */
+  const byName = {};
+  for (const [type, n] of Object.entries(counts ?? {})) byName[INPUT_NAMES[type] ?? type] = (byName[INPUT_NAMES[type] ?? type] ?? 0) + n;
+  return Object.entries(byName).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name, n]) => `${n} ${name}`);
 }
 
 /**
@@ -471,6 +510,10 @@ export function normalizeDay(d, fallbackTemplate = null, source = undefined) {
   const count = (/** @type {any} */ n) => (Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
   if (count(d.meta?.timeMs)) meta.timeMs = count(d.meta.timeMs);
   if (count(d.meta?.scrollPx)) meta.scrollPx = count(d.meta.scrollPx);
+  /** @type {Record<string, number>} */
+  const types = {};
+  for (const [k, n] of Object.entries(d.meta?.inputTypes && typeof d.meta.inputTypes === "object" ? d.meta.inputTypes : {})) if (/^[A-Za-z]{1,40}$/.test(k) && count(n)) types[k] = count(n);
+  if (Object.keys(types).length) meta.inputTypes = types;
   const ty = d.meta?.typing;
   if (ty && (count(ty.added) || count(ty.deleted) || count(ty.ms))) {
     meta.typing = { added: count(ty.added), deleted: count(ty.deleted), ms: count(ty.ms) };
@@ -501,9 +544,12 @@ export function mergeDays(current, incoming) {
     const most = (/** @type {number | undefined} */ a, /** @type {number | undefined} */ b) => Math.max(a ?? 0, b ?? 0);
     const timeMs = most(have.meta.timeMs, d.meta.timeMs);
     const scrollPx = most(have.meta.scrollPx, d.meta.scrollPx);
+    /** @type {Record<string, number>} */
+    const inputTypes = { ...have.meta.inputTypes };
+    for (const [k, n] of Object.entries(d.meta.inputTypes ?? {})) inputTypes[k] = Math.max(inputTypes[k] || 0, n);
     const [ta, tb] = [have.meta.typing, d.meta.typing];
     const typing = ta || tb ? { added: most(ta?.added, tb?.added), deleted: most(ta?.deleted, tb?.deleted), ms: most(ta?.ms, tb?.ms), ...(ta?.lastAt || tb?.lastAt ? { lastAt: most(ta?.lastAt, tb?.lastAt) } : {}) } : undefined;
-    map.set(d.id, { ...winner, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) } });
+    map.set(d.id, { ...winner, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }

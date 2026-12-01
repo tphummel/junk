@@ -2,9 +2,10 @@
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
-  INTERACTIONS, ORIGINS, TRACK_DAYS, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
+  INTERACTIONS, ORIGINS, TRACK_DAYS, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
+import { dateFacts, dayPart, describeFacts } from "/deckard/sky.js";
 
 const DAY = 86400000;
 const KEY = { template: "deckard:template", last: "deckard:lastBackupAt", remind: "deckard:remindAfter" };
@@ -14,6 +15,9 @@ const safe = (fn, dflt = null) => { try { return fn(); } catch { return dflt; } 
 const lsGet = (/** @type {string} */ k) => safe(() => localStorage.getItem(k));
 const lsSet = (/** @type {string} */ k, /** @type {string} */ v) => safe(() => localStorage.setItem(k, v));
 const lsNum = (/** @type {string} */ k) => { const n = Number(lsGet(k)); return n > 0 ? n : null; };
+
+/** The `inputType` of the latest input event, so an edit can tell typing from a paste. */
+let lastInputType = "";
 
 const state = {
   template: normalizeTemplate(safe(() => JSON.parse(lsGet(KEY.template) || "null"))) || cloneTemplate(DEFAULT_TEMPLATE),
@@ -277,6 +281,10 @@ function updateLogPanel() {
     day.meta.scrollPx && `scrolled ${day.meta.scrollPx.toLocaleString()} px`,
     ty && `typed ${ty.added.toLocaleString()}, deleted ${ty.deleted.toLocaleString()}${ty.ms >= 1000 ? `, ${duration(ty.ms)} typing (about ${Math.round(ty.added / (ty.ms / 60000))} chars/min)` : ""}`,
   ].filter(Boolean);
+  const first = day.log[0];
+  const facts = dateFacts(day.id, day.loc);
+  let dateLine = describeFacts(facts, first?.offset ?? day.offset);
+  if (facts.sun && first && dateKey(first.at, first.offset) === day.id) dateLine += ` · first edit ${dayPart(facts.sun, first.at)}`;
   const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
   const shown = day.log.slice(-200).reverse();
   log.replaceChildren(
@@ -284,6 +292,8 @@ function updateLogPanel() {
     day.meta.imports?.length && h("li", {}, h("b", {}, "Imports: "), day.meta.imports.map((l) => `${new Date(l.at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")),
     h("li", {}, h("b", {}, "Location: "), where),
     h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
+    h("li", {}, h("b", {}, "Date: "), dateLine),
+    h("li", {}, h("b", {}, "Input: "), inputSummary(day.meta.inputTypes).join(" · ") || "none yet"),
     h("li", {}, h("b", {}, "Attention: "), `${attention.length ? attention.join(" · ") : "none yet"} (${inTrackingWindow(day.id, state.today) ? `tracked until the end of ${fmtDay(addDays(day.id, TRACK_DAYS), { month: "short", day: "numeric" })}` : "tracking closed"})`),
     ...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))),
     day.log.length > shown.length && h("li", { class: "muted" }, `Showing the latest ${shown.length} of ${day.log.length} edits.`),
@@ -389,7 +399,7 @@ function renderDice(item) {
 /** @param {import("./logic.js").Item} item */
 function renderItem(item) {
   const get = () => getValue(currentDay(), item);
-  const set = (/** @type {any} */ v, /** @type {boolean} */ immediate = true) => userEdit(editValue(currentDay(), item, v, Date.now(), offsetNow()), immediate);
+  const set = (/** @type {any} */ v, /** @type {boolean} */ immediate = true) => userEdit(editValue(currentDay(), item, v, Date.now(), offsetNow(), lastInputType), immediate);
   const name = h("div", { class: "label" }, label(item));
   switch (item.type) {
     case "line": {
@@ -678,6 +688,32 @@ function fileDrop(id, text, onFile) {
   return box;
 }
 
+/** @param {number} n bytes */
+const bytes = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
+
+/** Fill the storage health list: is the data being saved, how much room is left, will the browser keep it, can the app run offline. @param {HTMLElement} list */
+async function fillHealth(list) {
+  /** @type {[string, any, boolean?][]} */
+  const rows = [];
+  const dataBytes = [...state.days.values()].reduce((n, d) => n + JSON.stringify(d).length, 0) + JSON.stringify(state.template).length;
+  const est = await navigator.storage?.estimate?.().catch(() => null);
+  const persisted = await navigator.storage?.persisted?.().catch(() => undefined);
+  const cacheName = (await caches?.keys?.().catch(() => []))?.find((k) => k.startsWith("deckard-"));
+  const cached = cacheName ? (await (await caches.open(cacheName)).keys()).length : 0;
+  const pct = est?.quota ? Math.round(((est.usage || 0) / est.quota) * 100) : null;
+  rows.push(["Database", state.dbOk ? "IndexedDB is working" : "IndexedDB is blocked, so cards are not being saved", !state.dbOk]);
+  rows.push(["Deckard data", `${plural(state.days.size, "card")}, about ${bytes(dataBytes)} with the template`]);
+  rows.push(["Browser storage", est ? `${bytes(est.usage || 0)} of ${bytes(est.quota || 0)} used by this site (${pct}%), shared with its other pages` : "The browser does not report storage use", pct !== null && pct > 80]);
+  rows.push(["Kept safe", persisted === undefined ? "This browser cannot say whether it will keep the data" : persisted ? "Yes: the browser has promised not to clear this data when space runs low" : "No: the browser may clear this data when space runs low", persisted === false]);
+  rows.push(["Works offline", navigator.serviceWorker?.controller && cached ? `Yes: ${plural(cached, "file")} cached` : "Not yet: open the app once while online, then reload", !(navigator.serviceWorker?.controller && cached)]);
+  rows.push(["App version", document.getElementById("version")?.textContent || "unknown"]);
+  const problems = rows.filter((r) => r[2]).length;
+  list.replaceChildren(
+    h("li", { class: problems ? "warn" : "" }, h("b", {}, problems ? `${plural(problems, "thing")} to look at` : "Looks healthy")),
+    ...rows.map(([name, value, warn]) => h("li", { class: warn ? "warn" : "" }, h("b", {}, `${name}: `), String(value))),
+    persisted === false && navigator.storage?.persist && h("li", {}, h("button", { class: "ghost small", onclick: async () => { await navigator.storage.persist().catch(() => {}); fillHealth(list); } }, "Ask the browser to keep it")));
+}
+
 function renderBackup() {
   const p = state.pending;
   const pt = state.pendingTemplate;
@@ -685,6 +721,8 @@ function renderBackup() {
   const canShare = safe(() => navigator.canShare?.({ files: [backupFile()] }), false);
   const last = state.lastBackupAt ? `${new Date(state.lastBackupAt).toLocaleString()} (${ago(state.lastBackupAt, Date.now())})` : "never";
   const useTemplate = h("input", { type: "checkbox", id: "use-template", checked: true });
+  const health = h("ul", { class: "log" }, h("li", { class: "muted" }, "Checking…"));
+  fillHealth(health);
   return [
     h("h2", {}, "Backup"),
     h("p", { class: "muted" }, "Your cards live only in this browser. Nothing is uploaded; export and import happen on this device."),
@@ -717,6 +755,7 @@ function renderBackup() {
         h("button", { onclick: applyTemplateImport }, "Replace template"),
         h("button", { class: "ghost", onclick: exportTemplate }, "Export current first"),
         h("button", { class: "ghost", onclick: () => { state.pendingTemplate = null; render(); } }, "Cancel"))),
+    h("div", { class: "section" }, h("h3", {}, "Storage health"), health),
   ];
 }
 
@@ -760,6 +799,13 @@ const watch = (/** @type {string} */ type, /** @type {keyof typeof INTERACTIONS}
 watch("pointerup", "taps");
 watch("keydown", "keys");
 watch("input", "inputs");
+// What kind of input each one was (typed, pasted, autocorrected, deleted...). Counted on the card in its tracking window, and remembered so the
+// edit that follows can tell typing from a paste.
+document.addEventListener("input", (e) => {
+  const type = /** @type {InputEvent} */ (e).inputType;
+  lastInputType = type || "";
+  if (type && tracking()) touchMeta((d) => addInputType(d, state.today, type));
+}, { capture: true, passive: true });
 watch("focusin", "focuses");
 watch("paste", "pastes");
 watch("copy", "copies");

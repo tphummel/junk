@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, INTERACTIONS, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_TEMPLATE, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
   richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
+import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, season, sunTimes } from "../web/deckard/sky.js";
 
 const T0 = Date.UTC(2027, 0, 1, 12);
 const item = (id) => allItems(DEFAULT_TEMPLATE).find((i) => i.id === id);
@@ -176,7 +177,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.template, DEFAULT_TEMPLATE);
   const out = buildExport(DEFAULT_TEMPLATE, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 9, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 10, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the template and edit logs; schema 1 backups still import", () => {
@@ -199,7 +200,7 @@ test("template-only files round-trip, and full backups can supply a template", (
   assert.deepEqual(parseTemplateImport(JSON.stringify(buildExport(t, [], T0))).template, t);
   assert.match(parseImport(JSON.stringify(file)).error, /only a template/);
   assert.equal(parseTemplateImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 10, settings: {} })).error, /newer/);
+  assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 11, settings: {} })).error, /newer/);
   assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no template/);
   assert.equal(parseTemplateImport("{").ok, false);
 });
@@ -342,7 +343,7 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 9, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 10, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
@@ -583,10 +584,87 @@ test("merging keeps the larger time, scroll and typing numbers, and they survive
   assert.equal(normalizeDay(day()).meta.timeMs, undefined);
 });
 
+test("input types: the browser's word for each edit decides what is typing, and each type is counted in the window", () => {
+  const dream = item("dream");
+  const at = (m) => Date.UTC(2027, 0, 1, 9, m);
+  assert.deepEqual(["insertText", "deleteContentBackward", "insertFromPaste", "insertReplacementText", "somethingNew", ""].map(inputKind), ["typed", "typed", "other", "other", undefined, undefined]);
+  // a short paste is still a paste, and a long burst of real typing is still typing
+  const pasted = editValue(day("2027-01-01"), dream, "hello", at(0), 0, "insertFromPaste");
+  assert.equal(pasted.meta.typing, undefined);
+  assert.equal(pasted.values.dream, "hello"); // the text is saved either way
+  const longTyped = editValue(day("2027-01-01"), dream, "x".repeat(30), at(0), 0, "insertText");
+  assert.equal(longTyped.meta.typing.added, 30);
+  // autocorrect is not typing; backspace is deleting
+  const fixed = editValue(editValue(day("2027-01-01"), dream, "teh", at(0), 0, "insertText"), dream, "the", at(1), 0, "insertReplacementText");
+  assert.deepEqual([fixed.meta.typing.added, fixed.meta.typing.deleted], [3, 0]);
+  assert.deepEqual([editValue(fixed, dream, "th", at(2), 0, "deleteContentBackward").meta.typing.deleted], [1]);
+  // no type known: the size check decides, as before
+  assert.equal(editValue(day("2027-01-01"), dream, "x".repeat(30), at(0), 0).meta.typing, undefined);
+  assert.equal(editValue(day("2027-01-01"), dream, "abc", at(0), 0).meta.typing.added, 3);
+  // counting each type
+  let d = day("2027-01-01");
+  for (const t of ["insertText", "insertText", "insertFromPaste", "deleteContentBackward"]) d = addInputType(d, "2027-01-01", t);
+  assert.deepEqual(d.meta.inputTypes, { insertText: 2, insertFromPaste: 1, deleteContentBackward: 1 });
+  assert.equal(d.updatedAt, T0); // metadata, not an edit
+  assert.equal(addInputType(d, "2027-01-03", "insertText"), d); // the window has closed
+  assert.equal(addInputType(d, "2027-01-02", "insertText").meta.inputTypes.insertText, 3); // the day after still counts
+  assert.equal(addInputType(d, "2027-01-01", "not a type!"), d);
+  assert.equal(addInputType(d, "2027-01-01", ""), d);
+  assert.deepEqual(inputSummary({ insertText: 240, deleteContentBackward: 12, insertLineBreak: 2, insertParagraph: 3, insertFromPaste: 1, weirdNew: 4 }), ["240 typed", "12 backspace", "5 line breaks", "4 weirdNew", "1 pasted"]);
+  assert.deepEqual(inputSummary(undefined), []);
+  // round trip, merge, and cleanup
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0))).days[0];
+  assert.deepEqual(back.meta.inputTypes, d.meta.inputTypes);
+  const other = addInputType(addInputType(day("2027-01-01"), "2027-01-01", "insertText"), "2027-01-01", "historyUndo");
+  assert.deepEqual(mergeDays([d], [other])[0].meta.inputTypes, { insertText: 2, insertFromPaste: 1, deleteContentBackward: 1, historyUndo: 1 });
+  assert.deepEqual(normalizeDay({ ...d, meta: { ...d.meta, inputTypes: { insertText: 3, "bad key": 2, insertFromPaste: -1, historyUndo: "x" } } }).meta.inputTypes, { insertText: 3 });
+  assert.equal(normalizeDay({ ...d, meta: { ...d.meta, inputTypes: "nope" } }).meta.inputTypes, undefined);
+});
+
+test("date facts: calendar, season, moon and sun", () => {
+  // ISO weeks, including the years that straddle
+  assert.deepEqual(isoWeek("2026-12-01"), { week: 49, year: 2026 });
+  assert.deepEqual(isoWeek("2027-01-01"), { week: 53, year: 2026 });
+  assert.deepEqual(isoWeek("2024-12-30"), { week: 1, year: 2025 });
+  assert.deepEqual(isoWeek("2021-01-03"), { week: 53, year: 2020 });
+  assert.deepEqual(dayOfYear("2026-12-01"), { day: 335, of: 365 });
+  assert.deepEqual(dayOfYear("2028-12-31"), { day: 366, of: 366 }); // a leap year
+  assert.equal(season("2026-12-01"), "winter");
+  assert.equal(season("2026-12-01", -33.9), "summer"); // the southern hemisphere is six months off
+  assert.equal(season("2026-04-15"), "spring");
+  // moon: known new and full moons
+  for (const k of ["2026-08-12", "2026-12-09"]) assert.deepEqual([moonPhase(k).name, moonPhase(k).lit <= 2], ["new moon", true]);
+  for (const k of ["2026-03-03", "2026-08-28", "2026-12-24"]) assert.deepEqual([moonPhase(k).name, moonPhase(k).lit >= 98], ["full moon", true]);
+  assert.equal(moonPhase("2026-12-01").name, "last quarter");
+  // sun: within two minutes of published times
+  const near = (ms, h, m, offset) => Math.abs(((ms + offset * 60000) % 86400000) / 60000 - (h * 60 + m)) <= 2;
+  const nyc = sunTimes("2026-06-21", 40.7128, -74.006);
+  assert.ok(near(nyc.rise, 5, 25, -240) && near(nyc.set, 20, 31, -240), "NYC midsummer");
+  const nycWinter = sunTimes("2026-12-21", 40.7128, -74.006);
+  assert.ok(near(nycWinter.rise, 7, 16, -300) && near(nycWinter.set, 16, 32, -300), "NYC midwinter");
+  const london = sunTimes("2026-06-21", 51.5074, -0.1278);
+  assert.ok(near(london.rise, 4, 43, 60) && near(london.set, 21, 21, 60), "London midsummer");
+  assert.deepEqual(sunTimes("2026-06-21", 69.6492, 18.9553), { polar: "day" }); // Tromsø: midnight sun
+  assert.deepEqual(sunTimes("2026-12-21", 69.6492, 18.9553), { polar: "night" });
+  // a whole description, and where a moment falls in the light
+  const f = dateFacts("2026-12-01", { lat: 40.7128, lon: -74.006 });
+  assert.equal(f.weekday, "Tuesday");
+  assert.match(describeFacts(f, -300), /^Tuesday · week 49 · day 335 of 365 · winter · last quarter, \d+% lit · sunrise 7:0\d AM · sunset 4:2\d PM · 9h \d\dm of daylight$/);
+  assert.equal(dayPart(f.sun, f.sun.rise - 3600000), "before sunrise");
+  assert.equal(dayPart(f.sun, (f.sun.rise + f.sun.set) / 2), "daytime");
+  assert.equal(dayPart(f.sun, f.sun.set + 3600000), "after sunset");
+  assert.equal(dayPart(undefined, 0), undefined);
+  assert.equal(dayPart({ polar: "night" }, 0), "after dark");
+  // without a location there is no sun
+  assert.equal(dateFacts("2026-12-01").sun, undefined);
+  assert.doesNotMatch(describeFacts(dateFacts("2026-12-01"), 0), /sunrise/);
+  assert.match(describeFacts(dateFacts("2026-06-21", { lat: 69.6492, lon: 18.9553 }), 0), /the sun does not set/);
+});
+
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 10 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 11 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
