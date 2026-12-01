@@ -1,13 +1,26 @@
 // Pure logic for Deckard: templates, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
 export const APP = "deckard";
-export const SCHEMA = 5; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata (older backups still import)
+export const SCHEMA = 6; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
 export const BURST_MS = 60000;
 /** Cards older than this many days are read-only until unlocked. */
 export const LOCK_DAYS = 15;
+/** How a card came to hold what it holds: it arrived through an import, or you wrote it on its own day, or after that day was over. */
+export const ORIGINS = {
+  imported: "imported",
+  "day-of": "organic, day of",
+  "after-the-fact": "organic, after the fact",
+};
+
+/** The organic origin of an edit made at `now`: on the card's own day, or later. @param {string} id the card's day @param {number} now @param {number} offset @returns {keyof typeof ORIGINS} */
+const originOf = (id, now, offset) => (dateKey(now, offset) === id ? "day-of" : "after-the-fact");
+
+/** Mark a card as having arrived through an import. @param {Day} day @returns {Day} */
+export const markImported = (day) => ({ ...day, meta: { ...day.meta, origin: "imported" } });
+
 /** One unlock covers every old card for this long, or until the page is reloaded. */
 export const UNLOCK_MS = 15 * 60000;
 
@@ -47,7 +60,7 @@ export const TYPES = {
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
  * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove", prev?: any, value?: any }} Edit
  * @typedef {{ lat: number, lon: number, acc?: number }} Loc
- * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number> }} Meta card metadata: bookkeeping about how the card was used, never an edit
+ * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS }} Meta card metadata: bookkeeping about how the card was used, never an edit
  * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
  */
 
@@ -225,7 +238,8 @@ function logEdit(day, item, kind, prev, value, now, offset) {
     if (value !== undefined) e.value = value;
     log.push(e);
   }
-  return { ...day, log };
+  // The first edit settles how the card was written (set once, and never by looking at the card).
+  return { ...day, log, meta: day.meta.origin ? day.meta : { ...day.meta, origin: originOf(day.id, now, offset) } };
 }
 
 /** A user edit: store the value and log it. No-ops (same value) are ignored. @param {Day} day @param {Item} item @param {any} value @param {number} now @param {number} offset @returns {Day} */
@@ -368,6 +382,9 @@ export function normalizeDay(d) {
   /** @type {Meta} */
   const meta = { views, interactions };
   if (Number.isFinite(d.meta?.lastViewedAt)) meta.lastViewedAt = d.meta.lastViewedAt;
+  // Cards from before origins existed: work it out from when their first edit happened.
+  const origin = Object.hasOwn(ORIGINS, d.meta?.origin) ? d.meta.origin : log[0] ? originOf(d.id, log[0].at, log[0].offset) : undefined;
+  if (origin) meta.origin = origin;
   const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values, log, meta };
   const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc);
   if (loc) out.loc = loc;
@@ -386,7 +403,7 @@ export function mergeDays(current, incoming) {
     /** @type {Record<string, number>} */
     const interactions = { ...have.meta.interactions };
     for (const [k, n] of Object.entries(d.meta.interactions)) interactions[k] = Math.max(interactions[k] || 0, n);
-    map.set(d.id, { ...winner, meta: { views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions } });
+    map.set(d.id, { ...winner, meta: { views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(winner.meta.origin ? { origin: winner.meta.origin } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
