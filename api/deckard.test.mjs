@@ -1,0 +1,731 @@
+// Tests for the pure logic of web/deckard/logic.js (days, templates, progress, backups). Fixtures are made-up data.
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  DEFAULT_TEMPLATE, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
+  richness, setValue, stats, templateExportName,
+} from "../web/deckard/logic.js";
+import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, season, sunTimes } from "../web/deckard/sky.js";
+
+const T0 = Date.UTC(2027, 0, 1, 12);
+const item = (id) => allItems(DEFAULT_TEMPLATE).find((i) => i.id === id);
+const day = (key = "2027-01-01") => makeDay(key, DEFAULT_TEMPLATE, T0, 0);
+
+test("date keys respect the UTC offset", () => {
+  assert.equal(dateKey(Date.UTC(2027, 0, 1, 2), -300), "2026-12-31");
+  assert.equal(dateKey(Date.UTC(2027, 0, 1, 2), 0), "2027-01-01");
+  assert.equal(addDays("2027-02-28", 1), "2027-03-01");
+  assert.equal(addDays("2027-01-01", -1), "2026-12-31");
+  assert.ok(isDateKey("2027-01-01") && !isDateKey("2027-02-30") && !isDateKey("x"));
+});
+
+test("msUntilMidnight counts to the next local midnight", () => {
+  assert.equal(msUntilMidnight(Date.UTC(2027, 0, 1, 23, 59, 0), 0), 60000);
+  assert.equal(msUntilMidnight(Date.UTC(2027, 0, 1, 0, 0, 0), 0), 86400000);
+  // 02:00 UTC at -5h is 21:00 local: three hours to midnight
+  assert.equal(msUntilMidnight(Date.UTC(2027, 0, 1, 2), -300), 3 * 3600000);
+});
+
+test("a new day is a blank snapshot of the template", () => {
+  const d = day();
+  assert.deepEqual(d.values, {});
+  assert.deepEqual(d.log, []);
+  assert.deepEqual(d.template, DEFAULT_TEMPLATE);
+  assert.notEqual(d.template, DEFAULT_TEMPLATE);
+  assert.deepEqual(stats(d), { richness: 0, edits: 0 });
+  assert.equal(hasContent(d), false);
+});
+
+test("single line and text area are separate types that behave alike in the data", () => {
+  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "l", type: "line", label: "Line" }, { id: "a", type: "text", label: "Area" }] }] });
+  const [line, area] = t.sections[0].items;
+  assert.deepEqual([line.type, area.type], ["line", "text"]);
+  let d = makeDay("2027-01-01", t, T0, 0);
+  assert.equal(getValue(d, line), "");
+  d = editValue(d, line, "one line", T0, 0);
+  d = editValue(d, area, "two\nlines", T0 + 1, 0);
+  assert.equal(richness(d), 17);
+  assert.equal(hasContent(d), true);
+  // typing in a single line is also one edit per burst
+  let typed = makeDay("2027-01-01", t, T0, 0);
+  for (const [i, v] of ["a", "ab", "abc"].entries()) typed = editValue(typed, line, v, T0 + i * 1000, 0);
+  assert.equal(typed.log.length, 1);
+  assert.equal(typed.log[0].type, "line");
+  const back = parseImport(JSON.stringify(buildExport(t, [d], T0))).days[0];
+  assert.deepEqual(back.values, { l: "one line", a: "two\nlines" });
+  const md = cardMarkdown(d);
+  assert.match(md, /\*\*Line\*\* one line\n/); // a line reads inline
+  assert.match(md, /\*\*Area\*\*\n> two\n> lines/); // an area is quoted
+  assert.match(cardText(d), /Line: one line\n/);
+  assert.match(cardMarkdown(makeDay("2027-01-01", t, T0, 0)), /\*\*Line\*\* _\(nothing\)_/);
+  assert.equal(normalizeDay({ ...d, values: { l: 5, a: "ok" } }).values.l, undefined); // wrong shape dropped
+});
+
+test("richness counts typed characters in text and entries, nothing else", () => {
+  let d = day();
+  d = editValue(d, item("dream"), "flying 🦅", T0, 0); // 8 characters, the emoji counts once
+  d = editValue(d, item("weight"), true, T0 + 1, 0);
+  d = addEntry(d, item("done"), "abc", T0 + 2, 0);
+  d = addEntry(d, item("learn"), "de", T0 + 3, 0);
+  assert.equal(richness(d), 13);
+  assert.deepEqual(stats(d), { richness: 13, edits: 4 });
+  assert.equal(hasContent(d), true);
+});
+
+test("edit log: every user edit is recorded with before and after", () => {
+  let d = day();
+  d = editValue(d, item("weight"), true, T0, -300);
+  d = editValue(d, item("weight"), true, T0 + 1, -300); // same value: nothing logged
+  d = editValue(d, item("weight"), false, T0 + 2, -300);
+  assert.equal(d.log.length, 2);
+  assert.deepEqual(d.log.map((e) => [e.kind, e.type, e.prev, e.value, e.item]), [["set", "checkbox", false, true, "weight"], ["set", "checkbox", true, false, "weight"]]);
+  assert.equal(d.log[0].offset, -300);
+  assert.equal(d.log[0].label, "⚖️ Measure Weight");
+  d = addEntry(d, item("done"), "x", T0 + 3, 0);
+  const entryId = d.values.done[0].id;
+  d = removeEntry(d, item("done"), entryId, T0 + 4, 0);
+  assert.deepEqual(d.log.slice(2).map((e) => [e.kind, e.value?.text, e.prev?.text]), [["add", "x", undefined], ["remove", undefined, "x"]]);
+  assert.equal(removeEntry(d, item("done"), "nope", T0 + 5, 0), d);
+});
+
+test("typing is one edit per burst, and a burst that ends where it began is not an edit", () => {
+  let d = day();
+  for (const [i, v] of ["h", "he", "hel", "hello"].entries()) d = editValue(d, item("dream"), v, T0 + i * 1000, 0);
+  assert.equal(d.log.length, 1);
+  assert.deepEqual([d.log[0].prev, d.log[0].value], ["", "hello"]);
+  d = editValue(d, item("dream"), "hello!", T0 + 120000, 0); // pause: new edit
+  assert.equal(d.log.length, 2);
+  assert.equal(d.log[1].prev, "hello");
+  d = editValue(d, item("dream"), "hello", T0 + 121000, 0); // back to where the burst began
+  assert.equal(d.log.length, 1);
+  d = editValue(d, item("scratch-text"), "x", T0 + 122000, 0);
+  d = editValue(d, item("dream"), "hey", T0 + 123000, 0); // other item in between: no merge
+  assert.equal(d.log.length, 3);
+});
+
+test("single and multi choice values", () => {
+  const t = { sections: [{ id: "s", title: "S", items: [{ id: "m", type: "single", label: "Mood", choices: ["a", "b"] }, { id: "x", type: "multi", label: "X", choices: ["a", "b"] }] }] };
+  let d = makeDay("2027-01-01", t, T0, 0);
+  d = editValue(editValue(d, t.sections[0].items[0], "b", T0, 0), t.sections[0].items[1], ["a", "b"], T0, 0);
+  assert.deepEqual([d.values.m, d.values.x, d.log.length], ["b", ["a", "b"], 2]);
+  assert.equal(richness(d), 0);
+  d = editValue(editValue(d, t.sections[0].items[0], "", T0, 0), t.sections[0].items[1], [], T0, 0);
+  assert.equal(hasContent(makeDay("2027-01-01", t, T0, 0)), false);
+  assert.equal(d.log.length, 4);
+});
+
+test("entries are timestamped, trimmed, and removable", () => {
+  let d = addEntry(day(), item("done"), "  shipped it ", T0, -300);
+  d = addEntry(d, item("done"), "   ", T0 + 1, -300);
+  const [e] = getValue(d, item("done"));
+  assert.equal(getValue(d, item("done")).length, 1);
+  assert.deepEqual([e.text, e.at, e.offset], ["shipped it", T0, -300]);
+  d = removeEntry(d, item("done"), e.id, T0 + 2, 0);
+  assert.equal(getValue(d, item("done")).length, 0);
+});
+
+test("changing an item's type hides its old value instead of breaking", () => {
+  let d = setValue(day(), "weight", true, T0);
+  const t = normalizeTemplate({ sections: [{ id: "morning", items: [{ id: "weight", type: "text", label: "Weight" }] }] });
+  d = retemplate(d, t, T0 + 1);
+  assert.equal(getValue(d, allItems(d.template)[0]), "");
+  assert.equal(d.values.weight, true); // still stored if the type goes back
+});
+
+test("normalizeTemplate repairs ids, drops bad items, cleans choices", () => {
+  const t = normalizeTemplate({
+    sections: [{ id: "a", title: " A ", items: [
+      { id: "i", type: "single", label: "L", choices: ["x", " x ", "", "y", 5] },
+      { id: "i", type: "bogus", label: "no" },
+      { id: "i", type: "note", label: "N", text: "t" },
+    ] }, null],
+  });
+  assert.equal(t.sections.length, 1);
+  assert.equal(t.sections[0].title, "A");
+  assert.deepEqual(t.sections[0].items[0].choices, ["x", "y"]);
+  const ids = t.sections[0].items.map((i) => i.id);
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[0], ids[1]);
+  assert.equal(normalizeTemplate("nope"), null);
+  assert.deepEqual(parseChoices("a\n\n b \na"), ["a", "b"]);
+});
+
+test("move swaps neighbours and ignores out-of-range", () => {
+  assert.deepEqual(move([1, 2, 3], 0, 1), [2, 1, 3]);
+  assert.deepEqual(move([1, 2, 3], 0, -1), [1, 2, 3]);
+  assert.deepEqual(move([1, 2, 3], 2, 1), [1, 2, 3]);
+});
+
+test("mergeDays keeps the later edit and is idempotent", () => {
+  const a = setValue(day("2027-01-01"), "dream", "old", T0 + 10);
+  const b = setValue(day("2027-01-01"), "dream", "new", T0 + 20);
+  const c = day("2027-01-02");
+  const merged = mergeDays([a], [b, c]);
+  assert.deepEqual(merged.map((d) => d.id), ["2027-01-01", "2027-01-02"]);
+  assert.equal(merged[0].values.dream, "new");
+  assert.deepEqual(mergeDays(merged, merged), merged);
+  assert.equal(mergeDays([b], [a])[0].values.dream, "new");
+});
+
+test("export then import round-trips", () => {
+  let d = setValue(day(), "dream", "flying", T0 + 5);
+  d = addEntry(d, item("learn"), "tests help", T0 + 6, 0);
+  const file = JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0));
+  const r = parseImport(file);
+  assert.ok(r.ok);
+  assert.deepEqual(r.days, [d]);
+  assert.deepEqual(r.template, DEFAULT_TEMPLATE);
+  const out = buildExport(DEFAULT_TEMPLATE, [d], T0);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 10, "2027-01-01T12:00:00.000Z"]);
+});
+
+test("the full backup carries the template and edit logs; schema 1 backups still import", () => {
+  const d = editValue(day(), item("dream"), "x", T0, 0);
+  const r = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0)));
+  assert.equal(r.days[0].log.length, 1);
+  assert.deepEqual(r.template, DEFAULT_TEMPLATE);
+  const { log, ...v1day } = d;
+  const old = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: { template: DEFAULT_TEMPLATE }, days: [v1day] }));
+  assert.ok(old.ok);
+  assert.deepEqual(old.days[0].log, []);
+});
+
+test("template-only files round-trip, and full backups can supply a template", () => {
+  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "i", type: "multi", label: "L", choices: ["a", "b"] }] }] });
+  const file = buildTemplateExport(t, T0);
+  assert.deepEqual([file.app, file.kind, file.exportedAt], ["deckard", "template", "2027-01-01T12:00:00.000Z"]);
+  assert.equal(templateExportName(T0), "deckard-template-2027-01-01.json");
+  assert.deepEqual(parseTemplateImport(JSON.stringify(file)).template, t);
+  assert.deepEqual(parseTemplateImport(JSON.stringify(buildExport(t, [], T0))).template, t);
+  assert.match(parseImport(JSON.stringify(file)).error, /only a template/);
+  assert.equal(parseTemplateImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
+  assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 11, settings: {} })).error, /newer/);
+  assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no template/);
+  assert.equal(parseTemplateImport("{").ok, false);
+});
+
+test("interactions are counts only, and survive a backup round trip", () => {
+  let d = day();
+  assert.deepEqual(d.meta.interactions, {});
+  for (const k of ["taps", "taps", "taps", "scrolls", "focuses"]) d = bumpInteraction(d, k);
+  assert.deepEqual(d.meta.interactions, { taps: 3, scrolls: 1, focuses: 1 });
+  assert.equal(interactionTotal(d), 5);
+  assert.equal(d.updatedAt, T0); // counting is not an edit
+  assert.ok(Object.keys(INTERACTIONS).includes("keys"));
+  const r = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0)));
+  assert.deepEqual(r.days[0].meta.interactions, { taps: 3, scrolls: 1, focuses: 1 });
+  const junk = normalizeDay({ ...d, meta: { views: 0, interactions: { taps: -1, scrolls: 1.5, keys: 4, bogus: 9, opens: 2 } } });
+  assert.deepEqual(junk.meta.interactions, { keys: 4 });
+  const { meta, ...v4 } = d; // schema 3 and 4 kept the counts on the card itself
+  assert.deepEqual(normalizeDay({ ...v4, interactions: { taps: 3, scrolls: 1 } }).meta.interactions, { taps: 3, scrolls: 1 });
+  assert.equal("interactions" in normalizeDay({ ...v4, interactions: { taps: 3 } }), false);
+});
+
+test("location: rounded, validated, optional accuracy, attached once", () => {
+  assert.deepEqual(makeLoc(40.12345678, -74.98765432, 14.6), { lat: 40.123457, lon: -74.987654, acc: 15 });
+  assert.deepEqual(makeLoc(40, -74, NaN), { lat: 40, lon: -74 });
+  assert.deepEqual(makeLoc(40, -74, -1), { lat: 40, lon: -74 });
+  assert.equal(makeLoc(91, 0), null);
+  assert.equal(makeLoc(0, 181), null);
+  assert.equal(makeLoc("1", 2), null);
+  const d = withLoc(day(), makeLoc(1, 2, 3), T0 + 1);
+  assert.deepEqual(d.loc, { lat: 1, lon: 2, acc: 3 });
+  assert.equal(withLoc(d, makeLoc(9, 9), T0 + 2), d); // first edit only
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0))).days[0];
+  assert.deepEqual(back.loc, { lat: 1, lon: 2, acc: 3 });
+  assert.equal("loc" in day(), false);
+  assert.equal("loc" in normalizeDay({ ...day(), loc: { lat: "x", lon: 1 } }), false);
+});
+
+test("dice: each roll is recorded with its time, logged, and validated", () => {
+  const die = { id: "die", type: "dice", label: "Fidget", sides: 6 };
+  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [die, { id: "d20", type: "dice", label: "d20", sides: 20 }, { id: "bad", type: "dice", label: "bad", sides: 1 }] }] });
+  assert.deepEqual(t.sections[0].items.map((i) => i.sides), [6, 20, 6]); // an impossible die falls back to d6
+  const [d6, d20] = t.sections[0].items;
+  let d = makeDay("2027-01-01", t, T0, 0);
+  assert.deepEqual(getValue(d, d6), []);
+  d = addRoll(d, d6, 4, T0 + 1000, -300);
+  d = addRoll(d, d6, 1, T0 + 2000, -300);
+  assert.equal(addRoll(d, d6, 7, T0 + 3000, 0), d); // not a face of a d6
+  assert.equal(addRoll(d, d6, 0, T0 + 3000, 0), d);
+  assert.equal(addRoll(d, d6, 2.5, T0 + 3000, 0), d);
+  const rolls = getValue(d, d6);
+  assert.deepEqual(rolls.map((r) => [r.n, r.at, r.offset]), [[4, T0 + 1000, -300], [1, T0 + 2000, -300]]);
+  assert.deepEqual(d.log.map((e) => [e.kind, e.type, e.value.n]), [["add", "dice", 4], ["add", "dice", 1]]);
+  assert.equal(richness(d), 0);
+  assert.equal(hasContent(d), true);
+  d = addRoll(d, d20, 17, T0 + 4000, 0);
+  const back = parseImport(JSON.stringify(buildExport(t, [d], T0))).days[0];
+  assert.deepEqual(getValue(back, d6), rolls);
+  assert.equal(getValue(back, d20)[0].n, 17);
+  const forged = normalizeDay({ ...d, values: { die: [{ n: 9, at: T0 }, { n: 3, at: T0 }, { n: 2 }] } });
+  assert.deepEqual(forged.values.die.map((r) => r.n), [3]);
+});
+
+test("rollDie covers every face, and only those", () => {
+  assert.equal(rollDie(6, () => 0), 1);
+  assert.equal(rollDie(6, () => 0.999999), 6);
+  assert.equal(rollDie(20, () => 0.5), 11);
+  const seen = new Set(Array.from({ length: 2000 }, () => rollDie(6)));
+  assert.deepEqual([...seen].sort(), [1, 2, 3, 4, 5, 6]);
+});
+
+test("the starting template ends with a die and has an add-as-you-go tag item", () => {
+  const sections = DEFAULT_TEMPLATE.sections;
+  assert.equal(sections.at(-1).items.at(-1).type, "dice");
+  assert.equal(sections.at(-1).items.at(-1).sides, 6);
+  assert.ok(allItems(DEFAULT_TEMPLATE).some((i) => i.type === "tags"));
+  assert.deepEqual(normalizeTemplate(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE); // survives a round trip unchanged
+});
+
+test("tags: options can be added on the fly, are stored per card, and picked values survive", () => {
+  assert.deepEqual(addChoice(["a"], "  b "), ["a", "b"]);
+  assert.deepEqual(addChoice(["Work"], "work"), ["Work"]); // same option, ignoring case
+  assert.deepEqual(addChoice(["a"], "   "), ["a"]);
+  assert.equal(canonChoice(["Work"], " WORK "), "Work");
+  assert.equal(canonChoice(["Work"], "play"), "play");
+  const tags = item("tags");
+  let d = day();
+  d = setChoices(d, "tags", ["Work", "Rest"], T0 + 1);
+  assert.deepEqual(allItems(d.template).find((i) => i.id === "tags").choices, ["Work", "Rest"]);
+  assert.deepEqual(item("tags").choices, []); // the shared template is untouched
+  d = editValue(d, allItems(d.template).find((i) => i.id === "tags"), ["Rest"], T0 + 2, 0);
+  assert.deepEqual(d.values.tags, ["Rest"]);
+  assert.equal(d.log[0].type, "tags");
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0))).days[0];
+  assert.deepEqual(allItems(back.template).find((i) => i.id === "tags").choices, ["Work", "Rest"]);
+  assert.deepEqual(back.values.tags, ["Rest"]);
+  assert.deepEqual(getValue(day(), tags), []);
+});
+
+test("cards older than 15 days are locked; the 15th day back is still open", () => {
+  assert.equal(LOCK_DAYS, 15);
+  assert.equal(daysBetween("2027-01-01", "2027-01-16"), 15);
+  assert.equal(isLocked("2027-01-01", "2027-01-01"), false);
+  assert.equal(isLocked("2027-01-01", "2027-01-16"), false); // 15 days ago
+  assert.equal(isLocked("2027-01-01", "2027-01-17"), true); // 16 days ago
+  assert.equal(isLocked("2026-12-15", "2027-01-20"), true); // across a year boundary
+  assert.equal(isLocked("2027-03-01", "2027-03-31"), true);
+  assert.equal(isLocked("2027-02-28", "2027-03-15"), false); // 15 days across a short month
+});
+
+const exportDay = () => {
+  const T = Date.UTC(2027, 0, 1, 18, 12, 24); // 1:12:24 PM at UTC-5
+  let d = makeDay("2027-01-01", DEFAULT_TEMPLATE, T, -300);
+  d = editValue(d, item("scratch-text"), "line one\nline two", T, -300);
+  d = editValue(d, item("weight"), true, T, -300);
+  d = addEntry(d, item("done"), "shipped it", T + 60000, -300);
+  d = addRoll(d, item("die"), 4, T + 5000, -300);
+  return { T, d: { ...d, loc: makeLoc(40.7127753, -74.0059728, 12), meta: { views: 5, interactions: { taps: 3 } } } };
+};
+
+test("a card exports as markdown and text for reading, without location or counts", () => {
+  const { d } = exportDay();
+  const md = cardMarkdown(d);
+  assert.match(md, /^# Friday, January 1, 2027\n/);
+  assert.match(md, /## ✏️ Scratch Area\n\n\*\*Scratch\*\*\n> line one\n> line two/);
+  assert.match(md, /- \[x\] ⚖️ Measure Weight\n- \[ \] 🦷 Brush Teeth/); // a run of checkboxes is one list
+  assert.match(md, /- 1:13 PM · shipped it/);
+  assert.match(md, /\*\*🎲 Roll \(d6\)\*\*\n- 1:12:29 PM · 4/);
+  assert.match(md, /_\(nothing\)_/);
+  assert.doesNotMatch(md, /Daily Quick Reference|40\.71|taps/); // notes, location and counts stay out
+  assert.match(md, /_Richness 27 characters · 4 edits_\n$/);
+  const txt = cardText(d);
+  assert.match(txt, /^Friday, January 1, 2027\n={23}\n/);
+  assert.match(txt, /Scratch:\n  line one\n  line two/);
+  assert.match(txt, /\[x\] ⚖️ Measure Weight\n\[ \] 🦷 Brush Teeth/);
+  assert.match(txt, /  - 1:13 PM  shipped it/);
+  assert.doesNotMatch(txt, /\*\*|^> /m); // no markdown syntax in the plain version
+  assert.equal(cardFileName("2027-01-01", "md"), "deckard-card-2027-01-01.md");
+});
+
+test("a card's JSON is a backup envelope the full import can read", () => {
+  const { d, T } = exportDay();
+  const file = JSON.parse(cardJson(d, T));
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 10, "card", 1]);
+  assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
+  const r = parseImport(cardJson(d, T));
+  assert.ok(r.ok);
+  assert.deepEqual(r.days[0].loc, { lat: 40.712775, lon: -74.005973, acc: 12 }); // JSON keeps everything
+  assert.equal(r.template, null);
+  assert.equal(r.days[0].values.die[0].n, 4);
+});
+
+test("an unlock lasts 15 minutes from when it was made", () => {
+  assert.equal(UNLOCK_MS, 15 * 60000);
+  const until = T0 + UNLOCK_MS;
+  assert.equal(isUnlocked(until, T0), true);
+  assert.equal(isUnlocked(until, until - 1), true);
+  assert.equal(isUnlocked(until, until), false);
+  assert.equal(isUnlocked(0, T0), false); // never unlocked
+});
+
+test("views are card metadata: they are not edits, interactions or richness, and they work on any card", () => {
+  let d = editValue(day(), item("dream"), "abc", T0, 0);
+  d = bumpInteraction(d, "taps", T0 + 1);
+  const before = { updatedAt: d.updatedAt, log: d.log, interactions: d.meta.interactions, stats: stats(d), values: d.values };
+  assert.deepEqual(day().meta, { views: 0, interactions: {} });
+  const seen = recordView(recordView(d, T0 + 99999), T0 + 200000);
+  assert.deepEqual(seen.meta, { views: 2, lastViewedAt: T0 + 200000, interactions: { taps: 1 }, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 } });
+  assert.equal(seen.updatedAt, before.updatedAt); // not an edit
+  assert.equal(seen.log, before.log);
+  assert.equal(seen.meta.interactions, before.interactions);
+  assert.deepEqual(stats(seen), before.stats);
+  assert.equal(seen.values, before.values);
+  assert.equal(hasContent(recordView(day(), T0)), false); // looking alone is not data
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [seen], T0))).days[0];
+  assert.deepEqual(back.meta, seen.meta);
+});
+
+test("merging keeps the later edit but never loses views or interaction counts", () => {
+  const a = recordView(recordView(editValue(day(), item("dream"), "old", T0 + 10, 0), T0 + 50), T0 + 60); // 2 views, older edit
+  const b = recordView(editValue(day(), item("dream"), "new", T0 + 20, 0), T0 + 70); // 1 view, later edit and later view
+  const [m] = mergeDays([a], [b]);
+  assert.equal(m.values.dream, "new");
+  assert.deepEqual(m.meta, { views: 2, lastViewedAt: T0 + 70, interactions: {}, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 + 20 } });
+  assert.deepEqual(mergeDays([m], [m, a, b]), [m]); // still idempotent
+  assert.equal(mergeDays([a], [b])[0].meta.views, mergeDays([b], [a])[0].meta.views);
+});
+
+test("merging takes the larger count of each interaction from both copies", () => {
+  const a = bumpInteraction(bumpInteraction(day(), "taps"), "taps"); // taps 2
+  const b = bumpInteraction(bumpInteraction(bumpInteraction(bumpInteraction(bumpInteraction(day(), "taps"), "taps"), "taps"), "taps"), "taps"); // taps 5
+  const c = bumpInteraction(a, "keys"); // taps 2, keys 1
+  assert.deepEqual(mergeDays([a], [b, c])[0].meta.interactions, { taps: 5, keys: 1 });
+  assert.deepEqual(mergeDays([c], [b])[0].meta.interactions, mergeDays([b], [c])[0].meta.interactions);
+});
+
+test("older backups: views start from schema 3's opens count, and a day with no meta has none", () => {
+  const { meta, ...noMeta } = day();
+  assert.deepEqual(normalizeDay(noMeta).meta, { views: 0, interactions: {} });
+  assert.deepEqual(normalizeDay({ ...noMeta, interactions: { opens: 7, taps: 2 } }).meta, { views: 7, interactions: { taps: 2 } });
+  assert.deepEqual(normalizeDay({ ...noMeta, interactions: { opens: 7 } }).meta.interactions, {}); // no longer an interaction
+  assert.deepEqual(normalizeDay({ ...noMeta, meta: { views: 3, lastViewedAt: T0 }, interactions: { opens: 7 } }).meta, { views: 3, lastViewedAt: T0, interactions: {} });
+  assert.deepEqual(normalizeDay({ ...noMeta, meta: { views: -1, lastViewedAt: "x" } }).meta, { views: 0, interactions: {} });
+});
+
+test("origin: set by the first edit as day-of or after-the-fact, and never by looking", () => {
+  assert.deepEqual(Object.keys(ORIGINS), ["day-of", "after-the-fact", "notion", "imported"]);
+  const fresh = day("2027-01-01"); // made at T0, which is 2027-01-01 12:00 UTC
+  assert.equal(fresh.meta.origin, undefined);
+  assert.equal(recordView(bumpInteraction(fresh, "taps"), T0).meta.origin, undefined); // looking and tapping settle nothing
+  const sameDay = editValue(fresh, item("dream"), "x", T0 + 3600000, 0); // 13:00 the same day
+  assert.equal(sameDay.meta.origin, "day-of");
+  assert.equal(editValue(fresh, item("dream"), "x", Date.UTC(2027, 0, 2, 9), 0).meta.origin, "after-the-fact"); // next morning
+  assert.equal(editValue(day("2026-12-01"), item("dream"), "x", T0, 0).meta.origin, "after-the-fact"); // a month later
+  // the zone the edit was made in decides the day: 02:00 UTC on Jan 2 is still Jan 1 at UTC-5
+  assert.equal(editValue(fresh, item("dream"), "x", Date.UTC(2027, 0, 2, 2), -300).meta.origin, "day-of");
+  // the first edit settles it for good
+  assert.equal(editValue(sameDay, item("weight"), true, Date.UTC(2027, 0, 9), 0).meta.origin, "day-of");
+  assert.equal(addEntry(fresh, item("done"), "e", Date.UTC(2027, 0, 5), 0).meta.origin, "after-the-fact");
+  assert.equal(addRoll(fresh, item("die"), 3, T0 + 1000, 0).meta.origin, "day-of");
+  // cards from before origins existed: worked out from the first edit; unedited cards have none
+  const { origin, ...noOrigin } = editValue(day(), item("dream"), "x", Date.UTC(2027, 0, 3), 0).meta;
+  assert.equal(normalizeDay({ ...editValue(day(), item("dream"), "x", Date.UTC(2027, 0, 3), 0), meta: noOrigin }).meta.origin, "after-the-fact");
+  assert.equal(normalizeDay(day()).meta.origin, undefined);
+  assert.equal(normalizeDay({ ...sameDay, meta: { ...sameDay.meta, origin: "bogus" } }).meta.origin, "day-of"); // a bad value is worked out again
+});
+
+test("import carries provenance forward: origin is never replaced, and every import adds a layer to the card's history", () => {
+  const organic = editValue(day(), item("dream"), "x", T0 + 3600000, 0); // day-of
+  const T1 = Date.UTC(2027, 1, 1), T2 = Date.UTC(2027, 2, 1), T3 = Date.UTC(2027, 3, 1);
+  const first = markImported(organic, T1);
+  assert.equal(first.meta.origin, "day-of"); // the original provenance stays
+  assert.deepEqual(first.meta.imports, [{ at: T1, via: "backup" }]);
+  assert.equal(organic.meta.imports, undefined); // the card it was made from is untouched
+  // imported again (another device, another file): a second layer on top, nothing lost
+  const second = markImported(first, T2, "card", "notion");
+  assert.equal(second.meta.origin, "day-of");
+  assert.deepEqual(second.meta.imports, [{ at: T1, via: "backup" }, { at: T2, via: "card", source: "notion" }]);
+  // the same import recorded twice is one layer; a new moment is a new layer
+  assert.equal(markImported(second, T2, "card", "notion").meta.imports.length, 2);
+  assert.equal(markImported(second, T3).meta.imports.length, 3);
+  // an edit after importing does not rewrite where the card came from
+  assert.equal(editValue(second, item("weight"), true, T3, 0).meta.origin, "day-of");
+  // a card with content and no provenance at all is "imported"; a blank one stays unmarked but still records the import
+  const { origin, ...bare } = organic.meta;
+  const noLog = { ...organic, log: [], meta: bare, values: { dream: "x" } };
+  assert.equal(markImported(noLog, T1).meta.origin, "imported");
+  assert.equal(markImported(day(), T1).meta.origin, undefined);
+  assert.deepEqual(markImported(day(), T1).meta.imports, [{ at: T1, via: "backup" }]);
+  // the whole history survives export and import, and the import that reads it adds the next layer
+  const file = JSON.stringify(buildExport(DEFAULT_TEMPLATE, [second], T2));
+  assert.deepEqual(parseImport(file).days[0].meta, second.meta);
+  const r = parseImport(file);
+  assert.deepEqual([r.via, r.source], ["backup", undefined]);
+  assert.deepEqual(markImported(r.days[0], T3, r.via, r.source).meta.imports.map((l) => l.at), [T1, T2, T3]);
+  // a card file says so
+  assert.equal(parseImport(cardJson(second, T2)).via, "card");
+  // schema 7 kept only the time of the latest import; it becomes one layer
+  const { imports, ...v7meta } = second.meta;
+  assert.deepEqual(normalizeDay({ ...second, meta: { ...v7meta, importedAt: T2 } }).meta.imports, [{ at: T2, via: "backup" }]);
+  // junk layers are dropped
+  assert.deepEqual(normalizeDay({ ...second, meta: { ...second.meta, imports: [{ at: "x", via: "backup" }, { at: T1, via: "carrier pigeon" }, { at: T1, via: "card", source: "bogus" }] } }).meta.imports, [{ at: T1, via: "card" }]);
+});
+
+test("a Notion-shaped file: a top-level source marks its cards, each card can say otherwise, and cards may leave out their template", () => {
+  const notion = {
+    app: "deckard", schema: 7, source: "notion", settings: { template: DEFAULT_TEMPLATE },
+    days: [
+      { id: "2026-11-30", values: { dream: "flying", weight: true, done: [{ text: "finished Super Metroid", at: Date.UTC(2026, 10, 30, 20, 37), offset: -300 }] } },
+      { id: "2026-11-29", values: { dream: "falling" }, meta: { origin: "day-of" } },
+    ],
+  };
+  const r = parseImport(JSON.stringify(notion));
+  assert.ok(r.ok);
+  assert.deepEqual(r.days.map((d) => [d.id, d.meta.origin]), [["2026-11-29", "day-of"], ["2026-11-30", "notion"]]);
+  const d = r.days[1];
+  assert.deepEqual(d.template, DEFAULT_TEMPLATE); // came from the file's template
+  assert.equal(d.values.dream, "flying");
+  assert.equal(d.values.done[0].text, "finished Super Metroid");
+  assert.equal(d.createdAt, Date.UTC(2026, 10, 30)); // defaulted from the date
+  assert.equal(richness(d), 6 + 22);
+  // with no template in the file, the template in use now fills in
+  const bare = JSON.stringify({ app: "deckard", schema: 7, source: "notion", days: [{ id: "2026-11-30", values: { dream: "flying" } }] });
+  assert.equal(parseImport(bare).days.length, 0); // nothing to draw it with, so it is dropped
+  assert.equal(parseImport(bare, DEFAULT_TEMPLATE).days[0].meta.origin, "notion");
+  // source also beats guessing from a log; a bad source is ignored
+  const withLog = { ...notion, days: [{ ...editValue(day("2027-01-01"), item("dream"), "x", T0, 0), meta: undefined }] };
+  assert.equal(parseImport(JSON.stringify(withLog)).days[0].meta.origin, "notion");
+  assert.equal(parseImport(JSON.stringify({ ...withLog, source: "nonsense" })).days[0].meta.origin, "day-of");
+  // an imported Notion card keeps being from Notion
+  assert.equal(markImported(r.days[1], T0).meta.origin, "notion");
+});
+
+test("merging: the winner's content and origin are kept, and both copies' import layers are stacked", () => {
+  const T1 = Date.UTC(2027, 1, 1), T2 = Date.UTC(2027, 2, 1);
+  const local = markImported(editValue(day(), item("dream"), "mine", T0 + 10, 0), T1); // day-of, imported once at T1
+  const asNotion = (d, at) => markImported({ ...d, meta: { ...d.meta, origin: "notion" } }, at, "backup");
+  const theirsOlder = asNotion(editValue(day(), item("dream"), "theirs", T0 + 5, 0), T2);
+  const theirsNewer = asNotion(editValue(day(), item("dream"), "theirs", T0 + 20, 0), T2);
+  const keepsLocal = mergeDays([local], [theirsOlder])[0];
+  assert.deepEqual([keepsLocal.values.dream, keepsLocal.meta.origin], ["mine", "day-of"]);
+  assert.deepEqual(keepsLocal.meta.imports.map((l) => l.at), [T1, T2]); // even a copy that loses leaves its layer
+  const takesTheirs = mergeDays([local], [theirsNewer])[0];
+  assert.deepEqual([takesTheirs.values.dream, takesTheirs.meta.origin], ["theirs", "notion"]);
+  assert.deepEqual(takesTheirs.meta.imports.map((l) => l.at), [T1, T2]);
+  // importing the same file again layers again, but never loses the original origin or the earlier layers
+  const again = mergeDays([takesTheirs], [asNotion(theirsNewer, T2 + 1000)])[0];
+  assert.equal(again.meta.origin, "notion");
+  assert.equal(again.meta.imports.length, 3);
+  // the other copy fills in an origin the winner lacks
+  const blankWinner = { ...editValue(day(), item("dream"), "z", T0 + 30, 0), meta: { views: 0, interactions: {} } };
+  assert.equal(mergeDays([blankWinner], [theirsOlder])[0].meta.origin, "notion");
+  assert.equal(mergeDays([], [theirsNewer])[0].meta.origin, "notion");
+  assert.deepEqual(mergeDays([local], [local]), [local]); // identical copies stay identical
+});
+
+test("tracking window: the card's own day and the day after, then it closes", () => {
+  assert.equal(TRACK_DAYS, 1);
+  assert.equal(inTrackingWindow("2027-01-10", "2027-01-10"), true); // the day
+  assert.equal(inTrackingWindow("2027-01-10", "2027-01-11"), true); // the day after
+  assert.equal(inTrackingWindow("2027-01-10", "2027-01-12"), false); // then it stabilizes
+  assert.equal(inTrackingWindow("2027-01-10", "2027-01-09"), false); // a card from the future
+  assert.equal(inTrackingWindow("2026-12-31", "2027-01-01"), true); // across a year
+});
+
+test("time on card and scroll distance accumulate in the window and never count as an edit", () => {
+  const d = editValue(day("2027-01-10"), item("dream"), "abc", Date.UTC(2027, 0, 10, 9), 0);
+  const a = addAttention(addAttention(d, "2027-01-10", 4000, 300), "2027-01-11", 6000, 200);
+  assert.deepEqual([a.meta.timeMs, a.meta.scrollPx], [10000, 500]);
+  assert.equal(a.updatedAt, d.updatedAt); // metadata, not an edit
+  assert.equal(a.log, d.log);
+  assert.equal(addAttention(a, "2027-01-12", 9000, 900), a); // the window has closed
+  assert.equal(addAttention(a, "2027-01-11", 0, 0), a); // nothing to add
+  assert.deepEqual(day().meta, { views: 0, interactions: {} }); // untracked cards carry no zeros
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [a], T0))).days[0];
+  assert.deepEqual([back.meta.timeMs, back.meta.scrollPx], [10000, 500]);
+  assert.equal(normalizeDay({ ...a, meta: { ...a.meta, timeMs: -5, scrollPx: "x" } }).meta.timeMs, undefined);
+});
+
+test("typing stats: characters typed and deleted, time between keystrokes, and only in the window", () => {
+  const dream = item("dream");
+  const at = (h, m = 0, s = 0) => Date.UTC(2027, 0, 1, h, m, s); // all on the card's own day
+  let d = day("2027-01-01");
+  d = editValue(d, dream, "h", at(9, 0, 0), 0);
+  d = editValue(d, dream, "he", at(9, 0, 1), 0); // 1 s after the last keystroke
+  d = editValue(d, dream, "hel", at(9, 0, 3), 0); // 2 s
+  d = editValue(d, dream, "he", at(9, 0, 4), 0); // a deleted character
+  d = editValue(d, dream, "hey", at(9, 5, 0), 0); // a long pause: typed, but the pause is not typing time
+  assert.deepEqual(d.meta.typing, { added: 4, deleted: 1, ms: 4000, lastAt: at(9, 5, 0) });
+  // a paste or cut (more than 20 characters at once) is not typing
+  const pasted = editValue(d, dream, "hey " + "x".repeat(30), at(9, 6), 0);
+  assert.deepEqual(pasted.meta.typing, d.meta.typing);
+  assert.equal(pasted.values.dream.length, 34); // but the text is still saved
+  // entries count what was typed, with no timing
+  const withEntry = addEntry(d, item("done"), "  shipped it ", at(9, 7), 0);
+  assert.deepEqual([withEntry.meta.typing.added, withEntry.meta.typing.ms, withEntry.meta.typing.lastAt], [14, 4000, at(9, 5, 0)]);
+  // single choice and checkboxes are not typing
+  assert.equal(editValue(day("2027-01-01"), item("weight"), true, at(9), 0).meta.typing, undefined);
+  // the day after still counts; two days after, and any later edit, does not
+  assert.equal(editValue(day("2027-01-01"), dream, "a", Date.UTC(2027, 0, 2, 8), 0).meta.typing.added, 1);
+  assert.equal(editValue(day("2027-01-01"), dream, "a", Date.UTC(2027, 0, 3, 8), 0).meta.typing, undefined);
+  // the zone of the edit decides the day: 02:00 UTC on Jan 3 is still Jan 2 at UTC-5
+  assert.equal(editValue(day("2027-01-01"), dream, "a", Date.UTC(2027, 0, 3, 2), -300).meta.typing.added, 1);
+  // a single-line item types the same way
+  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "l", type: "line", label: "L" }] }] });
+  const line = t.sections[0].items[0];
+  assert.equal(editValue(makeDay("2027-01-01", t, T0, 0), line, "ab", T0, 0).meta.typing.added, 2);
+  assert.equal(TYPING_GAP_MS, 5000);
+  assert.equal(TYPED_MAX_DELTA, 20);
+});
+
+test("merging keeps the larger time, scroll and typing numbers, and they survive a backup", () => {
+  const T = Date.UTC(2027, 0, 1, 9);
+  const a = addAttention(editValue(day(), item("dream"), "abcd", T, 0), "2027-01-01", 5000, 100); // typed 4
+  const b = addAttention(editValue(day(), item("dream"), "ab", T + 500, 0), "2027-01-01", 9000, 40); // typed 2, later edit
+  const [m] = mergeDays([a], [b]);
+  assert.equal(m.values.dream, "ab");
+  assert.deepEqual([m.meta.timeMs, m.meta.scrollPx, m.meta.typing.added], [9000, 100, 4]);
+  assert.deepEqual(mergeDays([m], [a, b]), [m]);
+  assert.deepEqual(parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [m], T))).days[0].meta, m.meta);
+  // schema 8 backups have none of this, and that is fine
+  assert.equal(normalizeDay(day()).meta.timeMs, undefined);
+});
+
+test("input types: the browser's word for each edit decides what is typing, and each type is counted in the window", () => {
+  const dream = item("dream");
+  const at = (m) => Date.UTC(2027, 0, 1, 9, m);
+  assert.deepEqual(["insertText", "deleteContentBackward", "insertFromPaste", "insertReplacementText", "somethingNew", ""].map(inputKind), ["typed", "typed", "other", "other", undefined, undefined]);
+  // a short paste is still a paste, and a long burst of real typing is still typing
+  const pasted = editValue(day("2027-01-01"), dream, "hello", at(0), 0, "insertFromPaste");
+  assert.equal(pasted.meta.typing, undefined);
+  assert.equal(pasted.values.dream, "hello"); // the text is saved either way
+  const longTyped = editValue(day("2027-01-01"), dream, "x".repeat(30), at(0), 0, "insertText");
+  assert.equal(longTyped.meta.typing.added, 30);
+  // autocorrect is not typing; backspace is deleting
+  const fixed = editValue(editValue(day("2027-01-01"), dream, "teh", at(0), 0, "insertText"), dream, "the", at(1), 0, "insertReplacementText");
+  assert.deepEqual([fixed.meta.typing.added, fixed.meta.typing.deleted], [3, 0]);
+  assert.deepEqual([editValue(fixed, dream, "th", at(2), 0, "deleteContentBackward").meta.typing.deleted], [1]);
+  // no type known: the size check decides, as before
+  assert.equal(editValue(day("2027-01-01"), dream, "x".repeat(30), at(0), 0).meta.typing, undefined);
+  assert.equal(editValue(day("2027-01-01"), dream, "abc", at(0), 0).meta.typing.added, 3);
+  // counting each type
+  let d = day("2027-01-01");
+  for (const t of ["insertText", "insertText", "insertFromPaste", "deleteContentBackward"]) d = addInputType(d, "2027-01-01", t);
+  assert.deepEqual(d.meta.inputTypes, { insertText: 2, insertFromPaste: 1, deleteContentBackward: 1 });
+  assert.equal(d.updatedAt, T0); // metadata, not an edit
+  assert.equal(addInputType(d, "2027-01-03", "insertText"), d); // the window has closed
+  assert.equal(addInputType(d, "2027-01-02", "insertText").meta.inputTypes.insertText, 3); // the day after still counts
+  assert.equal(addInputType(d, "2027-01-01", "not a type!"), d);
+  assert.equal(addInputType(d, "2027-01-01", ""), d);
+  assert.deepEqual(inputSummary({ insertText: 240, deleteContentBackward: 12, insertLineBreak: 2, insertParagraph: 3, insertFromPaste: 1, weirdNew: 4 }), ["240 typed", "12 backspace", "5 line breaks", "4 weirdNew", "1 pasted"]);
+  assert.deepEqual(inputSummary(undefined), []);
+  // round trip, merge, and cleanup
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0))).days[0];
+  assert.deepEqual(back.meta.inputTypes, d.meta.inputTypes);
+  const other = addInputType(addInputType(day("2027-01-01"), "2027-01-01", "insertText"), "2027-01-01", "historyUndo");
+  assert.deepEqual(mergeDays([d], [other])[0].meta.inputTypes, { insertText: 2, insertFromPaste: 1, deleteContentBackward: 1, historyUndo: 1 });
+  assert.deepEqual(normalizeDay({ ...d, meta: { ...d.meta, inputTypes: { insertText: 3, "bad key": 2, insertFromPaste: -1, historyUndo: "x" } } }).meta.inputTypes, { insertText: 3 });
+  assert.equal(normalizeDay({ ...d, meta: { ...d.meta, inputTypes: "nope" } }).meta.inputTypes, undefined);
+});
+
+test("date facts: calendar, season, moon and sun", () => {
+  // ISO weeks, including the years that straddle
+  assert.deepEqual(isoWeek("2026-12-01"), { week: 49, year: 2026 });
+  assert.deepEqual(isoWeek("2027-01-01"), { week: 53, year: 2026 });
+  assert.deepEqual(isoWeek("2024-12-30"), { week: 1, year: 2025 });
+  assert.deepEqual(isoWeek("2021-01-03"), { week: 53, year: 2020 });
+  assert.deepEqual(dayOfYear("2026-12-01"), { day: 335, of: 365 });
+  assert.deepEqual(dayOfYear("2028-12-31"), { day: 366, of: 366 }); // a leap year
+  assert.equal(season("2026-12-01"), "winter");
+  assert.equal(season("2026-12-01", -33.9), "summer"); // the southern hemisphere is six months off
+  assert.equal(season("2026-04-15"), "spring");
+  // moon: known new and full moons
+  for (const k of ["2026-08-12", "2026-12-09"]) assert.deepEqual([moonPhase(k).name, moonPhase(k).lit <= 2], ["new moon", true]);
+  for (const k of ["2026-03-03", "2026-08-28", "2026-12-24"]) assert.deepEqual([moonPhase(k).name, moonPhase(k).lit >= 98], ["full moon", true]);
+  assert.equal(moonPhase("2026-12-01").name, "last quarter");
+  // sun: within two minutes of published times
+  const near = (ms, h, m, offset) => Math.abs(((ms + offset * 60000) % 86400000) / 60000 - (h * 60 + m)) <= 2;
+  const nyc = sunTimes("2026-06-21", 40.7128, -74.006);
+  assert.ok(near(nyc.rise, 5, 25, -240) && near(nyc.set, 20, 31, -240), "NYC midsummer");
+  const nycWinter = sunTimes("2026-12-21", 40.7128, -74.006);
+  assert.ok(near(nycWinter.rise, 7, 16, -300) && near(nycWinter.set, 16, 32, -300), "NYC midwinter");
+  const london = sunTimes("2026-06-21", 51.5074, -0.1278);
+  assert.ok(near(london.rise, 4, 43, 60) && near(london.set, 21, 21, 60), "London midsummer");
+  assert.deepEqual(sunTimes("2026-06-21", 69.6492, 18.9553), { polar: "day" }); // Tromsø: midnight sun
+  assert.deepEqual(sunTimes("2026-12-21", 69.6492, 18.9553), { polar: "night" });
+  // a whole description, and where a moment falls in the light
+  const f = dateFacts("2026-12-01", { lat: 40.7128, lon: -74.006 });
+  assert.equal(f.weekday, "Tuesday");
+  assert.match(describeFacts(f, -300), /^Tuesday · week 49 · day 335 of 365 · winter · last quarter, \d+% lit · sunrise 7:0\d AM · sunset 4:2\d PM · 9h \d\dm of daylight$/);
+  assert.equal(dayPart(f.sun, f.sun.rise - 3600000), "before sunrise");
+  assert.equal(dayPart(f.sun, (f.sun.rise + f.sun.set) / 2), "daytime");
+  assert.equal(dayPart(f.sun, f.sun.set + 3600000), "after sunset");
+  assert.equal(dayPart(undefined, 0), undefined);
+  assert.equal(dayPart({ polar: "night" }, 0), "after dark");
+  // without a location there is no sun
+  assert.equal(dateFacts("2026-12-01").sun, undefined);
+  assert.doesNotMatch(describeFacts(dateFacts("2026-12-01"), 0), /sunrise/);
+  assert.match(describeFacts(dateFacts("2026-06-21", { lat: 69.6492, lon: 18.9553 }), 0), /the sun does not set/);
+});
+
+test("single select, add options as you go: one chosen value, options on the card and the template", () => {
+  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "p", type: "pick", label: "Mood", choices: ["calm", " calm ", "busy", ""] }] }] });
+  const pick = t.sections[0].items[0];
+  assert.equal(pick.type, "pick");
+  assert.deepEqual(pick.choices, ["calm", "busy"]); // cleaned like any list of options
+  let d = makeDay("2027-01-01", t, T0, 0);
+  assert.equal(getValue(d, pick), ""); // a string, not a list
+  assert.equal(hasContent(d), false);
+  // an option added from the card goes on this card only; the template is untouched
+  d = setChoices(d, "p", [...pick.choices, addChoice(["x"], "Tired")[1]], T0 + 1);
+  const mine = allItems(d.template)[0];
+  assert.deepEqual(mine.choices, ["calm", "busy", "Tired"]);
+  assert.deepEqual(pick.choices, ["calm", "busy"]);
+  // choosing, switching, clearing
+  d = editValue(d, mine, "Tired", T0 + 2, 0);
+  d = editValue(d, mine, "calm", T0 + 3, 0);
+  d = editValue(d, mine, "", T0 + 4, 0);
+  assert.deepEqual(d.log.map((e) => [e.type, e.prev, e.value]), [["pick", "", "Tired"], ["pick", "Tired", "calm"], ["pick", "calm", ""]]);
+  assert.equal(richness(d), 0); // choosing is not typing
+  assert.equal(d.meta.typing, undefined);
+  assert.equal(hasContent(editValue(d, mine, "busy", T0 + 5, 0)), true);
+  // a value that is not a string is dropped; a string survives a backup
+  assert.equal(normalizeDay({ ...d, values: { p: ["calm"] } }).values.p, undefined);
+  const chosen = editValue(d, mine, "busy", T0 + 5, 0);
+  const back = parseImport(JSON.stringify(buildExport(t, [chosen], T0))).days[0];
+  assert.equal(back.values.p, "busy");
+  assert.deepEqual(allItems(back.template)[0].choices, ["calm", "busy", "Tired"]);
+  // reads inline in the exports, like a single choice
+  assert.match(cardMarkdown(chosen), /\*\*Mood\*\* busy\n/);
+  assert.match(cardText(chosen), /Mood: busy\n/);
+  assert.match(cardMarkdown(makeDay("2027-01-01", t, T0, 0)), /\*\*Mood\*\* _\(none\)_/);
+  // switching an item between single choice and single select keeps what was chosen (both are one string)
+  const single = { ...mine, type: "single" };
+  assert.equal(getValue(chosen, single), "busy");
+});
+
+test("parseImport rejects bad files and drops bad days", () => {
+  assert.equal(parseImport("{").ok, false);
+  assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 11 })).error, /newer/);
+  const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
+  assert.ok(r.ok);
+  assert.equal(r.days.length, 1);
+  assert.equal(r.dropped, 1);
+  assert.equal(r.template, null);
+});
+
+test("normalizeDay drops malformed entries and mismatched values", () => {
+  const d = normalizeDay({ ...day(), values: { done: [{ text: "ok", at: T0 }, { text: "", at: T0 }, { at: 1 }], weight: "yes", dream: "z" } });
+  assert.equal(d.values.done.length, 1);
+  assert.equal(d.values.done[0].offset, 0);
+  assert.ok(d.values.done[0].id);
+  assert.equal("weight" in d.values, false);
+  assert.equal(d.values.dream, "z");
+  assert.equal(normalizeDay({ id: "2027-13-01" }), null);
+});
+
+test("backup reminder: weekly, snoozable, only with data", () => {
+  const now = T0;
+  const base = { hasData: true, lastBackupAt: null, remindAfter: null, now };
+  assert.equal(backupDue(base), true);
+  assert.equal(backupDue({ ...base, hasData: false }), false);
+  assert.equal(backupDue({ ...base, lastBackupAt: now - 6 * 86400000 }), false);
+  assert.equal(backupDue({ ...base, lastBackupAt: now - 8 * 86400000 }), true);
+  assert.equal(backupDue({ ...base, remindAfter: now + 1000 }), false);
+  assert.equal(ago(null, now), "never");
+  assert.equal(ago(now - 3 * 86400000, now), "3 days ago");
+});
