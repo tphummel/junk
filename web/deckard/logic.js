@@ -8,11 +8,11 @@ export const BACKUP_EVERY_MS = 7 * DAY_MS;
 export const BURST_MS = 60000;
 /** Cards older than this many days are read-only until unlocked. */
 export const LOCK_DAYS = 15;
-/** An unlock lasts this long (or until the page is reloaded), wherever you go in the app meanwhile. */
+/** One unlock covers every old card for this long, or until the page is reloaded. */
 export const UNLOCK_MS = 15 * 60000;
 
-/** Is an unlock that expires at `until` (ms, or undefined for none) still in force? @param {number | undefined} until @param {number} now */
-export const isUnlocked = (until, now) => until !== undefined && now < until;
+/** Is an unlock that ends at `until` (ms; 0 for none) still in force? @param {number | undefined} until @param {number} now */
+export const isUnlocked = (until, now) => now < until;
 export const DEFAULT_SIDES = 6;
 export const MAX_SIDES = 100;
 
@@ -26,7 +26,6 @@ export const INTERACTIONS = {
   focuses: "focuses",
   pastes: "pastes",
   copies: "copies",
-  unlocks: "unlocks",
 };
 
 /** Item types a template can hold. */

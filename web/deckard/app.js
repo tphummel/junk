@@ -19,7 +19,7 @@ const state = {
   template: normalizeTemplate(safe(() => JSON.parse(lsGet(KEY.template) || "null"))) || cloneTemplate(DEFAULT_TEMPLATE),
   /** @type {Map<string, import("./logic.js").Day>} */ days: new Map(),
   /** @type {import("./logic.js").Day | null} */ draft: null,
-  /** @type {Map<string, number>} old cards unlocked for editing, with when each unlock ends; forgotten on reload */ unlocked: new Map(),
+  /** when the current unlock ends (ms); 0 = locked. Forgotten on reload */ unlockedUntil: 0,
   view: "day",
   today: todayKey(),
   key: todayKey(),
@@ -99,24 +99,8 @@ function commit(day, now = false) {
   updateStats();
 }
 
-/** Old cards are read-only until unlocked. Checked on every edit path, not only by the disabled controls. */
-const locked = () => isLocked(state.key, state.today) && !isUnlocked(state.unlocked.get(state.key), Date.now());
-
-/** Drop unlocks that have run out, and redraw if the card on screen just locked again. Called by a timer and whenever the app wakes. */
-let relock = 0;
-function expireUnlocks() {
-  const now = Date.now();
-  let shown = false;
-  for (const [key, until] of state.unlocked) {
-    if (isUnlocked(until, now)) continue;
-    state.unlocked.delete(key);
-    if (key === state.key && state.view === "day") shown = true;
-  }
-  clearTimeout(relock);
-  const next = Math.min(...state.unlocked.values());
-  if (Number.isFinite(next)) relock = setTimeout(expireUnlocks, Math.max(next - now, 0) + 250);
-  if (shown) render();
-}
+/** Old cards are read-only until unlocked (one unlock covers every old card for UNLOCK_MS, or until reload). */
+const locked = () => isLocked(state.key, state.today) && !isUnlocked(state.unlockedUntil, Date.now());
 
 /* ---------- interaction counts and first-edit location ---------- */
 
@@ -154,7 +138,7 @@ async function locate(id) {
 
 /** A user edit: store it, and on a card's first edit look up where it happened. @param {import("./logic.js").Day} day @param {boolean} [now] */
 function userEdit(day, now = false) {
-  if (locked()) return;
+  if (locked()) { render(); return; } // an unlock that ran out: show the card locked again (what is saved is kept)
   commit(day, now);
   if (day.log.length > 0 && !day.loc) locate(day.id);
 }
@@ -166,7 +150,6 @@ function ensureToday() {
 /** Midnight rollover: make today's card and follow it if that is what was on screen. */
 let midnight = 0;
 function tick() {
-  expireUnlocks();
   const t = todayKey();
   if (t !== state.today) {
     const following = state.key === state.today;
@@ -269,7 +252,7 @@ function renderTags(item) {
   const draw = () => {
     const input = h("input", { type: "text", placeholder: "New option", "aria-label": "New option for " + label(item) });
     const add = () => {
-      if (locked() || !input.value.trim()) return;
+      if (!input.value.trim()) return;
       const text = input.value;
       const day = reshape((c) => addChoice(c, text));
       const pick = canonChoice(options(), text);
@@ -285,7 +268,7 @@ function renderTags(item) {
           type: "checkbox", checked: picked().includes(c),
           onchange: (/** @type {any} */ e) => { userEdit(editValue(currentDay(), item, e.target.checked ? [...picked().filter((x) => x !== c), c] : picked().filter((x) => x !== c), Date.now(), offsetNow()), true); draw(); },
         }), c),
-        editing && !picked().includes(c) && h("button", { class: "ghost small", "aria-label": "Remove option " + c, onclick: () => { if (locked()) return; commit(reshape((l) => l.filter((x) => x !== c)), true); draw(); } }, "✕"))),
+        editing && !picked().includes(c) && h("button", { class: "ghost small", "aria-label": "Remove option " + c, onclick: () => { commit(reshape((l) => l.filter((x) => x !== c)), true); draw(); } }, "✕"))),
       h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
       options().length > 0 && h("button", { class: "ghost small", style: "margin-top:.5rem", "aria-pressed": String(editing), onclick: () => { editing = !editing; draw(); } }, editing ? "Done" : "Remove options"));
   };
@@ -408,25 +391,19 @@ function backupBanner() {
       h("button", { class: "ghost", onclick: () => { state.remindAfter = Date.now() + DAY; lsSet(KEY.remind, String(state.remindAfter)); render(); } }, "Remind me tomorrow")));
 }
 
-/** The footer of an old card: the way to unlock it, or to lock it again. */
+/** The footer of an old card: how to unlock it, or until when it stays unlocked. */
 function lockFooter() {
-  const key = state.key;
-  if (!isLocked(key, state.today)) return null;
-  const when = fmtDay(key, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-  const until = state.unlocked.get(key);
-  if (isUnlocked(until, Date.now())) {
-    const at = new Date(/** @type {number} */ (until)).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    return h("p", { class: "lockbar" }, `🔓 Unlocked for editing until ${at}, or until you reload. `,
-      h("a", { href: "#", onclick: (/** @type {Event} */ e) => { e.preventDefault(); state.unlocked.delete(key); render(); } }, "Lock again"));
+  if (!isLocked(state.key, state.today)) return null;
+  if (!locked()) {
+    const at = new Date(state.unlockedUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return h("p", { class: "lockbar" }, `🔓 Old cards are unlocked until ${at}, or until you reload.`);
   }
   return h("p", { class: "lockbar" }, `🔒 This card is more than ${LOCK_DAYS} days old, so it is read-only. `,
     h("a", { href: "#", onclick: (/** @type {Event} */ e) => {
       e.preventDefault();
-      if (!confirm(`Unlock ${when} for editing?\n\nEdits are logged on the card, but this changes a record that is more than ${LOCK_DAYS} days old. It locks again after ${UNLOCK_MS / 60000} minutes or when you reload.`)) return;
-      state.unlocked.set(key, Date.now() + UNLOCK_MS);
-      expireUnlocks();
+      if (!confirm(`Unlock old cards for editing?\n\nEdits are logged on the card, but this changes records that are more than ${LOCK_DAYS} days old. They lock again after ${UNLOCK_MS / 60000} minutes or when you reload.`)) return;
+      state.unlockedUntil = Date.now() + UNLOCK_MS;
       render();
-      bump("unlocks");
     } }, "Unlock to edit"));
 }
 
@@ -689,7 +666,7 @@ function render() {
       h("button", { class: "ghost", "aria-label": "Previous day", onclick: () => openDay(addDays(day, -1)) }, "←"),
       h("h1", {}, fmtDay(day, { weekday: "long", month: "long", day: "numeric", year: "numeric" })),
       h("button", { class: "ghost", "aria-label": "Next day", disabled: day >= state.today, onclick: () => openDay(addDays(day, 1)) }, "→")),
-    h("div", { class: "meta" }, h("span", { id: "stats" }), locked() && [" · 🔒 locked"], day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
+    h("div", { class: "meta" }, h("span", { id: "stats" }), day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
   ] : [h("h1", {}, "Deckard")]));
   $("main").replaceChildren(...[renderDay, renderHistory, renderTemplate, renderBackup][VIEWS.findIndex(([v]) => v === state.view)]().flat().filter(Boolean));
   $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; render(); window.scrollTo(0, 0); } }, n)));

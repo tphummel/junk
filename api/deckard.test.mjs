@@ -279,7 +279,6 @@ test("cards older than 15 days are locked; the 15th day back is still open", () 
   assert.equal(isLocked("2026-12-15", "2027-01-20"), true); // across a year boundary
   assert.equal(isLocked("2027-03-01", "2027-03-31"), true);
   assert.equal(isLocked("2027-02-28", "2027-03-15"), false); // 15 days across a short month
-  assert.ok("unlocks" in INTERACTIONS);
 });
 
 const exportDay = () => {
@@ -340,7 +339,7 @@ test("an unlock lasts 15 minutes from when it was made", () => {
   assert.equal(isUnlocked(until, T0), true);
   assert.equal(isUnlocked(until, until - 1), true);
   assert.equal(isUnlocked(until, until), false);
-  assert.equal(isUnlocked(undefined, T0), false); // never unlocked
+  assert.equal(isUnlocked(0, T0), false); // never unlocked
 });
 
 test("parseImport rejects bad files and drops bad days", () => {
