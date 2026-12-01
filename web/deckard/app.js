@@ -1,7 +1,7 @@
 // Deckard UI: one blank card per day built from your template at local midnight. Data stays in this browser (ADR 0011):
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  cardFileName, cardJson, cardMarkdown, cardText, cardYaml, DEFAULT_SIDES, LOCK_DAYS, isLocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
+  cardFileName, cardJson, cardMarkdown, cardText, cardYaml, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
   INTERACTIONS, bumpInteraction, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
@@ -19,7 +19,7 @@ const state = {
   template: normalizeTemplate(safe(() => JSON.parse(lsGet(KEY.template) || "null"))) || cloneTemplate(DEFAULT_TEMPLATE),
   /** @type {Map<string, import("./logic.js").Day>} */ days: new Map(),
   /** @type {import("./logic.js").Day | null} */ draft: null,
-  /** @type {Set<string>} old cards unlocked for editing; forgotten when you leave the card or reload */ unlocked: new Set(),
+  /** @type {Map<string, number>} old cards unlocked for editing, with when each unlock ends; forgotten on reload */ unlocked: new Map(),
   view: "day",
   today: todayKey(),
   key: todayKey(),
@@ -100,7 +100,23 @@ function commit(day, now = false) {
 }
 
 /** Old cards are read-only until unlocked. Checked on every edit path, not only by the disabled controls. */
-const locked = () => isLocked(state.key, state.today) && !state.unlocked.has(state.key);
+const locked = () => isLocked(state.key, state.today) && !isUnlocked(state.unlocked.get(state.key), Date.now());
+
+/** Drop unlocks that have run out, and redraw if the card on screen just locked again. Called by a timer and whenever the app wakes. */
+let relock = 0;
+function expireUnlocks() {
+  const now = Date.now();
+  let shown = false;
+  for (const [key, until] of state.unlocked) {
+    if (isUnlocked(until, now)) continue;
+    state.unlocked.delete(key);
+    if (key === state.key && state.view === "day") shown = true;
+  }
+  clearTimeout(relock);
+  const next = Math.min(...state.unlocked.values());
+  if (Number.isFinite(next)) relock = setTimeout(expireUnlocks, Math.max(next - now, 0) + 250);
+  if (shown) render();
+}
 
 /* ---------- interaction counts and first-edit location ---------- */
 
@@ -150,6 +166,7 @@ function ensureToday() {
 /** Midnight rollover: make today's card and follow it if that is what was on screen. */
 let midnight = 0;
 function tick() {
+  expireUnlocks();
   const t = todayKey();
   if (t !== state.today) {
     const following = state.key === state.today;
@@ -396,15 +413,18 @@ function lockFooter() {
   const key = state.key;
   if (!isLocked(key, state.today)) return null;
   const when = fmtDay(key, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-  if (state.unlocked.has(key)) {
-    return h("p", { class: "lockbar" }, "🔓 Unlocked for editing until you leave this card. ",
+  const until = state.unlocked.get(key);
+  if (isUnlocked(until, Date.now())) {
+    const at = new Date(/** @type {number} */ (until)).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return h("p", { class: "lockbar" }, `🔓 Unlocked for editing until ${at}, or until you reload. `,
       h("a", { href: "#", onclick: (/** @type {Event} */ e) => { e.preventDefault(); state.unlocked.delete(key); render(); } }, "Lock again"));
   }
   return h("p", { class: "lockbar" }, `🔒 This card is more than ${LOCK_DAYS} days old, so it is read-only. `,
     h("a", { href: "#", onclick: (/** @type {Event} */ e) => {
       e.preventDefault();
-      if (!confirm(`Unlock ${when} for editing?\n\nEdits are logged on the card, but this changes a record that is more than ${LOCK_DAYS} days old. It locks again when you leave the card.`)) return;
-      state.unlocked.add(key);
+      if (!confirm(`Unlock ${when} for editing?\n\nEdits are logged on the card, but this changes a record that is more than ${LOCK_DAYS} days old. It locks again after ${UNLOCK_MS / 60000} minutes or when you reload.`)) return;
+      state.unlocked.set(key, Date.now() + UNLOCK_MS);
+      expireUnlocks();
       render();
       bump("unlocks");
     } }, "Unlock to edit"));
@@ -477,7 +497,7 @@ function renderHistory() {
 }
 
 /** @param {string} key */
-function openDay(key) { state.unlocked.clear(); state.key = key; state.draft = null; state.view = "day"; render(); window.scrollTo(0, 0); bump("opens"); }
+function openDay(key) { state.key = key; state.draft = null; state.view = "day"; render(); window.scrollTo(0, 0); bump("opens"); }
 
 /* ---------- template editor ---------- */
 

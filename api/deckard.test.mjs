@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, INTERACTIONS, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, cardYaml, toYaml, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_TEMPLATE, INTERACTIONS, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, cardYaml, toYaml, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
   richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
@@ -332,6 +332,15 @@ test("toYaml: block style, quoted strings, empty collections inline", () => {
     'a: "x: #y"\nb: []\nc: {}\nd:\n  - 1\n  - "two"\n  - e: null\n"9k": true\nf: "l1\\nl2"\n');
   assert.equal(toYaml([[1, 2], []]), "- - 1\n  - 2\n- []\n");
   assert.equal(toYaml("s"), '"s"\n');
+});
+
+test("an unlock lasts 15 minutes from when it was made", () => {
+  assert.equal(UNLOCK_MS, 15 * 60000);
+  const until = T0 + UNLOCK_MS;
+  assert.equal(isUnlocked(until, T0), true);
+  assert.equal(isUnlocked(until, until - 1), true);
+  assert.equal(isUnlocked(until, until), false);
+  assert.equal(isUnlocked(undefined, T0), false); // never unlocked
 });
 
 test("parseImport rejects bad files and drops bad days", () => {
