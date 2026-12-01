@@ -1,13 +1,12 @@
 // Offline support: cache the page's own files, never the requests the page sends.
 // Bump CACHE_NAME when a file is removed or renamed so the old entries are deleted on activate.
-const CACHE_NAME = 'deckard-v1';
+const CACHE_NAME = 'deckard-v2';
 const SCOPE_PATH = '/deckard/';
 
 const PRECACHE = [
   '/deckard/',
   '/deckard/app.js',
   '/deckard/logic.js',
-  '/deckard/wordle-reference.js',
   '/deckard/manifest.webmanifest',
   '/deckard/icon.svg',
   '/deckard/icon-192.png',

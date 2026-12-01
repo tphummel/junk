@@ -1,7 +1,5 @@
 // Pure logic for Deckard: templates, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
-import { WORDLE_MARCH_2023 } from "./wordle-reference.js";
-
 export const APP = "deckard";
 export const SCHEMA = 5; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata (older backups still import)
 export const DAY_MS = 86400000;
@@ -52,7 +50,7 @@ export const TYPES = {
  * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
  */
 
-/** The starting template (the author's Notion daily page). Every id is fixed so the default is stable. @type {Template} */
+/** The starting template: a small version of the author's Notion daily page. Every id is fixed so the default is stable. @type {Template} */
 export const DEFAULT_TEMPLATE = {
   sections: [
     { id: "scratch", title: "✏️ Scratch Area", items: [{ id: "scratch-text", type: "text", label: "Scratch" }] },
@@ -60,10 +58,8 @@ export const DEFAULT_TEMPLATE = {
       id: "morning",
       title: "☀️ Morning",
       items: [
-        { id: "wordle-ref", type: "note", label: "🐰 Daily Quick Reference: Wordle March 2023", text: WORDLE_MARCH_2023 },
         { id: "dream", type: "text", label: "Dream Journal" },
         { id: "weight", type: "checkbox", label: "⚖️ Measure Weight" },
-        { id: "face", type: "checkbox", label: "📸 Face Picture" },
         { id: "teeth-am", type: "checkbox", label: "🦷 Brush Teeth" },
       ],
     },
@@ -73,10 +69,8 @@ export const DEFAULT_TEMPLATE = {
       items: [
         { id: "teeth-pm", type: "checkbox", label: "🦷 Brush, Floss, Rinse 🌊" },
         { id: "done", type: "entries", label: "✅ Done's that weren't captured anywhere else?" },
-        { id: "think", type: "entries", label: "🤔 I've Been Thinking About" },
         { id: "learn", type: "entries", label: "👨‍🎓 What Did I Learn Today?" },
         { id: "tags", type: "tags", label: "🏷️ Tags for today", choices: [] },
-        { id: "note", type: "text", label: "🔰 Anything else of note?" },
       ],
     },
     { id: "fidget", title: "🎲 Fidget", items: [{ id: "die", type: "dice", label: "🎲 Roll", sides: 6 }] },

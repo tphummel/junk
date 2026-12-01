@@ -299,7 +299,7 @@ test("a card exports as markdown and text for reading, without location or count
   const md = cardMarkdown(d);
   assert.match(md, /^# Friday, January 1, 2027\n/);
   assert.match(md, /## ✏️ Scratch Area\n\n\*\*Scratch\*\*\n> line one\n> line two/);
-  assert.match(md, /- \[x\] ⚖️ Measure Weight\n- \[ \] 📸 Face Picture\n- \[ \] 🦷 Brush Teeth/); // a run of checkboxes is one list
+  assert.match(md, /- \[x\] ⚖️ Measure Weight\n- \[ \] 🦷 Brush Teeth/); // a run of checkboxes is one list
   assert.match(md, /- 1:13 PM · shipped it/);
   assert.match(md, /\*\*🎲 Roll \(d6\)\*\*\n- 1:12:29 PM · 4/);
   assert.match(md, /_\(nothing\)_/);
@@ -308,7 +308,7 @@ test("a card exports as markdown and text for reading, without location or count
   const txt = cardText(d);
   assert.match(txt, /^Friday, January 1, 2027\n={23}\n/);
   assert.match(txt, /Scratch:\n  line one\n  line two/);
-  assert.match(txt, /\[x\] ⚖️ Measure Weight\n\[ \] 📸 Face Picture/);
+  assert.match(txt, /\[x\] ⚖️ Measure Weight\n\[ \] 🦷 Brush Teeth/);
   assert.match(txt, /  - 1:13 PM  shipped it/);
   assert.doesNotMatch(txt, /\*\*|^> /m); // no markdown syntax in the plain version
   assert.equal(cardFileName("2027-01-01", "md"), "deckard-card-2027-01-01.md");
