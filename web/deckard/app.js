@@ -321,12 +321,20 @@ function renderGrowing(item) {
     const mine = allItems(currentDay().template).find((i) => i.id === item.id);
     return [...new Set([...(mine?.choices || item.choices || []), ...picked()])];
   };
-  /** Change the option list on the template (for new days) and on this card. @param {(c: string[]) => string[]} change */
+  /**
+   * Change the option list going forward: on the template (for new days), on today's card, and on the card on screen. Other earlier cards keep
+   * their own lists, and an option that was chosen on a card stays on it whatever happens to the list.
+   * @param {(c: string[]) => string[]} change
+   */
   const reshape = (change) => {
-    const mine = allItems(currentDay().template).find((i) => i.id === item.id);
+    const now = Date.now();
     const inTemplate = allItems(state.template).find((i) => i.id === item.id);
     if (inTemplate) { inTemplate.choices = change(inTemplate.choices || []); lsSet(KEY.template, JSON.stringify(state.template)); }
-    return setChoices(currentDay(), item.id, change(mine?.choices || []), Date.now());
+    const today = state.days.get(state.today);
+    const onToday = today && today.id !== state.key ? allItems(today.template).find((i) => i.id === item.id) : undefined;
+    if (today && onToday) commit(setChoices(today, item.id, change(onToday.choices || []), now), true);
+    const mine = allItems(currentDay().template).find((i) => i.id === item.id);
+    return setChoices(currentDay(), item.id, change(mine?.choices || []), now);
   };
   const draw = () => {
     const input = h("input", { type: "text", placeholder: "New option", "aria-label": "New option for " + label(item) });
