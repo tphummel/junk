@@ -329,50 +329,47 @@ function optionList(item) {
 }
 
 /**
- * A choice as a pill. It is a real checkbox underneath (hidden but focusable), so the keyboard and screen readers work as usual; the pill
- * only changes how it looks, and a tick shows what is chosen without relying on color.
- * @param {string} text @param {boolean} checked @param {(on: boolean) => void} onchange
- */
-const chip = (text, checked, onchange) => h("label", { class: "chip" }, h("input", { type: "checkbox", checked, onchange: (/** @type {any} */ e) => onchange(e.target.checked) }), h("span", {}, text));
-
-/**
- * Multi select whose options you grow from the card, as chips. A new option joins the template (so tomorrow has it) and this card, and is
- * picked. "+" opens the box to add one; "⋯" turns each unchosen chip into a remove button. Removing takes an option off the list, never out
- * of a card where it was picked (so a picked option can't be removed).
+ * Multi select as a dropdown to pick from, with a pill for each option chosen (tap a pill to take it off). The dropdown lists only what is not
+ * chosen yet, so pills show up only once chosen. For the one whose options grow ("tags"): + opens the box to add an option (it joins the
+ * template and the cards as in optionList, and is chosen; the box stays open for the next one), and ⋯ shows the unchosen options as remove
+ * buttons. Removing an option never changes a card where it was chosen. The fixed "multi" has no + or ⋯.
  * @param {import("./logic.js").Item} item
  */
-function renderGrowing(item) {
+function renderMulti(item) {
+  const grow = item.type === "tags";
   const box = h("div", { class: "item", role: "group", "aria-label": label(item) });
   let adding = false;
   let editing = false;
   const { options, reshape } = optionList(item);
   const picked = () => getValue(currentDay(), item);
-  /** @param {string} c @param {boolean} on */
-  const choose = (c, on) => {
-    const value = on ? [...picked().filter((x) => x !== c), c] : picked().filter((x) => x !== c);
-    userEdit(editValue(currentDay(), item, value, Date.now(), offsetNow()), true);
-    draw();
-  };
+  /** @param {string[]} value */
+  const set = (value) => { userEdit(editValue(currentDay(), item, value, Date.now(), offsetNow()), true); draw(); };
   const draw = () => {
+    const id = "m-" + item.id;
     const list = options(picked());
+    const left = list.filter((c) => !picked().includes(c));
+    const sel = h("select", { id, style: "flex:1;min-width:0", disabled: !left.length },
+      h("option", { value: "" }, left.length ? "Add…" : list.length ? "All added" : "No options"), ...left.map((c) => h("option", { value: c }, c)));
+    sel.addEventListener("change", () => { if (sel.value) set([...picked(), sel.value]); });
     const input = h("input", { type: "text", placeholder: "New option", "aria-label": "New option for " + label(item) });
     const add = () => {
       if (!input.value.trim()) return;
       const text = input.value;
       const day = reshape((c) => addChoice(c, text));
       const chosen = canonChoice(options([]), text);
-      userEdit(picked().includes(chosen) ? day : editValue(day, item, [...picked().filter((x) => x !== chosen), chosen], Date.now(), offsetNow()), true);
-      draw(); // the box stays open for the next one; tap + to close it
+      userEdit(picked().includes(chosen) ? day : editValue(day, item, [...picked(), chosen], Date.now(), offsetNow()), true);
+      draw();
     };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
-    fill(box, h("div", { class: "label" }, label(item)),
-      h("div", { class: "chips" },
-        ...list.map((c) => editing && !picked().includes(c)
-          ? h("button", { class: "chip-btn", "aria-label": "Remove option " + c, onclick: () => { commit(reshape((l) => l.filter((x) => x !== c)), true); draw(); } }, `✕ ${c}`)
-          : chip(c, picked().includes(c), (on) => choose(c, on))),
-        h("button", { class: "chip-btn", "aria-label": "Add an option", "aria-pressed": String(adding), onclick: () => { adding = !adding; draw(); } }, "+"),
-        list.length > 0 && h("button", { class: "chip-btn", "aria-label": "Edit options", "aria-pressed": String(editing), onclick: () => { editing = !editing; draw(); } }, "⋯")),
-      adding && h("div", { class: "row", style: "margin-top:.5rem" }, input, h("button", { onclick: add }, "Add")));
+    fill(box, h("label", { for: id }, label(item)),
+      h("div", { class: "row" }, sel,
+        grow && h("button", { class: "ghost small", "aria-label": "Add an option", "aria-pressed": String(adding), onclick: () => { adding = !adding; draw(); } }, "+"),
+        grow && left.length > 0 && h("button", { class: "ghost small", "aria-label": "Edit options", "aria-pressed": String(editing), onclick: () => { editing = !editing; draw(); } }, "⋯")),
+      adding && h("div", { class: "row", style: "margin-top:.5rem" }, input, h("button", { onclick: add }, "Add")),
+      editing && left.length > 0 && h("div", { class: "row", style: "flex-wrap:wrap;margin-top:.5rem" }, ...left.map((c) =>
+        h("button", { class: "ghost small", "aria-label": "Remove option " + c, onclick: () => { commit(reshape((l) => l.filter((x) => x !== c)), true); draw(); } }, `✕ ${c}`))),
+      picked().length > 0 && h("div", { class: "chips", style: "margin-top:.5rem" }, ...picked().map((c) =>
+        h("button", { class: "pill", "aria-label": "Remove " + c, onclick: () => set(picked().filter((x) => x !== c)) }, c, h("span", { "aria-hidden": "true" }, "✕")))));
     if (adding) /** @type {HTMLElement} */ (box.querySelector("input[type=text]")).focus();
   };
   draw();
@@ -496,11 +493,8 @@ function renderItem(item) {
       return h("div", { class: "item" }, h("label", { class: "check" },
         h("input", { type: "checkbox", checked: get(), onchange: (/** @type {any} */ e) => set(e.target.checked) }), label(item)));
     case "single": case "pick": return renderSelect(item);
-    case "multi":
-      return h("div", { class: "item", role: "group", "aria-label": label(item) }, name,
-        h("div", { class: "chips" }, (item.choices || []).map((c) => chip(c, get().includes(c), (on) => set(on ? [...get().filter((/** @type {string} */ x) => x !== c), c] : get().filter((/** @type {string} */ x) => x !== c))))));
+    case "multi": case "tags": return renderMulti(item);
     case "dice": return renderDice(item);
-    case "tags": return renderGrowing(item);
     case "entries": {
       const box = h("div", { class: "item" });
       const draw = () => {
