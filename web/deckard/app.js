@@ -237,6 +237,8 @@ function h(tag, props = {}, ...kids) {
   for (const c of kids.flat()) if (c != null && c !== false) e.append(c);
   return e;
 }
+/** Replace a node's children, skipping `false`, `null` and `undefined` (replaceChildren would print them as text). @param {Element} parent @param {...any} kids */
+const fill = (parent, ...kids) => parent.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const fmtDay = (/** @type {string} */ key, /** @type {Intl.DateTimeFormatOptions} */ o) => new Date(key + "T00:00:00Z").toLocaleDateString([], { timeZone: "UTC", ...o });
 const fmtTime = (/** @type {import("./logic.js").Entry} */ e) => new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
@@ -287,7 +289,7 @@ function updateLogPanel() {
   if (facts.sun && first && dateKey(first.at, first.offset) === day.id) dateLine += ` · first edit ${dayPart(facts.sun, first.at)}`;
   const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
   const shown = day.log.slice(-200).reverse();
-  log.replaceChildren(
+  fill(log,
     h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"}${day.meta.imports?.length ? ` · imported ${plural(day.meta.imports.length, "time")}` : ""} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
     day.meta.imports?.length && h("li", {}, h("b", {}, "Imports: "), day.meta.imports.map((l) => `${new Date(l.at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")),
     h("li", {}, h("b", {}, "Location: "), where),
@@ -301,31 +303,18 @@ function updateLogPanel() {
 }
 
 /**
- * Single or multi select whose options you grow from the card. A new option joins the template (so tomorrow has it) and this card, and is
- * picked. Removing one only takes it off the list, never out of a card where it was picked (so a picked option has no remove button).
- * @param {import("./logic.js").Item} item "pick" chooses one option (tap the chosen one again to clear it); "tags" chooses any number
+ * Option helpers for an item whose options grow from the card. `options` is the list to show on the card on screen: its own list plus
+ * anything chosen, so a chosen option never disappears. `reshape` changes the list going forward: on the template (for new days), on today's
+ * card, and on the card on screen. Other earlier cards keep their own lists.
+ * @param {import("./logic.js").Item} item
  */
-function renderGrowing(item) {
-  const multi = item.type === "tags";
-  const box = h("div", { class: "item", role: multi ? "group" : "radiogroup", "aria-label": label(item) });
-  let editing = false;
-  /** The options chosen now, as a list either way. @returns {string[]} */
-  const picked = () => { const v = getValue(currentDay(), item); return multi ? v : v ? [v] : []; };
-  /** Choose or unchoose one option. @param {string} c @param {boolean} on */
-  const choose = (c, on) => {
-    const value = multi ? (on ? [...picked().filter((x) => x !== c), c] : picked().filter((x) => x !== c)) : on ? c : "";
-    userEdit(editValue(currentDay(), item, value, Date.now(), offsetNow()), true);
-    draw();
-  };
-  const options = () => {
+function optionList(item) {
+  /** @param {string[]} chosen */
+  const options = (chosen) => {
     const mine = allItems(currentDay().template).find((i) => i.id === item.id);
-    return [...new Set([...(mine?.choices || item.choices || []), ...picked()])];
+    return [...new Set([...(mine?.choices || item.choices || []), ...chosen])];
   };
-  /**
-   * Change the option list going forward: on the template (for new days), on today's card, and on the card on screen. Other earlier cards keep
-   * their own lists, and an option that was chosen on a card stays on it whatever happens to the list.
-   * @param {(c: string[]) => string[]} change
-   */
+  /** @param {(c: string[]) => string[]} change */
   const reshape = (change) => {
     const now = Date.now();
     const inTemplate = allItems(state.template).find((i) => i.id === item.id);
@@ -336,27 +325,88 @@ function renderGrowing(item) {
     const mine = allItems(currentDay().template).find((i) => i.id === item.id);
     return setChoices(currentDay(), item.id, change(mine?.choices || []), now);
   };
+  return { options, reshape };
+}
+
+/**
+ * Multi select whose options you grow from the card. A new option joins the template (so tomorrow has it) and this card, and is picked.
+ * Removing one only takes it off the list, never out of a card where it was picked (so a picked option has no remove button).
+ * @param {import("./logic.js").Item} item
+ */
+function renderGrowing(item) {
+  const box = h("div", { class: "item", role: "group", "aria-label": label(item) });
+  let editing = false;
+  const { options, reshape } = optionList(item);
+  const picked = () => getValue(currentDay(), item);
+  /** @param {string} c @param {boolean} on */
+  const choose = (c, on) => {
+    const value = on ? [...picked().filter((x) => x !== c), c] : picked().filter((x) => x !== c);
+    userEdit(editValue(currentDay(), item, value, Date.now(), offsetNow()), true);
+    draw();
+  };
   const draw = () => {
     const input = h("input", { type: "text", placeholder: "New option", "aria-label": "New option for " + label(item) });
     const add = () => {
       if (!input.value.trim()) return;
       const text = input.value;
       const day = reshape((c) => addChoice(c, text));
-      const chosen = canonChoice(options(), text);
-      const value = multi ? [...picked().filter((x) => x !== chosen), chosen] : chosen;
-      userEdit(picked().includes(chosen) ? day : editValue(day, item, value, Date.now(), offsetNow()), true);
+      const chosen = canonChoice(options([]), text);
+      userEdit(picked().includes(chosen) ? day : editValue(day, item, [...picked().filter((x) => x !== chosen), chosen], Date.now(), offsetNow()), true);
       draw();
       /** @type {HTMLElement} */ (box.querySelector("input[type=text]")).focus();
     };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
-    box.replaceChildren(h("div", { class: "label" }, label(item)),
-      ...options().map((c) => h("div", { class: "row" },
-        h("label", { class: "choice", style: "flex:1" }, h("input", multi
-          ? { type: "checkbox", checked: picked().includes(c), onchange: (/** @type {any} */ e) => choose(c, e.target.checked) }
-          : { type: "radio", name: item.id, checked: picked().includes(c), onclick: () => choose(c, !picked().includes(c)) }), c),
+    fill(box, h("div", { class: "label" }, label(item)),
+      ...options(picked()).map((c) => h("div", { class: "row" },
+        h("label", { class: "choice", style: "flex:1" }, h("input", { type: "checkbox", checked: picked().includes(c), onchange: (/** @type {any} */ e) => choose(c, e.target.checked) }), c),
         editing && !picked().includes(c) && h("button", { class: "ghost small", "aria-label": "Remove option " + c, onclick: () => { commit(reshape((l) => l.filter((x) => x !== c)), true); draw(); } }, "✕"))),
       h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
-      options().length > 0 && h("button", { class: "ghost small", style: "margin-top:.5rem", "aria-pressed": String(editing), onclick: () => { editing = !editing; draw(); } }, editing ? "Done" : "Remove options"));
+      options(picked()).length > 0 && h("button", { class: "ghost small", style: "margin-top:.5rem", "aria-pressed": String(editing), onclick: () => { editing = !editing; draw(); } }, editing ? "Done" : "Remove options"));
+  };
+  draw();
+  return box;
+}
+
+/**
+ * Single choice and single select as a dropdown, to save room; "—" clears it. For the select whose options grow ("pick"), a + button opens a
+ * box to add an option (it joins the template and the cards as in optionList, and is chosen), and ⋯ shows the options you can remove: never
+ * the chosen one, and removing never changes a card where it was chosen.
+ * @param {import("./logic.js").Item} item
+ */
+function renderSelect(item) {
+  const grow = item.type === "pick";
+  const box = h("div", { class: "item" });
+  let adding = false;
+  let editing = false;
+  const { options, reshape } = optionList(item);
+  const chosen = () => getValue(currentDay(), item);
+  /** @param {string} v */
+  const choose = (v) => { userEdit(editValue(currentDay(), item, v, Date.now(), offsetNow()), true); draw(); };
+  const draw = () => {
+    const id = "s-" + item.id;
+    const list = options(chosen() ? [chosen()] : []);
+    const sel = h("select", { id, style: "flex:1;min-width:0" }, h("option", { value: "" }, "—"), ...list.map((c) => h("option", { value: c }, c)));
+    sel.value = chosen();
+    sel.addEventListener("change", () => choose(sel.value));
+    const input = h("input", { type: "text", placeholder: "New option", "aria-label": "New option for " + label(item) });
+    const add = () => {
+      if (!input.value.trim()) return;
+      const text = input.value;
+      const day = reshape((c) => addChoice(c, text));
+      const value = canonChoice(options([]), text);
+      userEdit(chosen() === value ? day : editValue(day, item, value, Date.now(), offsetNow()), true);
+      adding = false;
+      draw();
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+    fill(box, h("label", { for: id }, label(item)),
+      h("div", { class: "row" }, sel,
+        grow && h("button", { class: "ghost small", "aria-label": "Add an option", "aria-pressed": String(adding), onclick: () => { adding = !adding; draw(); } }, "+"),
+        grow && list.length > 0 && h("button", { class: "ghost small", "aria-label": "Edit options", "aria-pressed": String(editing), onclick: () => { editing = !editing; draw(); } }, "⋯")),
+      adding && h("div", { class: "row", style: "margin-top:.5rem" }, input, h("button", { onclick: add }, "Add")),
+      editing && h("div", { class: "row", style: "flex-wrap:wrap;margin-top:.5rem" }, ...list.filter((c) => c !== chosen()).map((c) =>
+        h("button", { class: "ghost small", "aria-label": "Remove option " + c, onclick: () => { commit(reshape((l) => l.filter((x) => x !== c)), true); draw(); } }, `✕ ${c}`))));
+    if (adding) /** @type {HTMLElement} */ (box.querySelector("input[type=text]")).focus();
   };
   draw();
   return box;
@@ -433,14 +483,7 @@ function renderItem(item) {
     case "checkbox":
       return h("div", { class: "item" }, h("label", { class: "check" },
         h("input", { type: "checkbox", checked: get(), onchange: (/** @type {any} */ e) => set(e.target.checked) }), label(item)));
-    case "single":
-      return h("div", { class: "item", role: "radiogroup", "aria-label": label(item) }, name, (item.choices || []).map((c) =>
-        h("label", { class: "choice" }, h("input", {
-          type: "radio", name: item.id, checked: get() === c,
-          onclick: (/** @type {any} */ e) => {
-            if (get() === c) { e.target.checked = false; set(""); } else set(c); // clicking the chosen one again clears it
-          },
-        }), c)));
+    case "single": case "pick": return renderSelect(item);
     case "multi":
       return h("div", { class: "item", role: "group", "aria-label": label(item) }, name, (item.choices || []).map((c) =>
         h("label", { class: "choice" }, h("input", {
@@ -448,7 +491,7 @@ function renderItem(item) {
           onchange: (/** @type {any} */ e) => set(e.target.checked ? [...get().filter((/** @type {string} */ x) => x !== c), c] : get().filter((/** @type {string} */ x) => x !== c)),
         }), c)));
     case "dice": return renderDice(item);
-    case "pick": case "tags": return renderGrowing(item);
+    case "tags": return renderGrowing(item);
     case "entries": {
       const box = h("div", { class: "item" });
       const draw = () => {
@@ -726,7 +769,7 @@ async function fillHealth(list) {
   rows.push(["Works offline", navigator.serviceWorker?.controller && cached ? `Yes: ${plural(cached, "file")} cached` : "Not yet: open the app once while online, then reload", !(navigator.serviceWorker?.controller && cached)]);
   rows.push(["App version", document.getElementById("version")?.textContent || "unknown"]);
   const problems = rows.filter((r) => r[2]).length;
-  list.replaceChildren(
+  fill(list,
     h("li", { class: problems ? "warn" : "" }, h("b", {}, problems ? `${plural(problems, "thing")} to look at` : "Looks healthy")),
     ...rows.map(([name, value, warn]) => h("li", { class: warn ? "warn" : "" }, h("b", {}, `${name}: `), String(value))),
     persisted === false && navigator.storage?.persist && h("li", {}, h("button", { class: "ghost small", onclick: async () => { await navigator.storage.persist().catch(() => {}); fillHealth(list); } }, "Ask the browser to keep it")));
