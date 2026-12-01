@@ -167,7 +167,7 @@ function updateStats() {
     el.textContent = `Richness ${s.richness.toLocaleString()} (${plural(s.richness, "character")}) · ${plural(s.edits, "edit")}`;
   }
   const log = document.getElementById("log");
-  if (log) {
+  if (log && log.parentElement?.hasAttribute("open")) { // built only while expanded
     const shown = day.log.slice(-200).reverse();
     log.replaceChildren(...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))));
     if (day.log.length > shown.length) log.append(h("li", { class: "muted" }, `Showing the latest ${shown.length} of ${day.log.length} edits.`));
@@ -243,7 +243,7 @@ function renderDay() {
     backupBanner(),
     day.template.sections.map((s) => h("section", { class: "section" }, s.title && h("h2", {}, s.title), s.items.map(renderItem))),
     !allItems(day.template).length && h("p", { class: "muted" }, "This template is empty. Add sections and items under Template."),
-    h("details", { class: "section" }, h("summary", {}, "Edit log"), h("ul", { id: "log", class: "log" })),
+    h("details", { class: "logbox", ontoggle: updateStats }, h("summary", {}, "Edit log"), h("ul", { id: "log", class: "log" })),
   ];
 }
 
