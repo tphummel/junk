@@ -1,11 +1,21 @@
 // Pure logic for Deckard: templates, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
 export const APP = "deckard";
-export const SCHEMA = 8; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import (older backups still import)
+export const SCHEMA = 9; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
 export const BURST_MS = 60000;
+
+/**
+ * Time on card, scroll distance and typing stats are tracked on a card's own day and this many days after it (the main editing
+ * period); after that the numbers stop changing.
+ */
+export const TRACK_DAYS = 1;
+/** Typing gaps up to this long count as typing time; a longer pause is a break. */
+export const TYPING_GAP_MS = 5000;
+/** An edit that changes a field by more than this many characters at once (a paste, a cut, an autofill) is not counted as typing. */
+export const TYPED_MAX_DELTA = 20;
 /** Cards older than this many days are read-only until unlocked. */
 export const LOCK_DAYS = 15;
 /**
@@ -82,8 +92,9 @@ export const TYPES = {
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
  * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove", prev?: any, value?: any }} Edit
  * @typedef {{ lat: number, lon: number, acc?: number }} Loc
+ * @typedef {{ added: number, deleted: number, ms: number, lastAt?: number }} Typing characters typed and deleted, the time spent typing, and when the last typing edit was
  * @typedef {{ at: number, via: "backup" | "card", source?: keyof typeof ORIGINS }} ImportLayer one import of a card: when, from what kind of file, and what the file said its source was
- * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[] }} Meta card metadata: bookkeeping about how the card was used, never an edit
+ * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing }} Meta card metadata: bookkeeping about how the card was used, never an edit
  * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
  */
 
@@ -269,7 +280,10 @@ function logEdit(day, item, kind, prev, value, now, offset) {
 export function editValue(day, item, value, now, offset) {
   const prev = getValue(day, item);
   if (same(prev, value)) return day;
-  return logEdit(setValue(day, item.id, value, now), item, "set", prev, value, now, offset);
+  const next = logEdit(setValue(day, item.id, value, now), item, "set", prev, value, now, offset);
+  if (item.type !== "text" && item.type !== "line") return next;
+  const delta = chars(value) - chars(prev);
+  return Math.abs(delta) > TYPED_MAX_DELTA ? next : typed(next, Math.max(delta, 0), Math.max(-delta, 0), now, offset, true);
 }
 
 /** @param {Day} day @param {Item} item @param {string} text @param {number} now @param {number} offset @returns {Day} */
@@ -277,7 +291,8 @@ export function addEntry(day, item, text, now, offset) {
   const clean = text.trim();
   if (!clean) return day;
   const entry = { id: uid(), at: now, offset, text: clean };
-  return logEdit(setValue(day, item.id, [...getValue(day, item), entry], now), item, "add", undefined, entry, now, offset);
+  const next = logEdit(setValue(day, item.id, [...getValue(day, item), entry], now), item, "add", undefined, entry, now, offset);
+  return typed(next, chars(clean), 0, now, offset, false); // typed into the entry box before Add, so there is no timing to count
 }
 
 /** One roll of a die with `sides` faces, 1 to sides. `rand` is injectable for tests. @param {number} sides @param {() => number} [rand] */
@@ -299,6 +314,38 @@ export function removeEntry(day, item, entryId, now, offset) {
 }
 
 const chars = (/** @type {string} */ t) => [...t].length;
+
+/** Is `today` the card's own day or one of the TRACK_DAYS after it? @param {string} id the card's day @param {string} today */
+export const inTrackingWindow = (id, today) => {
+  const n = daysBetween(id, today);
+  return n >= 0 && n <= TRACK_DAYS;
+};
+
+/**
+ * Count typing on a card. Metadata: `updatedAt` and the log are not touched here. Only while the card's tracking window is open on the
+ * day the typing happens. Time counts the gaps between typing edits that are no longer than TYPING_GAP_MS.
+ * @param {Day} day @param {number} added @param {number} deleted @param {number} now @param {number} offset @param {boolean} timed @returns {Day}
+ */
+function typed(day, added, deleted, now, offset, timed) {
+  if ((!added && !deleted) || !inTrackingWindow(day.id, dateKey(now, offset))) return day;
+  const t = day.meta.typing ?? { added: 0, deleted: 0, ms: 0 };
+  const gap = timed && t.lastAt !== undefined ? now - t.lastAt : 0;
+  /** @type {Typing} */
+  const next = { added: t.added + added, deleted: t.deleted + deleted, ms: t.ms + (gap > 0 && gap <= TYPING_GAP_MS ? gap : 0) };
+  if (timed) next.lastAt = now;
+  else if (t.lastAt !== undefined) next.lastAt = t.lastAt;
+  return { ...day, meta: { ...day.meta, typing: next } };
+}
+
+/**
+ * Add time on the card and scroll distance. Metadata, like a view: it never touches `updatedAt`, and it only counts while the card's
+ * tracking window is open on `today`.
+ * @param {Day} day @param {string} today @param {number} ms @param {number} px @returns {Day}
+ */
+export function addAttention(day, today, ms, px) {
+  if ((!ms && !px) || !inTrackingWindow(day.id, today)) return day;
+  return { ...day, meta: { ...day.meta, timeMs: (day.meta.timeMs ?? 0) + ms, scrollPx: (day.meta.scrollPx ?? 0) + px } };
+}
 
 /** Characters the user has typed into this day: free text plus every entry (notes, choices and checkboxes add nothing). @param {Day} day */
 export function richness(day) {
@@ -421,6 +468,14 @@ export function normalizeDay(d, fallbackTemplate = null, source = undefined) {
     .map((/** @type {any} */ l) => ({ at: l.at, via: l.via, ...(valid(l.source) ? { source: l.source } : {}) }));
   if (!layers.length && Number.isFinite(d.meta?.importedAt)) layers.push({ at: d.meta.importedAt, via: "backup" });
   if (layers.length) meta.imports = mergeImports(layers, []);
+  const count = (/** @type {any} */ n) => (Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
+  if (count(d.meta?.timeMs)) meta.timeMs = count(d.meta.timeMs);
+  if (count(d.meta?.scrollPx)) meta.scrollPx = count(d.meta.scrollPx);
+  const ty = d.meta?.typing;
+  if (ty && (count(ty.added) || count(ty.deleted) || count(ty.ms))) {
+    meta.typing = { added: count(ty.added), deleted: count(ty.deleted), ms: count(ty.ms) };
+    if (Number.isFinite(ty.lastAt)) meta.typing.lastAt = ty.lastAt;
+  }
   const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values, log, meta };
   const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc);
   if (loc) out.loc = loc;
@@ -442,7 +497,13 @@ export function mergeDays(current, incoming) {
     // Origin is where the content began, so the winner's is kept, falling back to the other copy's. The import histories of both copies are layered together.
     const origin = winner.meta.origin ?? (winner === d ? have : d).meta.origin;
     const imports = mergeImports(have.meta.imports, d.meta.imports);
-    map.set(d.id, { ...winner, meta: { views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) } });
+    // Time, scroll and typing only ever grow, so each takes the larger value from the two copies.
+    const most = (/** @type {number | undefined} */ a, /** @type {number | undefined} */ b) => Math.max(a ?? 0, b ?? 0);
+    const timeMs = most(have.meta.timeMs, d.meta.timeMs);
+    const scrollPx = most(have.meta.scrollPx, d.meta.scrollPx);
+    const [ta, tb] = [have.meta.typing, d.meta.typing];
+    const typing = ta || tb ? { added: most(ta?.added, tb?.added), deleted: most(ta?.deleted, tb?.deleted), ms: most(ta?.ms, tb?.ms), ...(ta?.lastAt || tb?.lastAt ? { lastAt: most(ta?.lastAt, tb?.lastAt) } : {}) } : undefined;
+    map.set(d.id, { ...winner, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }

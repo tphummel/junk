@@ -2,7 +2,7 @@
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
-  INTERACTIONS, ORIGINS, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
+  INTERACTIONS, ORIGINS, TRACK_DAYS, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
 
@@ -64,6 +64,7 @@ function queueSave(day, now = false, delay = 300) {
   timers.set(day.id, setTimeout(() => { timers.delete(day.id); tx("readwrite", (s) => s.put(state.days.get(day.id) || day)); }, delay));
 }
 function flush() {
+  flushAttention();
   for (const id of [...timers.keys()]) {
     clearTimeout(timers.get(id));
     timers.delete(id);
@@ -120,6 +121,46 @@ function touchMeta(change) {
 /** @param {keyof typeof INTERACTIONS} kind */
 const bump = (kind) => touchMeta((d) => bumpInteraction(d, kind));
 const view = () => touchMeta((d) => recordView(d, Date.now()));
+
+/* ---------- time on card and scroll distance ----------
+ * Metadata (never an edit), kept only while the card's own day or the day after is current: that is the main editing period, and after
+ * it these numbers stop changing. Typing stats are counted by the logic when an edit is made. */
+
+const IDLE_MS = 120000; // no touch, key or scroll for this long stops the clock
+const acc = { key: "", ms: 0, px: 0 }; // not yet written to the card
+let lastActive = Date.now();
+let lastTick = Date.now();
+let lastY = window.scrollY; // where the page was at the last scroll event
+
+const tracking = () => ready && state.view === "day" && !document.hidden && inTrackingWindow(state.key, state.today);
+
+/** @param {number} ms @param {number} px */
+function accrue(ms, px) {
+  if (acc.key !== state.key) { flushAttention(); acc.key = state.key; }
+  acc.ms += ms;
+  acc.px += px;
+}
+
+/** Write what has built up to the card it was spent on. A card that was never stored is not created for it. */
+function flushAttention() {
+  const { key, ms, px } = acc;
+  if (!ms && !px) return;
+  acc.ms = acc.px = 0;
+  const day = state.days.get(key) ?? (state.draft?.id === key ? state.draft : null);
+  if (!day) return;
+  const next = addAttention(day, state.today, ms, px);
+  if (state.days.has(key)) { state.days.set(key, next); queueSave(next, false, 2000); } else state.draft = next;
+  if (key === state.key) updateLogPanel();
+}
+
+/** Scroll to the top without counting the jump as distance. */
+function jump() { window.scrollTo(0, 0); lastY = 0; }
+
+/** @param {number} ms */
+function duration(ms) {
+  const s = Math.round(ms / 1000);
+  return s >= 3600 ? `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m` : s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
+}
 
 /** @type {Set<string>} cards we already asked about this session, so a refusal is not retried on every edit */
 const located = new Set();
@@ -230,6 +271,12 @@ function updateLogPanel() {
   if (!log || !log.parentElement?.hasAttribute("open")) return;
   const day = currentDay();
   const activity = Object.entries(INTERACTIONS).filter(([k]) => day.meta.interactions[k]).map(([k, name]) => `${day.meta.interactions[k].toLocaleString()} ${name}`);
+  const ty = day.meta.typing;
+  const attention = [
+    day.meta.timeMs && `${duration(day.meta.timeMs)} on card`,
+    day.meta.scrollPx && `scrolled ${day.meta.scrollPx.toLocaleString()} px`,
+    ty && `typed ${ty.added.toLocaleString()}, deleted ${ty.deleted.toLocaleString()}${ty.ms >= 1000 ? `, ${duration(ty.ms)} typing (about ${Math.round(ty.added / (ty.ms / 60000))} chars/min)` : ""}`,
+  ].filter(Boolean);
   const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
   const shown = day.log.slice(-200).reverse();
   log.replaceChildren(
@@ -237,6 +284,7 @@ function updateLogPanel() {
     day.meta.imports?.length && h("li", {}, h("b", {}, "Imports: "), day.meta.imports.map((l) => `${new Date(l.at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")),
     h("li", {}, h("b", {}, "Location: "), where),
     h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
+    h("li", {}, h("b", {}, "Attention: "), `${attention.length ? attention.join(" · ") : "none yet"} (${inTrackingWindow(day.id, state.today) ? `tracked until the end of ${fmtDay(addDays(day.id, TRACK_DAYS), { month: "short", day: "numeric" })}` : "tracking closed"})`),
     ...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))),
     day.log.length > shown.length && h("li", { class: "muted" }, `Showing the latest ${shown.length} of ${day.log.length} edits.`),
     !shown.length && h("li", { class: "muted" }, "No edits yet."));
@@ -490,7 +538,7 @@ function renderHistory() {
 }
 
 /** @param {string} key */
-function openDay(key) { state.key = key; state.draft = null; state.view = "day"; render(); window.scrollTo(0, 0); view(); }
+function openDay(key) { flushAttention(); state.key = key; state.draft = null; state.view = "day"; render(); jump(); view(); }
 
 /* ---------- template editor ---------- */
 
@@ -685,7 +733,7 @@ function render() {
     h("div", { class: "meta" }, h("span", { id: "stats" }), day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
   ] : [h("h1", {}, "Deckard")]));
   $("main").replaceChildren(...[renderDay, renderHistory, renderTemplate, renderBackup][VIEWS.findIndex(([v]) => v === state.view)]().flat().filter(Boolean));
-  $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; render(); window.scrollTo(0, 0); } }, n)));
+  $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; render(); jump(); } }, n)));
   if (state.view === "day") updateStats();
 }
 
@@ -719,4 +767,21 @@ watch("copy", "copies");
 let scrollQuiet;
 document.addEventListener("scroll", () => { clearTimeout(scrollQuiet); scrollQuiet = setTimeout(() => bump("scrolls"), 250); }, { capture: true, passive: true });
 addEventListener("pagehide", flush);
+// Time on card: one second at a time while the card is on screen in the foreground and you have touched, typed or scrolled in the last
+// two minutes. Scroll distance is how far the page itself moved. Both are written to the card every ten seconds and whenever you leave.
+for (const ev of ["pointerdown", "keydown", "scroll", "input"]) document.addEventListener(ev, () => { lastActive = Date.now(); }, { capture: true, passive: true });
+addEventListener("scroll", () => {
+  const y = scrollY;
+  if (tracking()) accrue(0, Math.abs(y - lastY));
+  lastY = y;
+}, { passive: true });
+let beats = 0;
+setInterval(() => {
+  const now = Date.now();
+  const dt = Math.min(now - lastTick, 2000);
+  lastTick = now;
+  if (tracking() && now - lastActive < IDLE_MS) accrue(dt, 0);
+  if (++beats % 10 === 0) flushAttention();
+}, 1000);
+
 init();

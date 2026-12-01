@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, INTERACTIONS, ORIGINS, markImported, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_TEMPLATE, INTERACTIONS, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
   richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
@@ -176,7 +176,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.template, DEFAULT_TEMPLATE);
   const out = buildExport(DEFAULT_TEMPLATE, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 8, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 9, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the template and edit logs; schema 1 backups still import", () => {
@@ -199,7 +199,7 @@ test("template-only files round-trip, and full backups can supply a template", (
   assert.deepEqual(parseTemplateImport(JSON.stringify(buildExport(t, [], T0))).template, t);
   assert.match(parseImport(JSON.stringify(file)).error, /only a template/);
   assert.equal(parseTemplateImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 9, settings: {} })).error, /newer/);
+  assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 10, settings: {} })).error, /newer/);
   assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no template/);
   assert.equal(parseTemplateImport("{").ok, false);
 });
@@ -342,7 +342,7 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 8, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 9, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
@@ -366,7 +366,7 @@ test("views are card metadata: they are not edits, interactions or richness, and
   const before = { updatedAt: d.updatedAt, log: d.log, interactions: d.meta.interactions, stats: stats(d), values: d.values };
   assert.deepEqual(day().meta, { views: 0, interactions: {} });
   const seen = recordView(recordView(d, T0 + 99999), T0 + 200000);
-  assert.deepEqual(seen.meta, { views: 2, lastViewedAt: T0 + 200000, interactions: { taps: 1 }, origin: "day-of" });
+  assert.deepEqual(seen.meta, { views: 2, lastViewedAt: T0 + 200000, interactions: { taps: 1 }, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 } });
   assert.equal(seen.updatedAt, before.updatedAt); // not an edit
   assert.equal(seen.log, before.log);
   assert.equal(seen.meta.interactions, before.interactions);
@@ -382,7 +382,7 @@ test("merging keeps the later edit but never loses views or interaction counts",
   const b = recordView(editValue(day(), item("dream"), "new", T0 + 20, 0), T0 + 70); // 1 view, later edit and later view
   const [m] = mergeDays([a], [b]);
   assert.equal(m.values.dream, "new");
-  assert.deepEqual(m.meta, { views: 2, lastViewedAt: T0 + 70, interactions: {}, origin: "day-of" });
+  assert.deepEqual(m.meta, { views: 2, lastViewedAt: T0 + 70, interactions: {}, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 + 20 } });
   assert.deepEqual(mergeDays([m], [m, a, b]), [m]); // still idempotent
   assert.equal(mergeDays([a], [b])[0].meta.views, mergeDays([b], [a])[0].meta.views);
 });
@@ -515,10 +515,78 @@ test("merging: the winner's content and origin are kept, and both copies' import
   assert.deepEqual(mergeDays([local], [local]), [local]); // identical copies stay identical
 });
 
+test("tracking window: the card's own day and the day after, then it closes", () => {
+  assert.equal(TRACK_DAYS, 1);
+  assert.equal(inTrackingWindow("2027-01-10", "2027-01-10"), true); // the day
+  assert.equal(inTrackingWindow("2027-01-10", "2027-01-11"), true); // the day after
+  assert.equal(inTrackingWindow("2027-01-10", "2027-01-12"), false); // then it stabilizes
+  assert.equal(inTrackingWindow("2027-01-10", "2027-01-09"), false); // a card from the future
+  assert.equal(inTrackingWindow("2026-12-31", "2027-01-01"), true); // across a year
+});
+
+test("time on card and scroll distance accumulate in the window and never count as an edit", () => {
+  const d = editValue(day("2027-01-10"), item("dream"), "abc", Date.UTC(2027, 0, 10, 9), 0);
+  const a = addAttention(addAttention(d, "2027-01-10", 4000, 300), "2027-01-11", 6000, 200);
+  assert.deepEqual([a.meta.timeMs, a.meta.scrollPx], [10000, 500]);
+  assert.equal(a.updatedAt, d.updatedAt); // metadata, not an edit
+  assert.equal(a.log, d.log);
+  assert.equal(addAttention(a, "2027-01-12", 9000, 900), a); // the window has closed
+  assert.equal(addAttention(a, "2027-01-11", 0, 0), a); // nothing to add
+  assert.deepEqual(day().meta, { views: 0, interactions: {} }); // untracked cards carry no zeros
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [a], T0))).days[0];
+  assert.deepEqual([back.meta.timeMs, back.meta.scrollPx], [10000, 500]);
+  assert.equal(normalizeDay({ ...a, meta: { ...a.meta, timeMs: -5, scrollPx: "x" } }).meta.timeMs, undefined);
+});
+
+test("typing stats: characters typed and deleted, time between keystrokes, and only in the window", () => {
+  const dream = item("dream");
+  const at = (h, m = 0, s = 0) => Date.UTC(2027, 0, 1, h, m, s); // all on the card's own day
+  let d = day("2027-01-01");
+  d = editValue(d, dream, "h", at(9, 0, 0), 0);
+  d = editValue(d, dream, "he", at(9, 0, 1), 0); // 1 s after the last keystroke
+  d = editValue(d, dream, "hel", at(9, 0, 3), 0); // 2 s
+  d = editValue(d, dream, "he", at(9, 0, 4), 0); // a deleted character
+  d = editValue(d, dream, "hey", at(9, 5, 0), 0); // a long pause: typed, but the pause is not typing time
+  assert.deepEqual(d.meta.typing, { added: 4, deleted: 1, ms: 4000, lastAt: at(9, 5, 0) });
+  // a paste or cut (more than 20 characters at once) is not typing
+  const pasted = editValue(d, dream, "hey " + "x".repeat(30), at(9, 6), 0);
+  assert.deepEqual(pasted.meta.typing, d.meta.typing);
+  assert.equal(pasted.values.dream.length, 34); // but the text is still saved
+  // entries count what was typed, with no timing
+  const withEntry = addEntry(d, item("done"), "  shipped it ", at(9, 7), 0);
+  assert.deepEqual([withEntry.meta.typing.added, withEntry.meta.typing.ms, withEntry.meta.typing.lastAt], [14, 4000, at(9, 5, 0)]);
+  // single choice and checkboxes are not typing
+  assert.equal(editValue(day("2027-01-01"), item("weight"), true, at(9), 0).meta.typing, undefined);
+  // the day after still counts; two days after, and any later edit, does not
+  assert.equal(editValue(day("2027-01-01"), dream, "a", Date.UTC(2027, 0, 2, 8), 0).meta.typing.added, 1);
+  assert.equal(editValue(day("2027-01-01"), dream, "a", Date.UTC(2027, 0, 3, 8), 0).meta.typing, undefined);
+  // the zone of the edit decides the day: 02:00 UTC on Jan 3 is still Jan 2 at UTC-5
+  assert.equal(editValue(day("2027-01-01"), dream, "a", Date.UTC(2027, 0, 3, 2), -300).meta.typing.added, 1);
+  // a single-line item types the same way
+  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "l", type: "line", label: "L" }] }] });
+  const line = t.sections[0].items[0];
+  assert.equal(editValue(makeDay("2027-01-01", t, T0, 0), line, "ab", T0, 0).meta.typing.added, 2);
+  assert.equal(TYPING_GAP_MS, 5000);
+  assert.equal(TYPED_MAX_DELTA, 20);
+});
+
+test("merging keeps the larger time, scroll and typing numbers, and they survive a backup", () => {
+  const T = Date.UTC(2027, 0, 1, 9);
+  const a = addAttention(editValue(day(), item("dream"), "abcd", T, 0), "2027-01-01", 5000, 100); // typed 4
+  const b = addAttention(editValue(day(), item("dream"), "ab", T + 500, 0), "2027-01-01", 9000, 40); // typed 2, later edit
+  const [m] = mergeDays([a], [b]);
+  assert.equal(m.values.dream, "ab");
+  assert.deepEqual([m.meta.timeMs, m.meta.scrollPx, m.meta.typing.added], [9000, 100, 4]);
+  assert.deepEqual(mergeDays([m], [a, b]), [m]);
+  assert.deepEqual(parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [m], T))).days[0].meta, m.meta);
+  // schema 8 backups have none of this, and that is fine
+  assert.equal(normalizeDay(day()).meta.timeMs, undefined);
+});
+
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 9 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 10 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
