@@ -525,7 +525,7 @@ function renderTemplate() {
           h("button", { class: "ghost small", "aria-label": "Move item up", disabled: ii === 0, onclick: () => { s.items = move(s.items, ii, -1); change(); } }, "↑"),
           h("button", { class: "ghost small", "aria-label": "Move item down", disabled: ii === s.items.length - 1, onclick: () => { s.items = move(s.items, ii, 1); change(); } }, "↓"),
           h("button", { class: "ghost small", onclick: () => { s.items.splice(ii, 1); change(); } }, "Remove item")))),
-      h("button", { class: "ghost small", style: "margin-top:.75rem", onclick: () => { s.items.push({ id: uid(), type: "text", label: "" }); change(); } }, "+ Add item"))),
+      h("button", { class: "ghost small", style: "margin-top:.75rem", onclick: () => { s.items.push({ id: uid(), type: "line", label: "" }); change(); } }, "+ Add item"))),
     h("div", { class: "row" },
       h("button", { onclick: () => { t.sections.push({ id: uid(), title: "", items: [] }); change(); } }, "+ Add section"),
       h("button", { class: "ghost", onclick: () => { if (confirm("Replace your template with the starting one?")) { state.template = cloneTemplate(DEFAULT_TEMPLATE); change(); } } }, "Reset to starting template")),
