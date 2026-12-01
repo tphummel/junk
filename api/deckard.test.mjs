@@ -1,10 +1,10 @@
-// Tests for the pure logic of web/day-cards/logic.js (days, templates, progress, backups). Fixtures are made-up data.
+// Tests for the pure logic of web/deckard/logic.js (days, templates, progress, backups). Fixtures are made-up data.
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_TEMPLATE, addDays, addEntry, ago, allItems, backupDue, buildExport, dateKey, getValue, isDateKey, makeDay, mergeDays, move,
   msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, progress, removeEntry, retemplate, setValue,
-} from "../web/day-cards/logic.js";
+} from "../web/deckard/logic.js";
 
 const T0 = Date.UTC(2027, 0, 1, 12);
 const item = (id) => allItems(DEFAULT_TEMPLATE).find((i) => i.id === id);
@@ -117,14 +117,14 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.template, DEFAULT_TEMPLATE);
   const out = buildExport(DEFAULT_TEMPLATE, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["day-cards", 1, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 1, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "day-cards", schema: 2 })).error, /newer/);
-  const r = parseImport(JSON.stringify({ app: "day-cards", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 2 })).error, /newer/);
+  const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
   assert.equal(r.dropped, 1);

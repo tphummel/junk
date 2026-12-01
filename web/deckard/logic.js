@@ -1,6 +1,6 @@
-// Pure logic for day cards: templates, days, progress, backup files. No DOM, no storage (tested in api/day-cards.test.mjs).
+// Pure logic for Deckard: templates, days, progress, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
-export const APP = "day-cards";
+export const APP = "deckard";
 export const SCHEMA = 1;
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;

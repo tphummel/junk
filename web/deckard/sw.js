@@ -1,17 +1,17 @@
 // Offline support: cache the page's own files, never the requests the page sends.
 // Bump CACHE_NAME when a file is removed or renamed so the old entries are deleted on activate.
-const CACHE_NAME = 'day-cards-v1';
-const SCOPE_PATH = '/day-cards/';
+const CACHE_NAME = 'deckard-v1';
+const SCOPE_PATH = '/deckard/';
 
 const PRECACHE = [
-  '/day-cards/',
-  '/day-cards/app.js',
-  '/day-cards/logic.js',
-  '/day-cards/manifest.webmanifest',
-  '/day-cards/icon.svg',
-  '/day-cards/icon-192.png',
-  '/day-cards/icon-512.png',
-  '/day-cards/apple-touch-icon.png',
+  '/deckard/',
+  '/deckard/app.js',
+  '/deckard/logic.js',
+  '/deckard/manifest.webmanifest',
+  '/deckard/icon.svg',
+  '/deckard/icon-192.png',
+  '/deckard/icon-512.png',
+  '/deckard/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', event => {

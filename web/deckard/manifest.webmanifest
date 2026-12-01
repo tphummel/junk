@@ -1,9 +1,9 @@
 {
-  "name": "day cards",
-  "short_name": "day cards",
+  "name": "Deckard",
+  "short_name": "Deckard",
   "description": "A blank card from your own template every day, saved on this device",
-  "start_url": "/day-cards/",
-  "scope": "/day-cards/",
+  "start_url": "/deckard/",
+  "scope": "/deckard/",
   "display": "standalone",
   "background_color": "#111111",
   "theme_color": "#111111",

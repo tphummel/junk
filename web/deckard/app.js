@@ -1,13 +1,13 @@
-// day cards UI: one blank card per day built from your template at local midnight. Data stays in this browser (ADR 0011):
-// days in IndexedDB, template and reminder state in localStorage, all keys prefixed "day-cards:".
+// Deckard UI: one blank card per day built from your template at local midnight. Data stays in this browser (ADR 0011):
+// days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   DEFAULT_TEMPLATE, TYPES, addDays, addEntry, ago, allItems, backupDue, buildExport, cloneTemplate, exportName, getValue, isDateKey, localOffset,
   makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, progress, removeEntry, retemplate, setValue,
   todayKey, uid,
-} from "/day-cards/logic.js";
+} from "/deckard/logic.js";
 
 const DAY = 86400000;
-const KEY = { template: "day-cards:template", last: "day-cards:lastBackupAt", remind: "day-cards:remindAfter" };
+const KEY = { template: "deckard:template", last: "deckard:lastBackupAt", remind: "deckard:remindAfter" };
 
 /** @param {() => any} fn @param {any} [dflt] */
 const safe = (fn, dflt = null) => { try { return fn(); } catch { return dflt; } };
@@ -35,7 +35,7 @@ const state = {
 let db = null;
 const openDb = () => new Promise((resolve) => {
   try {
-    const r = indexedDB.open("day-cards", 1);
+    const r = indexedDB.open("deckard", 1);
     r.onupgradeneeded = () => r.result.createObjectStore("days", { keyPath: "id" });
     r.onsuccess = () => resolve(r.result);
     r.onerror = r.onblocked = () => resolve(null);
@@ -301,7 +301,7 @@ function exportBackup() {
   render();
 }
 async function shareBackup() {
-  try { await navigator.share({ files: [backupFile()], title: "day cards backup" }); setLastBackup(); state.message = "Shared the backup."; } catch { return; }
+  try { await navigator.share({ files: [backupFile()], title: "Deckard backup" }); setLastBackup(); state.message = "Shared the backup."; } catch { return; }
   render();
 }
 /** @param {File} file */
@@ -376,7 +376,7 @@ function render() {
       h("button", { class: "ghost", "aria-label": "Next day", disabled: day >= state.today, onclick: () => openDay(addDays(day, 1)) }, "→")),
     h("div", { class: "bar", id: "bar", role: "presentation" }, h("i")),
     h("div", { class: "meta" }, h("span", { id: "pcount" }, `${filled} of ${total} done`), day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
-  ] : [h("h1", {}, "day cards")]));
+  ] : [h("h1", {}, "Deckard")]));
   $("main").replaceChildren(...[renderDay, renderHistory, renderTemplate, renderBackup][VIEWS.findIndex(([v]) => v === state.view)]().flat().filter(Boolean));
   $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; render(); window.scrollTo(0, 0); } }, n)));
   if (state.view === "day") updateProgress();

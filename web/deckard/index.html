@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>day cards</title>
+  <title>Deckard</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -89,21 +89,21 @@
     #version { display: block; text-align: center; color: var(--support); margin-top: 2rem; }
   </style>
   <meta name="theme-color" content="#111111">
-  <link rel="icon" href="/day-cards/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/day-cards/apple-touch-icon.png">
-  <link rel="manifest" href="/day-cards/manifest.webmanifest">
+  <link rel="icon" href="/deckard/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/deckard/apple-touch-icon.png">
+  <link rel="manifest" href="/deckard/manifest.webmanifest">
 </head>
 <body>
   <header id="head"></header>
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
-  <noscript>day cards needs JavaScript.</noscript>
-  <small id="version">2026-12-01T05:55:48Z</small> <!-- ADR 0010: refresh on every change to the page -->
-  <script type="module" src="/day-cards/app.js"></script>
+  <noscript>Deckard needs JavaScript.</noscript>
+  <small id="version">2026-12-01T05:57:20Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {
-        navigator.serviceWorker.register('/day-cards/sw.js', { scope: '/day-cards/' }).catch(() => {});
+        navigator.serviceWorker.register('/deckard/sw.js', { scope: '/deckard/' }).catch(() => {});
       });
     }
   </script>
