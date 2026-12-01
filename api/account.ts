@@ -6,9 +6,11 @@
 //   GET  /sessions       browse sessions; POST /sessions/:id/revoke, /sessions/revoke-all
 //   GET  /backup-codes   status; POST /backup-codes/regenerate shows the new codes once
 //   GET  /events         newest 100 login, logout and account events
+//   GET  /data           export and delete (ADR 0016); GET /data/export downloads JSON, POST /data/delete deletes the account
 import { Hono } from "hono";
 import * as store from "./auth-lib/store.ts";
 import { generateCodes, hashCode } from "./auth-lib/codes.ts";
+import { collectUserData, deleteUserData } from "./auth-lib/user-data.ts";
 import { errorText, h, notice, raw, renderPage, when, whenText } from "./auth-lib/html.ts";
 import {
   clearSessionCookie,
@@ -388,6 +390,7 @@ const KIND_LABELS: Record<string, string> = {
   passkey_renamed: "Passkey renamed",
   passkey_deactivated: "Passkey deactivated",
   passkey_verify: "Passkey identified",
+  data_exported: "Data exported",
   backup_codes_generated: "Backup codes generated",
 };
 
@@ -414,6 +417,103 @@ app.get("/events", async (c) => {
         <tbody>${rows}</tbody>
       </table></div>`,
   });
+});
+
+// ---- your data: export and delete (ADR 0016) ----
+
+app.get("/data", async (c) => {
+  const auth = await needAuth(c);
+  if (isResponse(auth)) return auth;
+  const unlockNote = auth.unlocked
+    ? ""
+    : h`<p class="muted">Unlock with a passkey on the <a href="/account/">Passkeys</a> page first.</p>`;
+  return page(c, {
+    title: "Your data",
+    auth,
+    current: "data",
+    flash: flash(c),
+    body: h`<h1>Your data</h1>
+      <h2>Export</h2>
+      <p>Download everything this site holds for <strong>${auth.user.username}</strong> as one JSON file: your account, passkey list (no keys), recent sign-in events and sessions, and the data of every app that stores things for you.
+        Passkeys and backup codes cannot be exported or restored: they are only ever checked, never held in a form you can move.</p>
+      <p><a class="button" href="/account/data/export" ${auth.unlocked ? "" : raw('aria-disabled="true" tabindex="-1"')}>Download my data</a></p>
+      ${unlockNote}
+      <h2>Delete account</h2>
+      <div class="warn">
+        <p><strong>This cannot be undone.</strong> Your account, passkeys, backup codes, sessions, events and the data of every app are deleted at once. There is no email recovery and no undo, and nobody can restore it for you.
+          Your passkeys stay on your devices but stop working here, and your username becomes free for anyone to take.
+          Download your data first if you want a copy.</p>
+      </div>
+      <form method="post" action="/account/data/delete" class="card">
+        <label for="confirm">Type your username (<strong>${auth.user.username}</strong>) to confirm</label>
+        <input id="confirm" name="confirm" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required ${auth.unlocked ? "" : raw("disabled")}>
+        <p><button class="danger" type="submit" ${auth.unlocked ? "" : raw("disabled")}>Delete my account and all my data</button></p>
+      </form>`,
+  });
+});
+
+app.get("/data/export", async (c) => {
+  const auth = await needAuth(c);
+  if (isResponse(auth)) return auth;
+  const locked = requireUnlocked(c, auth, "/account/data");
+  if (locked) return locked;
+  const now = Date.now();
+  const [passkeys, codes, events, sessions, apps] = await Promise.all([
+    store.listPasskeys(c.env.DB, auth.user.id),
+    store.backupCodeStatus(c.env.DB, auth.user.id),
+    store.listEvents(c.env.DB, auth.user.id, 10_000),
+    store.listActiveSessions(c.env.DB, auth.user.id, now, SESSION_IDLE_MS),
+    collectUserData(c.env, auth.user.id),
+  ]);
+  // Same envelope as ADR 0011: app, schema, exportedAt, settings, then the app's own keys. Times are epoch ms.
+  const body = {
+    app: "account",
+    schema: 1,
+    exportedAt: new Date(now).toISOString(),
+    settings: {},
+    user: { id: auth.user.id, username: auth.user.username, createdAt: auth.user.created_at },
+    passkeys: passkeys.map((p) => ({
+      id: p.id,
+      nickname: p.nickname,
+      status: p.deactivated_at === null ? "active" : "deactivated",
+      provider: providerName(p.aaguid),
+      deviceType: p.device_type,
+      backedUp: p.backed_up === 1,
+      createdAt: p.created_at,
+      lastUsedAt: p.last_used_at,
+      deactivatedAt: p.deactivated_at,
+    })),
+    backupCodes: codes,
+    sessions: sessions.map((s) => ({
+      method: s.method,
+      createdAt: s.created_at,
+      lastSeenAt: s.last_seen_at,
+      expiresAt: s.expires_at,
+      ip: s.ip,
+      userAgent: s.user_agent,
+    })),
+    events: events.map((e) => ({ at: e.created_at, kind: e.kind, detail: e.detail, ip: e.ip, userAgent: e.user_agent })),
+    apps,
+  };
+  await event(c, auth.user.id, "data_exported", `${Object.keys(apps).length} app sections`, now);
+  c.header("Content-Type", "application/json; charset=utf-8");
+  c.header("Content-Disposition", `attachment; filename="account-backup-${new Date(now).toISOString().slice(0, 10)}.json"`);
+  return c.body(JSON.stringify(body, null, 2));
+});
+
+app.post("/data/delete", async (c) => {
+  const auth = await needAuth(c);
+  if (isResponse(auth)) return auth;
+  const locked = requireUnlocked(c, auth, "/account/data");
+  if (locked) return locked;
+  const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+  const typed = typeof form.confirm === "string" ? form.confirm.trim().toLowerCase() : "";
+  if (typed !== auth.user.username.toLowerCase()) return c.redirect("/account/data?e=confirm", 303);
+  // Apps first: if any of them fails the account is left intact and the user can try again.
+  await deleteUserData(c.env, auth.user.id);
+  await store.deleteAccount(c.env.DB, auth.user.id);
+  clearSessionCookie(c);
+  return c.redirect("/account/login?n=deleted", 303);
 });
 
 export default app;

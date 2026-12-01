@@ -34,7 +34,7 @@ echo 'RP_ID=localhost' > .dev.vars                 # gitignored; overrides the v
 npx wrangler dev --local-upstream localhost:8787   # without this, dev rewrites the host to junk.tomhummel.com
 ```
 
-The Worker creates its own tables on the first request ([ADR 0012](adr/0012-d1-storage.md)); there is nothing to migrate by hand. Open `http://localhost:8787/account/signup`. Chrome DevTools → WebAuthn can add a virtual authenticator if you have no passkey provider. Other routes can require a signed-in user with `requireUser` from `api/auth-lib/session.ts`.
+The Worker creates its own tables on the first request ([ADR 0012](adr/0012-d1-storage.md)); there is nothing to migrate by hand. Open `http://localhost:8787/account/signup`. Chrome DevTools → WebAuthn can add a virtual authenticator if you have no passkey provider. An API can require sign-in with `app.use("*", requireUser)` as its first line ([ADR 0015](adr/0015-requiring-sign-in.md)). That is authentication only; any account passes, so authorization is up to the API.
 
 ## Working here
 

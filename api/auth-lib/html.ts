@@ -51,6 +51,7 @@ const NOTICES: Record<string, string> = {
   deactivated: "Passkey deactivated. It stays listed as a tombstone and can no longer sign in.",
   renamed: "Passkey renamed.",
   revoked: "Session ended.",
+  deleted: "Your account and all the data it held were deleted.",
   recovery: "You signed in with a backup code. This session lasts one hour: add a new passkey and deactivate any you lost.",
 };
 const ERRORS: Record<string, string> = {
@@ -58,6 +59,7 @@ const ERRORS: Record<string, string> = {
   last: "You cannot deactivate your only active passkey.",
   missing: "That item was not found.",
   nickname: "Give the passkey a name of 1 to 40 characters.",
+  confirm: "Type your username exactly to confirm deleting the account.",
 };
 
 export const notice = (key: string | undefined) => (key ? NOTICES[key] : undefined);
@@ -182,13 +184,13 @@ for (const form of document.querySelectorAll('form[data-passkey]')) {
 }
 `;
 
-export const VERSION = "2026-11-30T06:47:33Z";
+export const VERSION = "2026-11-30T07:58:01Z";
 
 export interface PageOpts {
   title: string;
   body: Raw;
   auth?: Auth | null;
-  current?: "passkeys" | "sessions" | "backup-codes" | "events";
+  current?: "passkeys" | "sessions" | "backup-codes" | "events" | "data";
   flash?: { notice?: string; error?: string };
 }
 
@@ -201,6 +203,7 @@ export function renderPage(o: PageOpts): string {
         ${link("/account/sessions", "Sessions", "sessions")}
         ${link("/account/backup-codes", "Backup codes", "backup-codes")}
         ${link("/account/events", "Events", "events")}
+        ${link("/account/data", "Your data", "data")}
         <form method="post" action="/account/logout"><button class="secondary" type="submit">Sign out (${o.auth.user.username})</button></form>
       </nav>`
     : h`<nav aria-label="Account"><a href="/">junk</a> <a href="/account/login">Sign in</a> <a href="/account/signup">Create account</a></nav>`;

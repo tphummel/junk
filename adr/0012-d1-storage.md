@@ -1,6 +1,6 @@
 # 0012: Stateful APIs store data in one D1 database
 
-- Status: Accepted
+- Status: Accepted. Per-user data must also support export and account deletion, and may live in a Durable Object per user: see [0016](0016-owner-scoped-data.md).
 - Date: 2026-11-30
 
 ## Context
