@@ -2,7 +2,7 @@
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   cardFileName, cardJson, cardMarkdown, cardText, cardYaml, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
-  INTERACTIONS, bumpInteraction, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
+  INTERACTIONS, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
 
@@ -109,6 +109,17 @@ let ready = false;
 function bump(kind) {
   if (!ready || state.view !== "day" || locked()) return; // looking at a locked card changes nothing
   const day = bumpInteraction(currentDay(), kind, Date.now());
+  if (state.days.has(day.id)) { state.days.set(day.id, day); queueSave(day, false, 2000); } else state.draft = day;
+  updateLogPanel();
+}
+
+/**
+ * Count a view of the card on screen. It is card metadata, not an edit or an interaction: it counts on locked and old cards too,
+ * leaves updatedAt alone, and does not feed the interaction counts. A past card that was never stored is not created just to count it.
+ */
+function view() {
+  if (!ready || state.view !== "day") return;
+  const day = recordView(currentDay(), Date.now());
   if (state.days.has(day.id)) { state.days.set(day.id, day); queueSave(day, false, 2000); } else state.draft = day;
   updateLogPanel();
 }
@@ -225,6 +236,7 @@ function updateLogPanel() {
   const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
   const shown = day.log.slice(-200).reverse();
   log.replaceChildren(
+    h("li", {}, h("b", {}, "Card: "), `created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
     h("li", {}, h("b", {}, "Location: "), where),
     h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
     ...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))),
@@ -474,7 +486,7 @@ function renderHistory() {
 }
 
 /** @param {string} key */
-function openDay(key) { state.key = key; state.draft = null; state.view = "day"; render(); window.scrollTo(0, 0); bump("opens"); }
+function openDay(key) { state.key = key; state.draft = null; state.view = "day"; render(); window.scrollTo(0, 0); view(); }
 
 /* ---------- template editor ---------- */
 
@@ -684,11 +696,11 @@ async function init() {
   render();
   askPersist();
   ready = true;
-  bump("opens");
+  view();
 }
 
 for (const ev of ["focus", "pageshow", "online"]) addEventListener(ev, () => db && tick());
-document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); else if (db) { tick(); bump("opens"); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); else if (db) { tick(); view(); } });
 
 // Interaction counts for the card on screen. Taps are pointerup (a touch that turns into a scroll is cancelled, so it is not a tap);
 // a scroll is one gesture, counted when scrolling goes quiet for 250 ms. Capture phase, so a tap that leaves the card still counts on it.

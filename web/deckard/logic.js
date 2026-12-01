@@ -1,7 +1,7 @@
 // Pure logic for Deckard: templates, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
 export const APP = "deckard";
-export const SCHEMA = 3; // 2: days carry an edit log; 3: days carry interaction counts and the location of the first edit (older backups still import)
+export const SCHEMA = 4; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -18,7 +18,6 @@ export const MAX_SIDES = 100;
 
 /** What is counted per card (counts only, never what was touched): times shown, taps, scroll gestures, key presses, inputs, focuses, pastes, copies. */
 export const INTERACTIONS = {
-  opens: "opened",
   taps: "taps",
   scrolls: "scrolls",
   keys: "key presses",
@@ -47,7 +46,8 @@ export const TYPES = {
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
  * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove", prev?: any, value?: any }} Edit
  * @typedef {{ lat: number, lon: number, acc?: number }} Loc
- * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[], interactions: Record<string, number>, loc?: Loc }} Day
+ * @typedef {{ views: number, lastViewedAt?: number }} Meta card metadata: bookkeeping about the card, never an edit or an interaction
+ * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[], interactions: Record<string, number>, loc?: Loc, meta: Meta }} Day
  */
 
 const WORDLE_MARCH_2023 = `march 1 zebra
@@ -211,7 +211,7 @@ export const allItems = (t) => t.sections.flatMap((s) => s.items);
 
 /** A blank day made from a template at a moment. @param {string} key @param {Template} template @param {number} now @param {number} offset @returns {Day} */
 export function makeDay(key, template, now, offset) {
-  return { id: key, date: key, createdAt: now, offset, updatedAt: now, template: cloneTemplate(template), values: {}, log: [], interactions: {} };
+  return { id: key, date: key, createdAt: now, offset, updatedAt: now, template: cloneTemplate(template), values: {}, log: [], interactions: {}, meta: { views: 0 } };
 }
 
 /** Is this value usable for the item's type? @param {Item} item @param {any} v */
@@ -319,6 +319,13 @@ export const stats = (day) => ({ richness: richness(day), edits: day.log.length 
 /** Count one interaction on a card. @param {Day} day @param {keyof typeof INTERACTIONS} kind @param {number} now @returns {Day} */
 export const bumpInteraction = (day, kind, now) => ({ ...day, updatedAt: now, interactions: { ...day.interactions, [kind]: (day.interactions[kind] || 0) + 1 } });
 
+/**
+ * Count a view of a card. Metadata only: `updatedAt`, the log, the interaction counts and richness stay as they were, so
+ * looking at a card (even a locked or old one) is never an edit and never changes which copy wins a merge.
+ * @param {Day} day @param {number} now @returns {Day}
+ */
+export const recordView = (day, now) => ({ ...day, meta: { ...day.meta, views: day.meta.views + 1, lastViewedAt: now } });
+
 /** All interactions on a card. @param {Day} day */
 export const interactionTotal = (day) => Object.values(day.interactions).reduce((a, b) => a + b, 0);
 
@@ -395,7 +402,12 @@ export function normalizeDay(d) {
     if (Number.isInteger(n) && n > 0) interactions[k] = n;
   }
   /** @type {Day} */
-  const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values, log, interactions };
+  // Schema 3 counted views as an interaction called "opens"; keep that count as the first views.
+  const views = [d.meta?.views, d.interactions?.opens].find((n) => Number.isInteger(n) && n >= 0) ?? 0;
+  /** @type {Meta} */
+  const meta = { views };
+  if (Number.isFinite(d.meta?.lastViewedAt)) meta.lastViewedAt = d.meta.lastViewedAt;
+  const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values, log, interactions, meta };
   const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc);
   if (loc) out.loc = loc;
   return out;
@@ -406,7 +418,11 @@ export function mergeDays(current, incoming) {
   const map = new Map(current.map((d) => [d.id, d]));
   for (const d of incoming) {
     const have = map.get(d.id);
-    if (!have || d.updatedAt > have.updatedAt) map.set(d.id, d);
+    if (!have) { map.set(d.id, d); continue; }
+    // The later edit wins; views only ever go up, so keep the larger count and latest view from both copies.
+    const winner = d.updatedAt > have.updatedAt ? d : have;
+    const last = Math.max(have.meta.lastViewedAt ?? 0, d.meta.lastViewedAt ?? 0);
+    map.set(d.id, { ...winner, meta: { views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
