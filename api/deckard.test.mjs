@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, isDateKey,
+  DEFAULT_TEMPLATE, INTERACTIONS, addDays, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
   richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
@@ -151,7 +151,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.template, DEFAULT_TEMPLATE);
   const out = buildExport(DEFAULT_TEMPLATE, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 2, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 3, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the template and edit logs; schema 1 backups still import", () => {
@@ -179,10 +179,40 @@ test("template-only files round-trip, and full backups can supply a template", (
   assert.equal(parseTemplateImport("{").ok, false);
 });
 
+test("interactions are counts only, and survive a backup round trip", () => {
+  let d = day();
+  assert.deepEqual(d.interactions, {});
+  for (const k of ["taps", "taps", "taps", "scrolls", "opens"]) d = bumpInteraction(d, k, T0 + 5);
+  assert.deepEqual(d.interactions, { taps: 3, scrolls: 1, opens: 1 });
+  assert.equal(interactionTotal(d), 5);
+  assert.equal(d.updatedAt, T0 + 5);
+  assert.ok(Object.keys(INTERACTIONS).includes("keys"));
+  const r = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0)));
+  assert.deepEqual(r.days[0].interactions, { taps: 3, scrolls: 1, opens: 1 });
+  const junk = normalizeDay({ ...d, interactions: { taps: -1, scrolls: 1.5, keys: 4, bogus: 9, opens: "2" } });
+  assert.deepEqual(junk.interactions, { keys: 4 });
+});
+
+test("location: rounded, validated, optional accuracy, attached once", () => {
+  assert.deepEqual(makeLoc(40.12345678, -74.98765432, 14.6), { lat: 40.123457, lon: -74.987654, acc: 15 });
+  assert.deepEqual(makeLoc(40, -74, NaN), { lat: 40, lon: -74 });
+  assert.deepEqual(makeLoc(40, -74, -1), { lat: 40, lon: -74 });
+  assert.equal(makeLoc(91, 0), null);
+  assert.equal(makeLoc(0, 181), null);
+  assert.equal(makeLoc("1", 2), null);
+  const d = withLoc(day(), makeLoc(1, 2, 3), T0 + 1);
+  assert.deepEqual(d.loc, { lat: 1, lon: 2, acc: 3 });
+  assert.equal(withLoc(d, makeLoc(9, 9), T0 + 2), d); // first edit only
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0))).days[0];
+  assert.deepEqual(back.loc, { lat: 1, lon: 2, acc: 3 });
+  assert.equal("loc" in day(), false);
+  assert.equal("loc" in normalizeDay({ ...day(), loc: { lat: "x", lon: 1 } }), false);
+});
+
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 3 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 4 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);

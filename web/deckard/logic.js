@@ -1,11 +1,23 @@
 // Pure logic for Deckard: templates, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
 export const APP = "deckard";
-export const SCHEMA = 2; // 2: days carry an edit log (schema 1 backups still import)
+export const SCHEMA = 3; // 2: days carry an edit log; 3: days carry interaction counts and the location of the first edit (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
 export const BURST_MS = 60000;
+
+/** What is counted per card (counts only, never what was touched): times shown, taps, scroll gestures, key presses, inputs, focuses, pastes, copies. */
+export const INTERACTIONS = {
+  opens: "opened",
+  taps: "taps",
+  scrolls: "scrolls",
+  keys: "key presses",
+  inputs: "inputs",
+  focuses: "focuses",
+  pastes: "pastes",
+  copies: "copies",
+};
 
 /** Item types a template can hold. */
 export const TYPES = {
@@ -23,7 +35,8 @@ export const TYPES = {
  * @typedef {{ sections: Section[] }} Template
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
  * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove", prev?: any, value?: any }} Edit
- * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[] }} Day
+ * @typedef {{ lat: number, lon: number, acc?: number }} Loc
+ * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[], interactions: Record<string, number>, loc?: Loc }} Day
  */
 
 const WORDLE_MARCH_2023 = `march 1 zebra
@@ -159,7 +172,7 @@ export const allItems = (t) => t.sections.flatMap((s) => s.items);
 
 /** A blank day made from a template at a moment. @param {string} key @param {Template} template @param {number} now @param {number} offset @returns {Day} */
 export function makeDay(key, template, now, offset) {
-  return { id: key, date: key, createdAt: now, offset, updatedAt: now, template: cloneTemplate(template), values: {}, log: [] };
+  return { id: key, date: key, createdAt: now, offset, updatedAt: now, template: cloneTemplate(template), values: {}, log: [], interactions: {} };
 }
 
 /** Is this value usable for the item's type? @param {Item} item @param {any} v */
@@ -254,6 +267,27 @@ export function richness(day) {
 /** The card's numbers: richness (characters) and edits (log length). @param {Day} day */
 export const stats = (day) => ({ richness: richness(day), edits: day.log.length });
 
+/** Count one interaction on a card. @param {Day} day @param {keyof typeof INTERACTIONS} kind @param {number} now @returns {Day} */
+export const bumpInteraction = (day, kind, now) => ({ ...day, updatedAt: now, interactions: { ...day.interactions, [kind]: (day.interactions[kind] || 0) + 1 } });
+
+/** All interactions on a card. @param {Day} day */
+export const interactionTotal = (day) => Object.values(day.interactions).reduce((a, b) => a + b, 0);
+
+/**
+ * A location for storing (ADR 0011): decimal degrees to 6 places, accuracy in whole meters, fields omitted when unusable.
+ * @param {any} lat @param {any} lon @param {any} [acc] @returns {Loc | null} null when lat/lon are not a real position
+ */
+export function makeLoc(lat, lon, acc) {
+  if (typeof lat !== "number" || typeof lon !== "number" || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return null;
+  /** @type {Loc} */
+  const loc = { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6 };
+  if (typeof acc === "number" && Number.isFinite(acc) && acc >= 0) loc.acc = Math.round(acc);
+  return loc;
+}
+
+/** Attach the first-edit location, once. @param {Day} day @param {Loc} loc @param {number} now @returns {Day} */
+export const withLoc = (day, loc, now) => (day.loc ? day : { ...day, updatedAt: now, loc });
+
 /** Does the card hold anything the user did? @param {Day} day */
 export const hasContent = (day) => day.log.length > 0 || allItems(day.template).some((i) => isFilled(i, day.values[i.id]));
 
@@ -299,7 +333,17 @@ export function normalizeDay(d) {
     if (e.value !== undefined) out.value = e.value;
     log.push(out);
   }
-  return { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values, log };
+  /** @type {Record<string, number>} */
+  const interactions = {};
+  for (const k of Object.keys(INTERACTIONS)) {
+    const n = d.interactions?.[k];
+    if (Number.isInteger(n) && n > 0) interactions[k] = n;
+  }
+  /** @type {Day} */
+  const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values, log, interactions };
+  const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc);
+  if (loc) out.loc = loc;
+  return out;
 }
 
 /** Merge two lists of days by id, keeping the later edit. Importing the same file twice changes nothing. @param {Day[]} current @param {Day[]} incoming */

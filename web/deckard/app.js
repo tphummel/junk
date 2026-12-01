@@ -2,7 +2,7 @@
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   DEFAULT_TEMPLATE, TYPES, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
-  hasContent, isDateKey, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
+  INTERACTIONS, bumpInteraction, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
 
@@ -55,12 +55,12 @@ const tx = (mode, fn) => new Promise((resolve) => {
 
 /** @type {Map<string, ReturnType<typeof setTimeout>>} */
 const timers = new Map();
-/** Save a day soon (text typing is debounced). @param {import("./logic.js").Day} day @param {boolean} [now] */
-function queueSave(day, now = false) {
+/** Save a day soon (typing is debounced). @param {import("./logic.js").Day} day @param {boolean} [now] @param {number} [delay] */
+function queueSave(day, now = false, delay = 300) {
   clearTimeout(timers.get(day.id));
   timers.delete(day.id);
   if (now) { tx("readwrite", (s) => s.put(day)); return; }
-  timers.set(day.id, setTimeout(() => { timers.delete(day.id); tx("readwrite", (s) => s.put(state.days.get(day.id) || day)); }, 300));
+  timers.set(day.id, setTimeout(() => { timers.delete(day.id); tx("readwrite", (s) => s.put(state.days.get(day.id) || day)); }, delay));
 }
 function flush() {
   for (const id of [...timers.keys()]) {
@@ -97,6 +97,47 @@ function commit(day, now = false) {
   askPersist();
   updateStats();
 }
+
+/* ---------- interaction counts and first-edit location ---------- */
+
+let ready = false;
+/** Count one interaction on the card on screen (counts only). Today's card is stored; a past card with no record yet is held in memory until its first edit. @param {keyof typeof INTERACTIONS} kind */
+function bump(kind) {
+  if (!ready || state.view !== "day") return;
+  const day = bumpInteraction(currentDay(), kind, Date.now());
+  if (state.days.has(day.id)) { state.days.set(day.id, day); queueSave(day, false, 2000); } else state.draft = day;
+  updateLogPanel();
+}
+
+/** @type {Set<string>} cards we already asked about this session, so a refusal is not retried on every edit */
+const located = new Set();
+/**
+ * Record where the first edit of a card happened (ADR 0011 item 6): only from a user edit, never on load, skipped when the browser
+ * already says no, in the background with a short timeout, and the browser's own prompt is the opt-in. Nothing leaves the device.
+ * @param {string} id the card
+ */
+async function locate(id) {
+  if (located.has(id) || !("geolocation" in navigator)) return;
+  located.add(id);
+  const perm = await navigator.permissions?.query({ name: "geolocation" }).catch(() => null);
+  if (perm?.state === "denied") return;
+  navigator.geolocation.getCurrentPosition((pos) => {
+    const loc = makeLoc(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+    const day = state.days.get(id);
+    if (!loc || !day || day.loc) return;
+    const next = withLoc(day, loc, Date.now());
+    state.days.set(id, next);
+    queueSave(next, true);
+    updateLogPanel();
+  }, () => {}, { timeout: 8000, maximumAge: 60000 });
+}
+
+/** A user edit: store it, and on a card's first edit look up where it happened. @param {import("./logic.js").Day} day @param {boolean} [now] */
+function userEdit(day, now = false) {
+  commit(day, now);
+  if (day.log.length > 0 && !day.loc) locate(day.id);
+}
+
 function ensureToday() {
   if (!state.days.has(state.today)) commit(makeDay(state.today, state.template, Date.now(), offsetNow()), true);
 }
@@ -166,19 +207,29 @@ function updateStats() {
     const s = stats(day);
     el.textContent = `Richness ${s.richness.toLocaleString()} (${plural(s.richness, "character")}) · ${plural(s.edits, "edit")}`;
   }
+  updateLogPanel();
+}
+
+/** The expander's contents: where the first edit was, interaction counts, and the edit log. Built only while it is open. */
+function updateLogPanel() {
   const log = document.getElementById("log");
-  if (log && log.parentElement?.hasAttribute("open")) { // built only while expanded
-    const shown = day.log.slice(-200).reverse();
-    log.replaceChildren(...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))));
-    if (day.log.length > shown.length) log.append(h("li", { class: "muted" }, `Showing the latest ${shown.length} of ${day.log.length} edits.`));
-    if (!shown.length) log.append(h("li", { class: "muted" }, "No edits yet."));
-  }
+  if (!log || !log.parentElement?.hasAttribute("open")) return;
+  const day = currentDay();
+  const activity = Object.entries(INTERACTIONS).filter(([k]) => day.interactions[k]).map(([k, name]) => `${day.interactions[k].toLocaleString()} ${name}`);
+  const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
+  const shown = day.log.slice(-200).reverse();
+  log.replaceChildren(
+    h("li", {}, h("b", {}, "Location: "), where),
+    h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
+    ...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))),
+    day.log.length > shown.length && h("li", { class: "muted" }, `Showing the latest ${shown.length} of ${day.log.length} edits.`),
+    !shown.length && h("li", { class: "muted" }, "No edits yet."));
 }
 
 /** @param {import("./logic.js").Item} item */
 function renderItem(item) {
   const get = () => getValue(currentDay(), item);
-  const set = (/** @type {any} */ v, /** @type {boolean} */ immediate = true) => commit(editValue(currentDay(), item, v, Date.now(), offsetNow()), immediate);
+  const set = (/** @type {any} */ v, /** @type {boolean} */ immediate = true) => userEdit(editValue(currentDay(), item, v, Date.now(), offsetNow()), immediate);
   const name = h("div", { class: "label" }, label(item));
   switch (item.type) {
     case "text": {
@@ -209,14 +260,14 @@ function renderItem(item) {
         const input = h("input", { type: "text", placeholder: "Add an entry", "aria-label": "New entry for " + label(item) });
         const add = () => {
           if (!input.value.trim()) return;
-          commit(addEntry(currentDay(), item, input.value, Date.now(), offsetNow()), true);
+          userEdit(addEntry(currentDay(), item, input.value, Date.now(), offsetNow()), true);
           draw();
           /** @type {HTMLElement} */ (box.querySelector("input[type=text]")).focus();
         };
         input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
         box.replaceChildren(name.cloneNode(true),
           ...get().map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, h("time", {}, fmtTime(e)), h("span", {}, e.text),
-            h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, onclick: () => { commit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw(); } }, "✕"))),
+            h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, onclick: () => { userEdit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw(); } }, "✕"))),
           h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")));
       };
       draw();
@@ -243,7 +294,7 @@ function renderDay() {
     backupBanner(),
     day.template.sections.map((s) => h("section", { class: "section" }, s.title && h("h2", {}, s.title), s.items.map(renderItem))),
     !allItems(day.template).length && h("p", { class: "muted" }, "This template is empty. Add sections and items under Template."),
-    h("details", { class: "logbox", ontoggle: updateStats }, h("summary", {}, "Edit log"), h("ul", { id: "log", class: "log" })),
+    h("details", { class: "logbox", ontoggle: updateLogPanel }, h("summary", {}, "Edit log"), h("ul", { id: "log", class: "log" })),
   ];
 }
 
@@ -265,7 +316,7 @@ function renderHistory() {
 }
 
 /** @param {string} key */
-function openDay(key) { state.key = key; state.draft = null; state.view = "day"; render(); window.scrollTo(0, 0); }
+function openDay(key) { state.key = key; state.draft = null; state.view = "day"; render(); window.scrollTo(0, 0); bump("opens"); }
 
 /* ---------- template editor ---------- */
 
@@ -412,6 +463,7 @@ function renderBackup() {
   return [
     h("h2", {}, "Backup"),
     h("p", { class: "muted" }, "Your cards live only in this browser. Nothing is uploaded; export and import happen on this device."),
+    h("p", { class: "muted" }, "Each card also keeps counts of your taps, scrolls and key presses (never what you touched), and the first time you edit a card Deckard asks your browser for your location and stores it with that card. It stays on this device and appears only in the backup files you export. If you decline, nothing is recorded."),
     state.message && h("p", { role: "status", class: "banner" }, state.message),
     h("div", { class: "section" },
       h("h3", {}, "Everything"),
@@ -470,9 +522,24 @@ async function init() {
   tick();
   render();
   askPersist();
+  ready = true;
+  bump("opens");
 }
 
 for (const ev of ["focus", "pageshow", "online"]) addEventListener(ev, () => db && tick());
-document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); else if (db) tick(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); else if (db) { tick(); bump("opens"); } });
+
+// Interaction counts for the card on screen. Taps are pointerup (a touch that turns into a scroll is cancelled, so it is not a tap);
+// a scroll is one gesture, counted when scrolling goes quiet for 250 ms. Capture phase, so a tap that leaves the card still counts on it.
+const watch = (/** @type {string} */ type, /** @type {keyof typeof INTERACTIONS} */ kind) => document.addEventListener(type, () => bump(kind), { capture: true, passive: true });
+watch("pointerup", "taps");
+watch("keydown", "keys");
+watch("input", "inputs");
+watch("focusin", "focuses");
+watch("paste", "pastes");
+watch("copy", "copies");
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let scrollQuiet;
+document.addEventListener("scroll", () => { clearTimeout(scrollQuiet); scrollQuiet = setTimeout(() => bump("scrolls"), 250); }, { capture: true, passive: true });
 addEventListener("pagehide", flush);
 init();
