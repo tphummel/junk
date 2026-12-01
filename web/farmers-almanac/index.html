@@ -56,10 +56,10 @@
   </form>
   <p id="status"></p>
   <table id="almanac" hidden>
-    <thead><tr><th>date</th><th>day</th><th>sunrise</th><th>sunset</th></tr></thead>
+    <thead><tr><th>date</th><th>day</th><th>sunrise</th><th>sunset</th><th>daylight</th></tr></thead>
     <tbody></tbody>
   </table>
-  <small id="version">2026-12-01T23:16:43Z</small>
+  <small id="version">2026-12-01T23:17:46Z</small>
   <script type="module">
     import { sunTimes, daysOfYear } from "./sun.js";
 
@@ -71,6 +71,10 @@
     const fmtTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
     const fmtDay = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
     const fmtMonth = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
+    const fmtLen = (ms) => {
+      const min = Math.round(ms / 60000);
+      return `${Math.floor(min / 60)}h ${pad(min % 60)}m`;
+    };
     const pad = (n) => String(n).padStart(2, "0");
 
     function render({ lat, lon }) {
@@ -86,7 +90,7 @@
           const hdr = tbody.insertRow();
           hdr.className = "month";
           const cell = hdr.insertCell();
-          cell.colSpan = 4;
+          cell.colSpan = 5;
           cell.textContent = fmtMonth.format(Date.UTC(y, m, d));
         }
         const s = sunTimes(y, m, d, lat, lon);
@@ -97,6 +101,7 @@
         row.insertCell().textContent = day;
         row.insertCell().textContent = s.sunrise ? fmtTime.format(s.sunrise) : none;
         row.insertCell().textContent = s.sunset ? fmtTime.format(s.sunset) : none;
+        row.insertCell().textContent = s.sunrise ? fmtLen(s.sunset - s.sunrise) : s.polar === "day" ? "24h 00m" : "0h 00m";
         if (day === "Sun") row.className = "sun";
         if (`${y}-${m}-${d}` === todayKey) { row.classList.add("today"); todayRow = row; }
       }
