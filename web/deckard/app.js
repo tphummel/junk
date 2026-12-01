@@ -1,7 +1,7 @@
 // Deckard UI: one blank card per day built from your template at local midnight. Data stays in this browser (ADR 0011):
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  DEFAULT_SIDES, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
+  DEFAULT_SIDES, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
   INTERACTIONS, bumpInteraction, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
@@ -195,7 +195,7 @@ function describe(e) {
   if (e.kind === "add") return `added “${snip(e.value?.text || "")}”`;
   if (e.kind === "remove") return `removed “${snip(e.prev?.text || "")}”`;
   if (e.type === "checkbox") return e.value ? "checked" : "unchecked";
-  if (e.type === "multi") return e.value?.length ? `now: ${snip(e.value.join(", "))}` : "cleared";
+  if (e.type === "multi" || e.type === "tags") return e.value?.length ? `now: ${snip(e.value.join(", "))}` : "cleared";
   if (e.type === "single") return e.value ? `chose “${snip(e.value)}”` : "cleared";
   return e.value ? `${[...(e.prev || "")].length} → ${plural([...e.value].length, "character")}: “${snip(e.value)}”` : "cleared";
 }
@@ -225,6 +225,50 @@ function updateLogPanel() {
     ...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))),
     day.log.length > shown.length && h("li", { class: "muted" }, `Showing the latest ${shown.length} of ${day.log.length} edits.`),
     !shown.length && h("li", { class: "muted" }, "No edits yet."));
+}
+
+/** Multi select whose options you grow from the card. New options join the template (so tomorrow has them) and this card; removing one only
+ * takes it off the list, never out of a card where it was picked (so a picked option has no remove button). @param {import("./logic.js").Item} item */
+function renderTags(item) {
+  const box = h("div", { class: "item", role: "group", "aria-label": label(item) });
+  let editing = false;
+  const picked = () => getValue(currentDay(), item);
+  const options = () => {
+    const mine = allItems(currentDay().template).find((i) => i.id === item.id);
+    return [...new Set([...(mine?.choices || item.choices || []), ...picked()])];
+  };
+  /** Change the option list on the template (for new days) and on this card. @param {(c: string[]) => string[]} change */
+  const reshape = (change) => {
+    const mine = allItems(currentDay().template).find((i) => i.id === item.id);
+    const inTemplate = allItems(state.template).find((i) => i.id === item.id);
+    if (inTemplate) { inTemplate.choices = change(inTemplate.choices || []); lsSet(KEY.template, JSON.stringify(state.template)); }
+    return setChoices(currentDay(), item.id, change(mine?.choices || []), Date.now());
+  };
+  const draw = () => {
+    const input = h("input", { type: "text", placeholder: "New option", "aria-label": "New option for " + label(item) });
+    const add = () => {
+      if (!input.value.trim()) return;
+      const text = input.value;
+      const day = reshape((c) => addChoice(c, text));
+      const pick = canonChoice(options(), text);
+      const now = picked().includes(pick) ? day : editValue(day, item, [...picked(), pick], Date.now(), offsetNow());
+      userEdit(now, true);
+      draw();
+      /** @type {HTMLElement} */ (box.querySelector("input[type=text]")).focus();
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+    box.replaceChildren(h("div", { class: "label" }, label(item)),
+      ...options().map((c) => h("div", { class: "row" },
+        h("label", { class: "choice", style: "flex:1" }, h("input", {
+          type: "checkbox", checked: picked().includes(c),
+          onchange: (/** @type {any} */ e) => { userEdit(editValue(currentDay(), item, e.target.checked ? [...picked().filter((x) => x !== c), c] : picked().filter((x) => x !== c), Date.now(), offsetNow()), true); draw(); },
+        }), c),
+        editing && !picked().includes(c) && h("button", { class: "ghost small", "aria-label": "Remove option " + c, onclick: () => { commit(reshape((l) => l.filter((x) => x !== c)), true); draw(); } }, "✕"))),
+      h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
+      options().length > 0 && h("button", { class: "ghost small", style: "margin-top:.5rem", "aria-pressed": String(editing), onclick: () => { editing = !editing; draw(); } }, editing ? "Done" : "Remove options"));
+  };
+  draw();
+  return box;
 }
 
 const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
@@ -308,6 +352,7 @@ function renderItem(item) {
           onchange: (/** @type {any} */ e) => set(e.target.checked ? [...get().filter((/** @type {string} */ x) => x !== c), c] : get().filter((/** @type {string} */ x) => x !== c)),
         }), c)));
     case "dice": return renderDice(item);
+    case "tags": return renderTags(item);
     case "entries": {
       const box = h("div", { class: "item" });
       const draw = () => {
@@ -391,12 +436,12 @@ function renderTemplate() {
           h("input", { type: "text", value: it.label, "aria-label": "Item label", placeholder: "Item label", oninput: (/** @type {any} */ e) => { it.label = e.target.value; change(false); } }),
           h("select", { "aria-label": "Item type", onchange: (/** @type {any} */ e) => {
             it.type = e.target.value;
-            if ((it.type === "single" || it.type === "multi") && !it.choices) it.choices = [];
+            if (hasChoices(it.type) && !it.choices) it.choices = [];
             if (it.type === "note" && it.text == null) it.text = "";
             if (it.type === "dice" && !it.sides) it.sides = DEFAULT_SIDES;
             change();
           } }, Object.entries(TYPES).map(([v, n]) => h("option", { value: v, selected: v === it.type }, n)))),
-        (it.type === "single" || it.type === "multi") && h("textarea", { "aria-label": "Choices, one per line", placeholder: "Choices, one per line", value: (it.choices || []).join("\n"),
+        hasChoices(it.type) && h("textarea", { "aria-label": it.type === "tags" ? "Starting options, one per line" : "Choices, one per line", placeholder: it.type === "tags" ? "Starting options, one per line (you can add more from the card)" : "Choices, one per line", value: (it.choices || []).join("\n"),
           oninput: (/** @type {any} */ e) => { it.choices = parseChoices(e.target.value); change(false); } }),
         it.type === "dice" && h("label", { class: "muted" }, "Sides ", h("input", { type: "number", min: 2, max: MAX_SIDES, step: 1, value: it.sides || DEFAULT_SIDES, style: "width:5rem",
           oninput: (/** @type {any} */ e) => { const n = Math.round(Number(e.target.value)); if (n >= 2 && n <= MAX_SIDES) { it.sides = n; change(false); } } })),

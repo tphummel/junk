@@ -28,6 +28,7 @@ export const TYPES = {
   single: "Single choice",
   multi: "Multi select",
   entries: "Multi entry",
+  tags: "Multi select, add options as you go",
   dice: "Dice roll fidget",
   note: "Reference note",
 };
@@ -101,11 +102,32 @@ export const DEFAULT_TEMPLATE = {
         { id: "done", type: "entries", label: "✅ Done's that weren't captured anywhere else?" },
         { id: "think", type: "entries", label: "🤔 I've Been Thinking About" },
         { id: "learn", type: "entries", label: "👨‍🎓 What Did I Learn Today?" },
+        { id: "tags", type: "tags", label: "🏷️ Tags for today", choices: [] },
         { id: "note", type: "text", label: "🔰 Anything else of note?" },
       ],
     },
+    { id: "fidget", title: "🎲 Fidget", items: [{ id: "die", type: "dice", label: "🎲 Roll", sides: 6 }] },
   ],
 };
+
+/** Item types that offer a list of options. @param {string} type */
+export const hasChoices = (type) => type === "single" || type === "multi" || type === "tags";
+
+/** The option list with `text` added, unless it is blank or already there (ignoring case). @param {string[]} choices @param {string} text */
+export function addChoice(choices, text) {
+  const t = text.trim();
+  return !t || choices.some((c) => c.toLowerCase() === t.toLowerCase()) ? choices : [...choices, t];
+}
+
+/** The option that `text` means: the existing spelling if there is one. @param {string[]} choices @param {string} text */
+export const canonChoice = (choices, text) => choices.find((c) => c.toLowerCase() === text.trim().toLowerCase()) ?? text.trim();
+
+/** Give one item of a card a new option list, leaving the template and every value alone. @param {Day} day @param {string} itemId @param {string[]} choices @param {number} now @returns {Day} */
+export function setChoices(day, itemId, choices, now) {
+  const template = cloneTemplate(day.template);
+  for (const it of allItems(template)) if (it.id === itemId) it.choices = choices;
+  return { ...day, updatedAt: now, template };
+}
 
 /** @returns {string} */
 export const uid = () => globalThis.crypto.randomUUID();
@@ -161,7 +183,7 @@ export function normalizeTemplate(t) {
       if (!it || typeof it !== "object" || !(it.type in TYPES)) continue;
       /** @type {Item} */
       const item = { id: freshId(it.id), type: it.type, label: str(it.label) };
-      if (it.type === "single" || it.type === "multi") item.choices = parseChoices((Array.isArray(it.choices) ? it.choices : []).filter((c) => typeof c === "string").join("\n"));
+      if (hasChoices(it.type)) item.choices = parseChoices((Array.isArray(it.choices) ? it.choices : []).filter((c) => typeof c === "string").join("\n"));
       if (it.type === "dice") item.sides = Number.isInteger(it.sides) && it.sides >= 2 && it.sides <= MAX_SIDES ? it.sides : DEFAULT_SIDES;
       if (it.type === "note") item.text = typeof it.text === "string" ? it.text : "";
       items.push(item);
@@ -185,7 +207,7 @@ function fits(item, v) {
     case "text": return typeof v === "string";
     case "checkbox": return typeof v === "boolean";
     case "single": return typeof v === "string";
-    case "multi": return Array.isArray(v) && v.every((x) => typeof x === "string");
+    case "multi": case "tags": return Array.isArray(v) && v.every((x) => typeof x === "string");
     case "entries": case "dice": return Array.isArray(v);
     default: return false;
   }
@@ -195,7 +217,7 @@ function fits(item, v) {
 export function getValue(day, item) {
   const v = day.values[item.id];
   if (v !== undefined && fits(item, v)) return v;
-  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "entries" || item.type === "dice" ? [] : "";
+  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "tags" || item.type === "entries" || item.type === "dice" ? [] : "";
 }
 
 /** Has the user put anything in this item? @param {Item} item @param {any} v */

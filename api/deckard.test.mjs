@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, INTERACTIONS, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_TEMPLATE, INTERACTIONS, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
   richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
@@ -240,6 +240,34 @@ test("rollDie covers every face, and only those", () => {
   assert.equal(rollDie(20, () => 0.5), 11);
   const seen = new Set(Array.from({ length: 2000 }, () => rollDie(6)));
   assert.deepEqual([...seen].sort(), [1, 2, 3, 4, 5, 6]);
+});
+
+test("the starting template ends with a die and has an add-as-you-go tag item", () => {
+  const sections = DEFAULT_TEMPLATE.sections;
+  assert.equal(sections.at(-1).items.at(-1).type, "dice");
+  assert.equal(sections.at(-1).items.at(-1).sides, 6);
+  assert.ok(allItems(DEFAULT_TEMPLATE).some((i) => i.type === "tags"));
+  assert.deepEqual(normalizeTemplate(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE); // survives a round trip unchanged
+});
+
+test("tags: options can be added on the fly, are stored per card, and picked values survive", () => {
+  assert.deepEqual(addChoice(["a"], "  b "), ["a", "b"]);
+  assert.deepEqual(addChoice(["Work"], "work"), ["Work"]); // same option, ignoring case
+  assert.deepEqual(addChoice(["a"], "   "), ["a"]);
+  assert.equal(canonChoice(["Work"], " WORK "), "Work");
+  assert.equal(canonChoice(["Work"], "play"), "play");
+  const tags = item("tags");
+  let d = day();
+  d = setChoices(d, "tags", ["Work", "Rest"], T0 + 1);
+  assert.deepEqual(allItems(d.template).find((i) => i.id === "tags").choices, ["Work", "Rest"]);
+  assert.deepEqual(item("tags").choices, []); // the shared template is untouched
+  d = editValue(d, allItems(d.template).find((i) => i.id === "tags"), ["Rest"], T0 + 2, 0);
+  assert.deepEqual(d.values.tags, ["Rest"]);
+  assert.equal(d.log[0].type, "tags");
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0))).days[0];
+  assert.deepEqual(allItems(back.template).find((i) => i.id === "tags").choices, ["Work", "Rest"]);
+  assert.deepEqual(back.values.tags, ["Rest"]);
+  assert.deepEqual(getValue(day(), tags), []);
 });
 
 test("parseImport rejects bad files and drops bad days", () => {
