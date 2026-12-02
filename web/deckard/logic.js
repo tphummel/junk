@@ -1,7 +1,7 @@
-// Pure logic for Deckard: templates, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
+// Pure logic for Deckard: schemas, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
 export const APP = "deckard";
-export const SCHEMA = 10; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts (older backups still import)
+export const FORMAT = 11; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the schema (it was the template) and each card notes its schema's id (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -87,7 +87,7 @@ export const INTERACTIONS = {
   copies: "copies",
 };
 
-/** Item types a template can hold. */
+/** Item types a schema can hold. */
 export const TYPES = {
   line: "Single line",
   text: "Text area",
@@ -104,18 +104,18 @@ export const TYPES = {
 /**
  * @typedef {{ id: string, type: keyof typeof TYPES, label: string, choices?: string[], text?: string, sides?: number }} Item
  * @typedef {{ id: string, title: string, items: Item[] }} Section
- * @typedef {{ sections: Section[] }} Template
+ * @typedef {{ sections: Section[] }} Schema
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
  * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove", prev?: any, value?: any }} Edit
  * @typedef {{ lat: number, lon: number, acc?: number }} Loc
  * @typedef {{ added: number, deleted: number, ms: number, lastAt?: number }} Typing characters typed and deleted, the time spent typing, and when the last typing edit was
  * @typedef {{ at: number, via: "backup" | "card", source?: keyof typeof ORIGINS }} ImportLayer one import of a card: when, from what kind of file, and what the file said its source was
- * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number> }} Meta card metadata: bookkeeping about how the card was used, never an edit
- * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, template: Template, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
+ * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number>, schemaId?: string }} Meta card metadata: bookkeeping about how the card was used, never an edit
+ * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, schema: Schema, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
  */
 
-/** The starting template: a small version of the author's Notion daily page. Every id is fixed so the default is stable. @type {Template} */
-export const DEFAULT_TEMPLATE = {
+/** The starting schema: a small version of the author's Notion daily page. Every id is fixed so the default is stable. @type {Schema} */
+export const DEFAULT_SCHEMA = {
   sections: [
     { id: "scratch", title: "✏️ Scratch Area", items: [{ id: "scratch-text", type: "text", label: "Scratch" }] },
     {
@@ -159,11 +159,11 @@ export function addChoice(choices, text) {
 /** The option that `text` means: the existing spelling if there is one. @param {string[]} choices @param {string} text */
 export const canonChoice = (choices, text) => choices.find((c) => c.toLowerCase() === text.trim().toLowerCase()) ?? text.trim();
 
-/** Give one item of a card a new option list, leaving the template and every value alone. @param {Day} day @param {string} itemId @param {string[]} choices @param {number} now @returns {Day} */
+/** Give one item of a card a new option list, leaving the schema and every value alone. @param {Day} day @param {string} itemId @param {string[]} choices @param {number} now @returns {Day} */
 export function setChoices(day, itemId, choices, now) {
-  const template = cloneTemplate(day.template);
-  for (const it of allItems(template)) if (it.id === itemId) it.choices = choices;
-  return { ...day, updatedAt: now, template };
+  const schema = cloneSchema(day.schema);
+  for (const it of allItems(schema)) if (it.id === itemId) it.choices = choices;
+  return { ...withSchema(day, schema), updatedAt: now };
 }
 
 /** @returns {string} */
@@ -185,8 +185,36 @@ export const isDateKey = (key) =>
 /** @param {string} key @param {number} n */
 export const addDays = (key, n) => new Date(Date.parse(key + "T00:00:00Z") + n * DAY_MS).toISOString().slice(0, 10);
 
-/** @param {Template} t @returns {Template} */
-export const cloneTemplate = (t) => JSON.parse(JSON.stringify(t));
+/** @param {Schema} t @returns {Schema} */
+export const cloneSchema = (t) => JSON.parse(JSON.stringify(t));
+
+/** A fast 53-bit string hash (cyrb53). Not for security; it only has to tell different schemas apart. @param {string} str */
+function hash53(str) {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
+/**
+ * The identifier of a schema: 12 hex digits worked out from everything that shapes a card (each section's and item's id, title, label, type,
+ * options, reference text and die size, in order). The same schema always gives the same id, and any change to it gives a new one, so two
+ * days with the same id have an identical schema and two with different ids do not, with nothing to remember to update.
+ * @param {Schema} schema
+ */
+export function schemaId(schema) {
+  const canon = JSON.stringify(schema.sections.map((s) => [s.id, s.title, s.items.map((i) => [i.id, i.type, i.label, i.choices ?? null, i.text ?? null, i.sides ?? null])]));
+  return hash53(canon).toString(16).padStart(14, "0").slice(-12);
+}
+
+/** Put a schema on a day, and note its id in the day's metadata. @param {Day} day @param {Schema} schema @returns {Day} */
+const withSchema = (day, schema) => ({ ...day, schema: cloneSchema(schema), meta: { ...day.meta, schemaId: schemaId(schema) } });
 
 /** @param {any} v */
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -195,10 +223,10 @@ const str = (v) => (typeof v === "string" ? v.trim() : "");
 export const parseChoices = (text) => [...new Set(String(text).split("\n").map((s) => s.trim()).filter(Boolean))];
 
 /**
- * Validate and repair a template. Missing or duplicate ids get new ones; bad items are dropped.
- * @param {any} t @returns {Template | null} null when there is nothing usable
+ * Validate and repair a schema. Missing or duplicate ids get new ones; bad items are dropped.
+ * @param {any} t @returns {Schema | null} null when there is nothing usable
  */
-export function normalizeTemplate(t) {
+export function normalizeSchema(t) {
   if (!t || typeof t !== "object" || !Array.isArray(t.sections)) return null;
   const seen = new Set();
   /** @param {any} id */
@@ -227,12 +255,12 @@ export function normalizeTemplate(t) {
   return { sections };
 }
 
-/** Every item of a template, in order. @param {Template} t */
+/** Every item of a schema, in order. @param {Schema} t */
 export const allItems = (t) => t.sections.flatMap((s) => s.items);
 
-/** A blank day made from a template at a moment. @param {string} key @param {Template} template @param {number} now @param {number} offset @returns {Day} */
-export function makeDay(key, template, now, offset) {
-  return { id: key, date: key, createdAt: now, offset, updatedAt: now, template: cloneTemplate(template), values: {}, log: [], meta: { views: 0, interactions: {} } };
+/** A blank day made from a schema at a moment. @param {string} key @param {Schema} schema @param {number} now @param {number} offset @returns {Day} */
+export function makeDay(key, schema, now, offset) {
+  return withSchema({ id: key, date: key, createdAt: now, offset, updatedAt: now, schema, values: {}, log: [], meta: { views: 0, interactions: {} } }, schema);
 }
 
 /** Is this value usable for the item's type? @param {Item} item @param {any} v */
@@ -387,7 +415,7 @@ export function addAttention(day, today, ms, px) {
 /** Characters the user has typed into this day: free text plus every entry (notes, choices and checkboxes add nothing). @param {Day} day */
 export function richness(day) {
   let n = 0;
-  for (const item of allItems(day.template)) {
+  for (const item of allItems(day.schema)) {
     const v = getValue(day, item);
     if (item.type === "text" || item.type === "line") n += chars(v);
     else if (item.type === "entries") for (const e of v) n += chars(e.text);
@@ -427,10 +455,10 @@ export function makeLoc(lat, lon, acc) {
 export const withLoc = (day, loc, now) => (day.loc ? day : { ...day, updatedAt: now, loc });
 
 /** Does the card hold anything the user did? @param {Day} day */
-export const hasContent = (day) => day.log.length > 0 || allItems(day.template).some((i) => isFilled(i, day.values[i.id]));
+export const hasContent = (day) => day.log.length > 0 || allItems(day.schema).some((i) => isFilled(i, day.values[i.id]));
 
-/** Swap in a new template for a day, keeping every stored value. @param {Day} day @param {Template} template @param {number} now @returns {Day} */
-export const retemplate = (day, template, now) => ({ ...day, updatedAt: now, template: cloneTemplate(template) });
+/** Swap in a new schema for a day, keeping every stored value. @param {Day} day @param {Schema} schema @param {number} now @returns {Day} */
+export const reschema = (day, schema, now) => ({ ...withSchema(day, schema), updatedAt: now });
 
 /** Move array item `i` by `delta`; out-of-range moves return a copy. @template T @param {T[]} arr @param {number} i @param {number} delta */
 export function move(arr, i, delta) {
@@ -442,20 +470,21 @@ export function move(arr, i, delta) {
 }
 
 /**
- * Validate and repair a day from a backup. A day with no template of its own uses `fallbackTemplate`; a day with no provenance of its own
+ * Validate and repair a day from a backup. A day with no schema of its own uses `fallbackSchema`; a day with no provenance of its own
  * takes `source` (a key of ORIGINS).
- * @param {any} d @param {Template | null} [fallbackTemplate] @param {string} [source] @returns {Day | null}
+ * @param {any} d @param {Schema | null} [fallbackSchema] @param {string} [source] @returns {Day | null}
  */
-export function normalizeDay(d, fallbackTemplate = null, source = undefined) {
+export function normalizeDay(d, fallbackSchema = null, source = undefined) {
   if (!d || typeof d !== "object" || !isDateKey(d.id)) return null;
-  const template = normalizeTemplate(d.template) || (fallbackTemplate ? cloneTemplate(fallbackTemplate) : null);
-  if (!template) return null;
+  // Older backups called the schema `template`.
+  const schema = normalizeSchema(d.schema) || normalizeSchema(d.template) || (fallbackSchema ? cloneSchema(fallbackSchema) : null);
+  if (!schema) return null;
   const num = (/** @type {any} */ n, /** @type {number} */ dflt) => (Number.isFinite(n) ? n : dflt);
   const createdAt = num(d.createdAt, Date.parse(d.id + "T00:00:00Z"));
   /** @type {Record<string, any>} */
   const values = {};
   const raw = d.values && typeof d.values === "object" ? d.values : {};
-  for (const item of allItems(template)) {
+  for (const item of allItems(schema)) {
     let v = raw[item.id];
     if (v === undefined) continue;
     if (item.type === "entries" && Array.isArray(v)) {
@@ -484,21 +513,21 @@ export function normalizeDay(d, fallbackTemplate = null, source = undefined) {
   /** @type {Record<string, number>} */
   const interactions = {};
   for (const k of Object.keys(INTERACTIONS)) {
-    const n = (d.meta?.interactions ?? d.interactions)?.[k]; // schema 3 and 4 kept the counts on the card itself
+    const n = (d.meta?.interactions ?? d.interactions)?.[k]; // format 3 and 4 kept the counts on the card itself
     if (Number.isInteger(n) && n > 0) interactions[k] = n;
   }
   /** @type {Day} */
-  // Schema 3 counted views as an interaction called "opens"; keep that count as the first views.
+  // Format 3 counted views as an interaction called "opens"; keep that count as the first views.
   const views = [d.meta?.views, d.interactions?.opens].find((n) => Number.isInteger(n) && n >= 0) ?? 0;
   /** @type {Meta} */
-  const meta = { views, interactions };
+  const meta = { views, interactions, schemaId: schemaId(schema) }; // always worked out from the schema itself, never trusted from the file
   if (Number.isFinite(d.meta?.lastViewedAt)) meta.lastViewedAt = d.meta.lastViewedAt;
   // The card's own provenance wins, then the file's `source` (how a Notion-shaped file says where its cards came from); failing both,
   // work it out from when the first edit happened.
   const valid = (/** @type {any} */ o) => typeof o === "string" && Object.hasOwn(ORIGINS, o);
   const origin = valid(d.meta?.origin) ? d.meta.origin : valid(source) ? source : log[0] ? originOf(d.id, log[0].at, log[0].offset) : undefined;
   if (origin) meta.origin = origin;
-  // The import history. (Schema 7 kept just the time of the latest import; that becomes its one layer.)
+  // The import history. (Format 7 kept just the time of the latest import; that becomes its one layer.)
   /** @type {ImportLayer[]} */
   const layers = (Array.isArray(d.meta?.imports) ? d.meta.imports : [])
     .filter((/** @type {any} */ l) => l && Number.isFinite(l.at) && (l.via === "backup" || l.via === "card"))
@@ -517,7 +546,7 @@ export function normalizeDay(d, fallbackTemplate = null, source = undefined) {
     meta.typing = { added: count(ty.added), deleted: count(ty.deleted), ms: count(ty.ms) };
     if (Number.isFinite(ty.lastAt)) meta.typing.lastAt = ty.lastAt;
   }
-  const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), template, values, log, meta };
+  const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), schema, values, log, meta };
   const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc);
   if (loc) out.loc = loc;
   return out;
@@ -547,26 +576,49 @@ export function mergeDays(current, incoming) {
     for (const [k, n] of Object.entries(d.meta.inputTypes ?? {})) inputTypes[k] = Math.max(inputTypes[k] || 0, n);
     const [ta, tb] = [have.meta.typing, d.meta.typing];
     const typing = ta || tb ? { added: most(ta?.added, tb?.added), deleted: most(ta?.deleted, tb?.deleted), ms: most(ta?.ms, tb?.ms), ...(ta?.lastAt || tb?.lastAt ? { lastAt: most(ta?.lastAt, tb?.lastAt) } : {}) } : undefined;
-    map.set(d.id, { ...winner, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) } });
+    map.set(d.id, { ...winner, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) , ...(winner.meta.schemaId ? { schemaId: winner.meta.schemaId } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
-/** The one backup file format (ADR 0011). @param {Template} template @param {Day[]} days @param {number} now */
-export function buildExport(template, days, now) {
-  return { app: APP, schema: SCHEMA, exportedAt: new Date(now).toISOString(), settings: { template }, days };
+/**
+ * The schemas in use across days: each id, how many days have it, and the first and last of those days, the most recently used first. Days
+ * with the same id have an identical schema.
+ * @param {Day[]} days @returns {{ id: string, count: number, first: string, last: string }[]}
+ */
+export function schemaGroups(days) {
+  /** @type {Map<string, { id: string, count: number, first: string, last: string }>} */
+  const groups = new Map();
+  for (const d of days) {
+    const id = d.meta.schemaId;
+    if (!id) continue;
+    const g = groups.get(id) ?? { id, count: 0, first: d.id, last: d.id };
+    g.count++;
+    if (d.id < g.first) g.first = d.id;
+    if (d.id > g.last) g.last = d.id;
+    groups.set(id, g);
+  }
+  return [...groups.values()].sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : a.id < b.id ? -1 : 1));
+}
+
+/** A hue (0 to 359) taken from a schema id, so days with the same schema can share a color. @param {string} id */
+export const schemaHue = (id) => parseInt(id.slice(0, 4), 16) % 360;
+
+/** The one backup file format (ADR 0011). @param {Schema} schema @param {Day[]} days @param {number} now */
+export function buildExport(schema, days, now) {
+  return { app: APP, schema: FORMAT, exportedAt: new Date(now).toISOString(), settings: { schema }, days };
 }
 
 /** @param {number} now */
 export const exportName = (now) => `${APP}-backup-${new Date(now).toISOString().slice(0, 10)}.json`;
 
 /**
- * Check a backup file before anything is written. Days that leave out a template use the file's, then `currentTemplate`; days with no
+ * Check a backup file before anything is written. Days that leave out a schema use the file's, then `currentSchema`; days with no
  * provenance take the file's top-level `source` (for example "notion").
- * @param {string} text @param {Template | null} [currentTemplate]
- * @returns {{ ok: true, template: Template | null, days: Day[], dropped: number, via: "backup" | "card", source?: keyof typeof ORIGINS } | { ok: false, error: string }}
+ * @param {string} text @param {Schema | null} [currentSchema]
+ * @returns {{ ok: true, schema: Schema | null, days: Day[], dropped: number, via: "backup" | "card", source?: keyof typeof ORIGINS } | { ok: false, error: string }}
  */
-export function parseImport(text, currentTemplate = null) {
+export function parseImport(text, currentSchema = null) {
   let data;
   try {
     data = JSON.parse(text);
@@ -574,28 +626,28 @@ export function parseImport(text, currentTemplate = null) {
     return { ok: false, error: "That file is not valid JSON." };
   }
   if (!data || typeof data !== "object" || data.app !== APP) return { ok: false, error: `That is not a ${APP} backup.` };
-  if (data.kind === "template") return { ok: false, error: "That file holds only a template. Use Import template." };
-  if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: "That backup has no valid schema number." };
-  if (data.schema > SCHEMA) return { ok: false, error: `That backup is from a newer version (schema ${data.schema}); this page knows schema ${SCHEMA}.` };
+  if (data.kind === "schema" || data.kind === "template") return { ok: false, error: "That file holds only a schema. Use Import schema." };
+  if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: "That backup has no valid format number." };
+  if (data.schema > FORMAT) return { ok: false, error: `That backup is from a newer version (format ${data.schema}); this page knows format ${FORMAT}.` };
   const rawDays = Array.isArray(data.days) ? data.days : [];
-  const template = normalizeTemplate(data.settings?.template);
+  const schema = normalizeSchema(data.settings?.schema ?? data.settings?.template);
   const source = typeof data.source === "string" && Object.hasOwn(ORIGINS, data.source) ? data.source : undefined;
-  // A day may leave out its template: it then uses the file's, or failing that the one in use now (so a Notion-shaped file can be just dates and values).
-  const days = rawDays.map((d) => normalizeDay(d, template || currentTemplate, source)).filter((d) => d !== null);
-  return { ok: true, template, days: mergeDays([], /** @type {Day[]} */ (days)), dropped: rawDays.length - days.length, via: /** @type {"backup" | "card"} */ (data.kind === "card" ? "card" : "backup"), source };
+  // A day may leave out its schema: it then uses the file's, or failing that the one in use now (so a Notion-shaped file can be just dates and values).
+  const days = rawDays.map((d) => normalizeDay(d, schema || currentSchema, source)).filter((d) => d !== null);
+  return { ok: true, schema, days: mergeDays([], /** @type {Day[]} */ (days)), dropped: rawDays.length - days.length, via: /** @type {"backup" | "card"} */ (data.kind === "card" ? "card" : "backup"), source };
 }
 
-/** The template-only file: the same envelope as a backup with `kind: "template"` and no days. @param {Template} template @param {number} now */
-export const buildTemplateExport = (template, now) => ({ app: APP, schema: SCHEMA, kind: "template", exportedAt: new Date(now).toISOString(), settings: { template } });
+/** The schema-only file: the same envelope as a backup with `kind: "schema"` and no days. @param {Schema} schema @param {number} now */
+export const buildSchemaExport = (schema, now) => ({ app: APP, schema: FORMAT, kind: "schema", exportedAt: new Date(now).toISOString(), settings: { schema } });
 
 /** @param {number} now */
-export const templateExportName = (now) => `${APP}-template-${new Date(now).toISOString().slice(0, 10)}.json`;
+export const schemaExportName = (now) => `${APP}-schema-${new Date(now).toISOString().slice(0, 10)}.json`;
 
 /**
- * Read a template from a template file, or from a full backup (its template only). Nothing is written.
- * @param {string} text @returns {{ ok: true, template: Template } | { ok: false, error: string }}
+ * Read a schema from a schema file, or from a full backup (its schema only). Nothing is written.
+ * @param {string} text @returns {{ ok: true, schema: Schema } | { ok: false, error: string }}
  */
-export function parseTemplateImport(text) {
+export function parseSchemaImport(text) {
   let data;
   try {
     data = JSON.parse(text);
@@ -603,11 +655,11 @@ export function parseTemplateImport(text) {
     return { ok: false, error: "That file is not valid JSON." };
   }
   if (!data || typeof data !== "object" || data.app !== APP) return { ok: false, error: `That is not a ${APP} file.` };
-  if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: "That file has no valid schema number." };
-  if (data.schema > SCHEMA) return { ok: false, error: `That file is from a newer version (schema ${data.schema}); this page knows schema ${SCHEMA}.` };
-  const template = normalizeTemplate(data.settings?.template);
-  if (!template) return { ok: false, error: "That file has no template in it." };
-  return { ok: true, template };
+  if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: "That file has no valid format number." };
+  if (data.schema > FORMAT) return { ok: false, error: `That file is from a newer version (format ${data.schema}); this page knows format ${FORMAT}.` };
+  const schema = normalizeSchema(data.settings?.schema ?? data.settings?.template);
+  if (!schema) return { ok: false, error: "That file has no schema in it." };
+  return { ok: true, schema };
 }
 
 /* ---------- exporting one card ---------- */
@@ -627,7 +679,7 @@ const longDate = (key) => new Date(key + "T00:00:00Z").toLocaleDateString("en-US
 export const cardFileName = (id, ext) => `${APP}-card-${id}.${ext}`;
 
 /** One card as a file the full import can read back: the backup envelope with `kind: "card"` and a single day. @param {Day} day @param {number} now */
-export const buildCardExport = (day, now) => ({ app: APP, schema: SCHEMA, kind: "card", exportedAt: new Date(now).toISOString(), days: [day] });
+export const buildCardExport = (day, now) => ({ app: APP, schema: FORMAT, kind: "card", exportedAt: new Date(now).toISOString(), days: [day] });
 
 /** @param {Day} day @param {number} now */
 export const cardJson = (day, now) => JSON.stringify(buildCardExport(day, now), null, 2) + "\n";
@@ -645,7 +697,7 @@ function cardReadable(day, fmt) {
   const none = md ? "_(nothing)_" : "  (nothing)";
   const bold = (/** @type {string} */ l) => (md ? `**${l}**` : `${l}:`);
   const quote = (/** @type {string} */ t) => t.split("\n").map((l) => (md ? `> ${l}` : `  ${l}`)).join("\n");
-  for (const sec of day.template.sections) {
+  for (const sec of day.schema.sections) {
     const title = sec.title || "(untitled section)";
     blocks.push(md ? `## ${title}` : `${title}\n${"-".repeat([...title].length)}`);
     for (const item of sec.items) {

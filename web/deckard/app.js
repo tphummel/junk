@@ -1,26 +1,29 @@
-// Deckard UI: one blank card per day built from your template, made the first time the app notices the date has changed. Data stays in this browser (ADR 0011):
-// days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
+// Deckard UI: one blank card per day built from your schema, made the first time the app notices the date has changed. Data stays in this browser (ADR 0011):
+// days in IndexedDB, schema and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
-  INTERACTIONS, ORIGINS, TRACK_DAYS, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeTemplate, parseChoices, parseImport,
-  parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
+  cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_SCHEMA, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildSchemaExport, cloneSchema, editValue, exportName, getValue,
+  INTERACTIONS, ORIGINS, TRACK_DAYS, schemaGroups, schemaHue, schemaId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeSchema, parseChoices, parseImport,
+  parseSchemaImport, removeEntry, reschema, stats, schemaExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { dateFacts, dayPart, describeFacts } from "/deckard/sky.js";
 
 const DAY = 86400000;
-const KEY = { template: "deckard:template", last: "deckard:lastBackupAt", remind: "deckard:remindAfter" };
+const LEGACY_SCHEMA_KEY = "deckard:template"; // where the schema was saved before it was renamed
+const KEY = { schema: "deckard:schema", last: "deckard:lastBackupAt", remind: "deckard:remindAfter" };
 
 /** @param {() => any} fn @param {any} [dflt] */
 const safe = (fn, dflt = null) => { try { return fn(); } catch { return dflt; } };
 const lsGet = (/** @type {string} */ k) => safe(() => localStorage.getItem(k));
 const lsSet = (/** @type {string} */ k, /** @type {string} */ v) => safe(() => localStorage.setItem(k, v));
+/** Save the schema under its current name, and drop the old key. */
+const storeSchema = () => { lsSet(KEY.schema, JSON.stringify(state.schema)); safe(() => localStorage.removeItem(LEGACY_SCHEMA_KEY)); };
 const lsNum = (/** @type {string} */ k) => { const n = Number(lsGet(k)); return n > 0 ? n : null; };
 
 /** The `inputType` of the latest input event, so an edit can tell typing from a paste. */
 let lastInputType = "";
 
 const state = {
-  template: normalizeTemplate(safe(() => JSON.parse(lsGet(KEY.template) || "null"))) || cloneTemplate(DEFAULT_TEMPLATE),
+  schema: normalizeSchema(safe(() => JSON.parse(lsGet(KEY.schema) || lsGet(LEGACY_SCHEMA_KEY) || "null"))) || cloneSchema(DEFAULT_SCHEMA),
   /** @type {Map<string, import("./logic.js").Day>} */ days: new Map(),
   /** @type {import("./logic.js").Day | null} */ draft: null,
   /** when the current unlock ends (ms); 0 = locked. Forgotten on reload */ unlockedUntil: 0,
@@ -29,7 +32,7 @@ const state = {
   key: todayKey(),
   dbOk: false,
   /** @type {any} */ pending: null,
-  /** @type {any} */ pendingTemplate: null,
+  /** @type {any} */ pendingSchema: null,
   message: "",
   lastBackupAt: lsNum(KEY.last),
   remindAfter: lsNum(KEY.remind),
@@ -92,7 +95,7 @@ const offsetNow = () => localOffset(Date.now());
 function currentDay() {
   const have = state.days.get(state.key);
   if (have) return have;
-  if (!state.draft || state.draft.id !== state.key) state.draft = makeDay(state.key, state.template, Date.now(), offsetNow());
+  if (!state.draft || state.draft.id !== state.key) state.draft = makeDay(state.key, state.schema, Date.now(), offsetNow());
   return state.draft;
 }
 /** @param {import("./logic.js").Day} day @param {boolean} [now] */
@@ -197,7 +200,7 @@ function userEdit(day, now = false) {
 }
 
 function ensureToday() {
-  if (!state.days.has(state.today)) commit(makeDay(state.today, state.template, Date.now(), offsetNow()), true);
+  if (!state.days.has(state.today)) commit(makeDay(state.today, state.schema, Date.now(), offsetNow()), true);
 }
 
 /**
@@ -214,10 +217,22 @@ function checkNewDay() {
   return true;
 }
 
-function saveTemplate() {
-  lsSet(KEY.template, JSON.stringify(state.template));
+/** The schema's id, and which days share it. The elements live here so editing the schema can refresh them without redrawing the page. */
+const schemaInfo = { line: h("p", {}), list: h("details", {}) };
+function fillSchemaInfo() {
+  const id = schemaId(state.schema);
+  const groups = schemaGroups([...state.days.values()]);
+  const mine = groups.find((g) => g.id === id);
+  fill(schemaInfo.line, "Schema id ", sid(id), ` · ${plural(mine?.count ?? 0, "day")} use it. The id changes whenever the schema changes; days made from the same schema share an id.`);
+  fill(schemaInfo.list, h("summary", {}, `Schemas in use (${groups.length})`), h("ul", { class: "log" }, ...groups.map((g) =>
+    h("li", {}, sid(g.id), ` ${plural(g.count, "day")}, ${g.first === g.last ? fmtDay(g.last, { month: "short", day: "numeric", year: "numeric" }) : `${fmtDay(g.first, { month: "short", day: "numeric", year: "numeric" })} to ${fmtDay(g.last, { month: "short", day: "numeric", year: "numeric" })}`}`))));
+}
+
+function saveSchema() {
+  storeSchema();
   const t = state.days.get(state.today);
-  if (t) commit(retemplate(t, state.template, Date.now()));
+  if (t) commit(reschema(t, state.schema, Date.now())); // today's card follows the schema, and notes its new id
+  fillSchemaInfo();
 }
 
 /* ---------- dom helpers ---------- */
@@ -241,6 +256,8 @@ const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.get
 const fmtDay = (/** @type {string} */ key, /** @type {Intl.DateTimeFormatOptions} */ o) => new Date(key + "T00:00:00Z").toLocaleDateString([], { timeZone: "UTC", ...o });
 const fmtTime = (/** @type {import("./logic.js").Entry} */ e) => new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 const label = (/** @type {import("./logic.js").Item} */ i) => i.label || "(untitled)";
+/** A schema id as a small tag, colored from the id so days with the same schema look alike (the text is there too). ✓ marks the current schema. @param {string} id */
+const sid = (id) => h("span", { class: "sid", style: `--h:${schemaHue(id)}`, title: `schema ${id}${id === schemaId(state.schema) ? " (the current schema)" : ""}` }, id.slice(0, 8), id === schemaId(state.schema) && " ✓");
 
 /* ---------- day view ---------- */
 
@@ -290,6 +307,7 @@ function updateLogPanel() {
   fill(log,
     h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"}${day.meta.imports?.length ? ` · imported ${plural(day.meta.imports.length, "time")}` : ""} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
     day.meta.imports?.length && h("li", {}, h("b", {}, "Imports: "), day.meta.imports.map((l) => `${new Date(l.at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")),
+    day.meta.schemaId && h("li", {}, h("b", {}, "Schema: "), sid(day.meta.schemaId), day.meta.schemaId === schemaId(state.schema) ? " the current schema" : " an earlier schema", ` · ${plural(schemaGroups([...state.days.values()]).find((g) => g.id === day.meta.schemaId)?.count ?? 1, "day")} use it`),
     h("li", {}, h("b", {}, "Location: "), where),
     h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
     h("li", {}, h("b", {}, "Date: "), dateLine),
@@ -302,25 +320,25 @@ function updateLogPanel() {
 
 /**
  * Option helpers for an item whose options grow from the card. `options` is the list to show on the card on screen: its own list plus
- * anything chosen, so a chosen option never disappears. `reshape` changes the list going forward: on the template (for new days), on today's
+ * anything chosen, so a chosen option never disappears. `reshape` changes the list going forward: on the schema (for new days), on today's
  * card, and on the card on screen. Other earlier cards keep their own lists.
  * @param {import("./logic.js").Item} item
  */
 function optionList(item) {
   /** @param {string[]} chosen */
   const options = (chosen) => {
-    const mine = allItems(currentDay().template).find((i) => i.id === item.id);
+    const mine = allItems(currentDay().schema).find((i) => i.id === item.id);
     return [...new Set([...(mine?.choices || item.choices || []), ...chosen])];
   };
   /** @param {(c: string[]) => string[]} change */
   const reshape = (change) => {
     const now = Date.now();
-    const inTemplate = allItems(state.template).find((i) => i.id === item.id);
-    if (inTemplate) { inTemplate.choices = change(inTemplate.choices || []); lsSet(KEY.template, JSON.stringify(state.template)); }
+    const inSchema = allItems(state.schema).find((i) => i.id === item.id);
+    if (inSchema) { inSchema.choices = change(inSchema.choices || []); storeSchema(); }
     const today = state.days.get(state.today);
-    const onToday = today && today.id !== state.key ? allItems(today.template).find((i) => i.id === item.id) : undefined;
+    const onToday = today && today.id !== state.key ? allItems(today.schema).find((i) => i.id === item.id) : undefined;
     if (today && onToday) commit(setChoices(today, item.id, change(onToday.choices || []), now), true);
-    const mine = allItems(currentDay().template).find((i) => i.id === item.id);
+    const mine = allItems(currentDay().schema).find((i) => i.id === item.id);
     return setChoices(currentDay(), item.id, change(mine?.choices || []), now);
   };
   return { options, reshape };
@@ -329,7 +347,7 @@ function optionList(item) {
 /**
  * Multi select as a dropdown to pick from, with a pill for each option chosen (tap a pill to take it off). The dropdown lists only what is not
  * chosen yet, so pills show up only once chosen. For the one whose options grow ("tags"): + opens the box to add an option (it joins the
- * template and the cards as in optionList, and is chosen; the box stays open for the next one), and ⋯ shows the unchosen options as remove
+ * schema and the cards as in optionList, and is chosen; the box stays open for the next one), and ⋯ shows the unchosen options as remove
  * buttons. Removing an option never changes a card where it was chosen. The fixed "multi" has no + or ⋯.
  * @param {import("./logic.js").Item} item
  */
@@ -376,7 +394,7 @@ function renderMulti(item) {
 
 /**
  * Single choice and single select as a dropdown, to save room; "—" clears it. For the select whose options grow ("pick"), a + button opens a
- * box to add an option (it joins the template and the cards as in optionList, and is chosen), and ⋯ shows the options you can remove: never
+ * box to add an option (it joins the schema and the cards as in optionList, and is chosen), and ⋯ shows the options you can remove: never
  * the chosen one, and removing never changes a card where it was chosen.
  * @param {import("./logic.js").Item} item
  */
@@ -585,8 +603,8 @@ function renderDay() {
     !state.dbOk && h("div", { class: "banner" }, "Browser storage is blocked, so cards will not be saved after you close this page."),
     backupBanner(),
     h("fieldset", { class: "card", disabled: locked() },
-      day.template.sections.map((s) => h("section", { class: "section" }, s.title && h("h2", {}, s.title), s.items.map(renderItem))),
-      !allItems(day.template).length && h("p", { class: "muted" }, "This template is empty. Add sections and items under Template.")),
+      day.schema.sections.map((s) => h("section", { class: "section" }, s.title && h("h2", {}, s.title), s.items.map(renderItem))),
+      !allItems(day.schema).length && h("p", { class: "muted" }, "This schema is empty. Add sections and items under Schema.")),
     h("details", { class: "logbox", ontoggle: updateLogPanel }, h("summary", {}, "Edit log"), h("ul", { id: "log", class: "log" })),
     lockFooter(),
     exportRow(),
@@ -604,7 +622,7 @@ function renderHistory() {
       h("button", { onclick: () => { if (isDateKey(pick.value) && pick.value <= state.today) openDay(pick.value); } }, "Open")),
     h("div", { class: "list" }, days.map((d) => {
       const s = stats(d);
-      return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, fmtDay(d.id, { weekday: "short", year: "numeric", month: "short", day: "numeric" })), h("span", { class: "muted" }, `${s.richness.toLocaleString()} · ${plural(s.edits, "edit")}`));
+      return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, fmtDay(d.id, { weekday: "short", year: "numeric", month: "short", day: "numeric" })), h("span", { class: "muted" }, `${s.richness.toLocaleString()} · ${plural(s.edits, "edit")} `, d.meta.schemaId && sid(d.meta.schemaId)));
     })),
     !days.length && h("p", { class: "muted" }, "No cards yet."),
   ];
@@ -613,20 +631,23 @@ function renderHistory() {
 /** @param {string} key */
 function openDay(key) { flushAttention(); state.key = key; state.draft = null; state.view = "day"; render(); jump(); view(); }
 
-/* ---------- template editor ---------- */
+/* ---------- schema editor ---------- */
 
-function renderTemplate() {
-  const t = state.template;
-  const change = (/** @type {boolean} */ redraw = true) => { saveTemplate(); if (redraw) render(); };
+function renderSchema() {
+  fillSchemaInfo();
+  const t = state.schema;
+  const change = (/** @type {boolean} */ redraw = true) => { saveSchema(); if (redraw) render(); };
   return [
-    h("h2", {}, "Template"),
+    h("h2", {}, "Schema"),
+    schemaInfo.line,
+    schemaInfo.list,
     h("p", { class: "muted" }, "Changes apply to today and every new day. Earlier days keep the layout they had, and nothing you already wrote is deleted."),
     t.sections.map((s, si) => h("section", { class: "section" },
       h("div", { class: "row" },
         h("input", { type: "text", value: s.title, "aria-label": "Section title", placeholder: "Section title", oninput: (/** @type {any} */ e) => { s.title = e.target.value; change(false); } }),
         h("button", { class: "ghost small", "aria-label": "Move section up", disabled: si === 0, onclick: () => { t.sections = move(t.sections, si, -1); change(); } }, "↑"),
         h("button", { class: "ghost small", "aria-label": "Move section down", disabled: si === t.sections.length - 1, onclick: () => { t.sections = move(t.sections, si, 1); change(); } }, "↓"),
-        h("button", { class: "ghost small", "aria-label": "Delete section", onclick: () => { if (!s.items.length || confirm(`Delete "${s.title}" and its ${s.items.length} items from the template?`)) { t.sections.splice(si, 1); change(); } } }, "✕")),
+        h("button", { class: "ghost small", "aria-label": "Delete section", onclick: () => { if (!s.items.length || confirm(`Delete "${s.title}" and its ${s.items.length} items from the schema?`)) { t.sections.splice(si, 1); change(); } } }, "✕")),
       s.items.map((it, ii) => h("div", { class: "edit-item" },
         h("div", { class: "row" },
           h("input", { type: "text", value: it.label, "aria-label": "Item label", placeholder: "Item label", oninput: (/** @type {any} */ e) => { it.label = e.target.value; change(false); } }),
@@ -650,7 +671,7 @@ function renderTemplate() {
       h("button", { class: "ghost small", style: "margin-top:.75rem", onclick: () => { s.items.push({ id: uid(), type: "line", label: "" }); change(); } }, "+ Add item"))),
     h("div", { class: "row" },
       h("button", { onclick: () => { t.sections.push({ id: uid(), title: "", items: [] }); change(); } }, "+ Add section"),
-      h("button", { class: "ghost", onclick: () => { if (confirm("Replace your template with the starting one?")) { state.template = cloneTemplate(DEFAULT_TEMPLATE); change(); } } }, "Reset to starting template")),
+      h("button", { class: "ghost", onclick: () => { if (confirm("Replace your schema with the starting one?")) { state.schema = cloneSchema(DEFAULT_SCHEMA); change(); } } }, "Reset to starting schema")),
   ];
 }
 
@@ -659,7 +680,7 @@ function renderTemplate() {
 function setLastBackup() { state.lastBackupAt = Date.now(); lsSet(KEY.last, String(state.lastBackupAt)); }
 function backupFile() {
   const now = Date.now();
-  const json = JSON.stringify(buildExport(state.template, mergeDays([...state.days.values()], []), now), null, 2);
+  const json = JSON.stringify(buildExport(state.schema, mergeDays([...state.days.values()], []), now), null, 2);
   return new File([json], exportName(now), { type: "application/json" });
 }
 function exportBackup() {
@@ -677,13 +698,13 @@ async function shareBackup() {
 async function readImport(file) {
   state.message = "";
   state.pending = null;
-  const r = parseImport(await file.text(), state.template);
+  const r = parseImport(await file.text(), state.schema);
   if (!r.ok) state.message = r.error;
   else state.pending = { ...r, name: file.name };
   render();
 }
-/** @param {"merge" | "replace"} mode @param {boolean} useTemplate take the file's template too */
-async function applyImport(mode, useTemplate) {
+/** @param {"merge" | "replace"} mode @param {boolean} useSchema take the file's schema too */
+async function applyImport(mode, useSchema) {
   const p = state.pending;
   if (mode === "replace") {
     flush();
@@ -691,17 +712,17 @@ async function applyImport(mode, useTemplate) {
     state.days = new Map();
     state.draft = null;
   }
-  if (useTemplate && p.template) {
-    state.template = p.template;
-    lsSet(KEY.template, JSON.stringify(state.template));
+  if (useSchema && p.schema) {
+    state.schema = p.schema;
+    storeSchema();
     const t = state.days.get(state.today);
-    if (t) state.days.set(t.id, retemplate(t, state.template, Date.now()));
+    if (t) state.days.set(t.id, reschema(t, state.schema, Date.now()));
   }
   const merged = mergeDays([...state.days.values()], p.days.map((d) => markImported(d, Date.now(), p.via, p.source))); // layer this import onto each card; its own provenance stays
   state.days = new Map(merged.map((d) => [d.id, d]));
   await Promise.all(merged.map((d) => tx("readwrite", (s) => s.put(d))));
   if (mode === "replace") setLastBackup(); // the data now matches a file the user holds
-  const tmpl = useTemplate && p.template ? " and its template" : "; your template was kept";
+  const tmpl = useSchema && p.schema ? " and its schema" : "; your schema was kept";
   state.message = mode === "replace" ? `Replaced everything with ${p.days.length} days from ${p.name}${tmpl}.` : `Merged ${p.days.length} days from ${p.name}${tmpl}.`;
   state.pending = null;
   ensureToday();
@@ -716,28 +737,28 @@ function download(file) {
   a.click();
   a.remove();
 }
-/** Template-only export: a partial export, so it does not count as a backup (ADR 0011). */
-function exportTemplate() {
+/** Schema-only export: a partial export, so it does not count as a backup (ADR 0011). */
+function exportSchema() {
   const now = Date.now();
-  download(new File([JSON.stringify(buildTemplateExport(state.template, now), null, 2)], templateExportName(now), { type: "application/json" }));
-  state.message = "Exported the template.";
+  download(new File([JSON.stringify(buildSchemaExport(state.schema, now), null, 2)], schemaExportName(now), { type: "application/json" }));
+  state.message = "Exported the schema.";
   render();
 }
 /** @param {File} file */
-async function readTemplateImport(file) {
+async function readSchemaImport(file) {
   state.message = "";
-  state.pendingTemplate = null;
-  const r = parseTemplateImport(await file.text());
+  state.pendingSchema = null;
+  const r = parseSchemaImport(await file.text());
   if (!r.ok) state.message = r.error;
-  else state.pendingTemplate = { template: r.template, name: file.name };
+  else state.pendingSchema = { schema: r.schema, name: file.name };
   render();
 }
-function applyTemplateImport() {
-  const p = state.pendingTemplate;
-  state.template = p.template;
-  state.pendingTemplate = null;
-  state.message = `Replaced your template with the one from ${p.name}. It applies to today and new days.`;
-  saveTemplate();
+function applySchemaImport() {
+  const p = state.pendingSchema;
+  state.schema = p.schema;
+  state.pendingSchema = null;
+  state.message = `Replaced your schema with the one from ${p.name}. It applies to today and new days.`;
+  saveSchema();
   render();
 }
 
@@ -758,14 +779,14 @@ const bytes = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n 
 async function fillHealth(list) {
   /** @type {[string, any, boolean?][]} */
   const rows = [];
-  const dataBytes = [...state.days.values()].reduce((n, d) => n + JSON.stringify(d).length, 0) + JSON.stringify(state.template).length;
+  const dataBytes = [...state.days.values()].reduce((n, d) => n + JSON.stringify(d).length, 0) + JSON.stringify(state.schema).length;
   const est = await navigator.storage?.estimate?.().catch(() => null);
   const persisted = await navigator.storage?.persisted?.().catch(() => undefined);
   const cacheName = (await caches?.keys?.().catch(() => []))?.find((k) => k.startsWith("deckard-"));
   const cached = cacheName ? (await (await caches.open(cacheName)).keys()).length : 0;
   const pct = est?.quota ? Math.round(((est.usage || 0) / est.quota) * 100) : null;
   rows.push(["Database", state.dbOk ? "IndexedDB is working" : "IndexedDB is blocked, so cards are not being saved", !state.dbOk]);
-  rows.push(["Deckard data", `${plural(state.days.size, "card")}, about ${bytes(dataBytes)} with the template`]);
+  rows.push(["Deckard data", `${plural(state.days.size, "card")}, about ${bytes(dataBytes)} with the schema`]);
   rows.push(["Browser storage", est ? `${bytes(est.usage || 0)} of ${bytes(est.quota || 0)} used by this site (${pct}%), shared with its other pages` : "The browser does not report storage use", pct !== null && pct > 80]);
   rows.push(["Kept safe", persisted === undefined ? "This browser cannot say whether it will keep the data" : persisted ? "Yes: the browser has promised not to clear this data when space runs low" : "No: the browser may clear this data when space runs low", persisted === false]);
   rows.push(["Works offline", navigator.serviceWorker?.controller && cached ? `Yes: ${plural(cached, "file")} cached` : "Not yet: open the app once while online, then reload", !(navigator.serviceWorker?.controller && cached)]);
@@ -779,11 +800,11 @@ async function fillHealth(list) {
 
 function renderBackup() {
   const p = state.pending;
-  const pt = state.pendingTemplate;
-  const count = (/** @type {import("./logic.js").Template} */ t) => `${plural(t.sections.length, "section")}, ${plural(allItems(t).length, "item")}`;
+  const pt = state.pendingSchema;
+  const count = (/** @type {import("./logic.js").Schema} */ t) => `${plural(t.sections.length, "section")}, ${plural(allItems(t).length, "item")}`;
   const canShare = safe(() => navigator.canShare?.({ files: [backupFile()] }), false);
   const last = state.lastBackupAt ? `${new Date(state.lastBackupAt).toLocaleString()} (${ago(state.lastBackupAt, Date.now())})` : "never";
-  const useTemplate = h("input", { type: "checkbox", id: "use-template", checked: true });
+  const useSchema = h("input", { type: "checkbox", id: "use-schema", checked: true });
   const health = h("ul", { class: "log" }, h("li", { class: "muted" }, "Checking…"));
   fillHealth(health);
   return [
@@ -793,38 +814,38 @@ function renderBackup() {
     state.message && h("p", { role: "status", class: "banner" }, state.message),
     h("div", { class: "section" },
       h("h3", {}, "Everything"),
-      h("p", { class: "muted" }, "All cards with their edit logs, plus your template."),
+      h("p", { class: "muted" }, "All cards with their edit logs, plus your schema."),
       h("p", {}, `Last backup: ${last}`),
       h("div", { class: "row" }, h("button", { onclick: exportBackup }, "Export backup"), canShare && h("button", { class: "ghost", onclick: shareBackup }, "Share…"))),
     fileDrop("file", "Import a backup (or drop a file here)", readImport),
     p && h("div", { class: "banner" },
-      h("p", {}, `${p.name}: ${plural(p.days.length, "day")}${p.days.some((d) => d.meta.origin === "notion") ? ` (${p.days.filter((d) => d.meta.origin === "notion").length} from Notion)` : ""}${p.template ? `, template with ${count(p.template)}` : ", no template"}${p.dropped ? ` (${p.dropped} unreadable ones skipped)` : ""}.`),
-      p.template && h("label", { class: "check", for: "use-template" }, useTemplate, "Also use the template from this file"),
-      h("p", { class: "muted" }, `Merge adds new days and keeps the later edit of any day on both sides. Replace deletes the ${plural(state.days.size, "day")} on this device first, and your template too if the box is ticked.`),
+      h("p", {}, `${p.name}: ${plural(p.days.length, "day")}${p.days.some((d) => d.meta.origin === "notion") ? ` (${p.days.filter((d) => d.meta.origin === "notion").length} from Notion)` : ""}${p.schema ? `, schema with ${count(p.schema)}` : ", no schema"}${p.dropped ? ` (${p.dropped} unreadable ones skipped)` : ""}.`),
+      p.schema && h("label", { class: "check", for: "use-schema" }, useSchema, "Also use the schema from this file"),
+      h("p", { class: "muted" }, `Merge adds new days and keeps the later edit of any day on both sides. Replace deletes the ${plural(state.days.size, "day")} on this device first, and your schema too if the box is ticked.`),
       h("div", { class: "row" },
-        h("button", { onclick: () => applyImport("merge", useTemplate.checked) }, "Merge"),
-        h("button", { class: "ghost", onclick: () => { if (confirm(`Replace ${plural(state.days.size, "day")} on this device with the file's ${p.days.length}?`)) applyImport("replace", useTemplate.checked); } }, "Replace"),
+        h("button", { onclick: () => applyImport("merge", useSchema.checked) }, "Merge"),
+        h("button", { class: "ghost", onclick: () => { if (confirm(`Replace ${plural(state.days.size, "day")} on this device with the file's ${p.days.length}?`)) applyImport("replace", useSchema.checked); } }, "Replace"),
         h("button", { class: "ghost", onclick: exportBackup }, "Export current first"),
         h("button", { class: "ghost", onclick: () => { state.pending = null; render(); } }, "Cancel"))),
     h("div", { class: "section" },
-      h("h3", {}, "Template only"),
-      h("p", { class: "muted" }, `Your current template: ${count(state.template)}. A template file works on any device, and does not count as a backup.`),
-      h("div", { class: "row" }, h("button", { onclick: exportTemplate }, "Export template"))),
-    fileDrop("template-file", "Import a template (or drop a file here)", readTemplateImport),
+      h("h3", {}, "Schema only"),
+      h("p", { class: "muted" }, `Your current schema: ${count(state.schema)}. A schema file works on any device, and does not count as a backup.`),
+      h("div", { class: "row" }, h("button", { onclick: exportSchema }, "Export schema"))),
+    fileDrop("schema-file", "Import a schema (or drop a file here)", readSchemaImport),
     pt && h("div", { class: "banner" },
-      h("p", {}, `${pt.name}: template with ${count(pt.template)}.`),
-      h("p", { class: "muted" }, `This replaces your current template (${count(state.template)}) for today and new days. Earlier cards keep their layout and nothing you wrote is deleted.`),
+      h("p", {}, `${pt.name}: schema with ${count(pt.schema)}.`),
+      h("p", { class: "muted" }, `This replaces your current schema (${count(state.schema)}) for today and new days. Earlier cards keep their layout and nothing you wrote is deleted.`),
       h("div", { class: "row" },
-        h("button", { onclick: applyTemplateImport }, "Replace template"),
-        h("button", { class: "ghost", onclick: exportTemplate }, "Export current first"),
-        h("button", { class: "ghost", onclick: () => { state.pendingTemplate = null; render(); } }, "Cancel"))),
+        h("button", { onclick: applySchemaImport }, "Replace schema"),
+        h("button", { class: "ghost", onclick: exportSchema }, "Export current first"),
+        h("button", { class: "ghost", onclick: () => { state.pendingSchema = null; render(); } }, "Cancel"))),
     h("div", { class: "section" }, h("h3", {}, "Storage health"), health),
   ];
 }
 
 /* ---------- shell ---------- */
 
-const VIEWS = [["day", "Day"], ["history", "History"], ["template", "Template"], ["backup", "Backup"]];
+const VIEWS = [["day", "Day"], ["history", "History"], ["schema", "Schema"], ["backup", "Backup"]];
 function render() {
   const day = state.key;
   $("head").replaceChildren(...(state.view === "day" ? [
@@ -838,7 +859,7 @@ function render() {
       } }, "→")),
     h("div", { class: "meta" }, h("span", { id: "stats" }), day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
   ] : [h("h1", {}, "Deckard")]));
-  $("main").replaceChildren(...[renderDay, renderHistory, renderTemplate, renderBackup][VIEWS.findIndex(([v]) => v === state.view)]().flat().filter(Boolean));
+  $("main").replaceChildren(...[renderDay, renderHistory, renderSchema, renderBackup][VIEWS.findIndex(([v]) => v === state.view)]().flat().filter(Boolean));
   $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; if (v === "day") checkNewDay(); render(); jump(); } }, n)));
   if (state.view === "day") updateStats();
 }

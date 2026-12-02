@@ -1,16 +1,17 @@
-// Tests for the pure logic of web/deckard/logic.js (days, templates, progress, backups). Fixtures are made-up data.
+// Tests for the pure logic of web/deckard/logic.js (days, schemas, progress, backups). Fixtures are made-up data.
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_TEMPLATE, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
-  makeDay, mergeDays, move, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
-  richness, setValue, stats, templateExportName,
+  DEFAULT_SCHEMA, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildSchemaExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  makeDay, mergeDays, move, normalizeDay, normalizeSchema, parseChoices, parseImport, parseSchemaImport, removeEntry, reschema,
+  richness, setValue, stats, schemaExportName, schemaId, schemaGroups, schemaHue,
 } from "../web/deckard/logic.js";
 import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, season, sunTimes } from "../web/deckard/sky.js";
 
 const T0 = Date.UTC(2027, 0, 1, 12);
-const item = (id) => allItems(DEFAULT_TEMPLATE).find((i) => i.id === id);
-const day = (key = "2027-01-01") => makeDay(key, DEFAULT_TEMPLATE, T0, 0);
+const SID = schemaId(DEFAULT_SCHEMA); // what every card made from the starting schema notes
+const item = (id) => allItems(DEFAULT_SCHEMA).find((i) => i.id === id);
+const day = (key = "2027-01-01") => makeDay(key, DEFAULT_SCHEMA, T0, 0);
 
 test("date keys respect the UTC offset", () => {
   assert.equal(dateKey(Date.UTC(2027, 0, 1, 2), -300), "2026-12-31");
@@ -20,18 +21,18 @@ test("date keys respect the UTC offset", () => {
   assert.ok(isDateKey("2027-01-01") && !isDateKey("2027-02-30") && !isDateKey("x"));
 });
 
-test("a new day is a blank snapshot of the template", () => {
+test("a new day is a blank snapshot of the schema", () => {
   const d = day();
   assert.deepEqual(d.values, {});
   assert.deepEqual(d.log, []);
-  assert.deepEqual(d.template, DEFAULT_TEMPLATE);
-  assert.notEqual(d.template, DEFAULT_TEMPLATE);
+  assert.deepEqual(d.schema, DEFAULT_SCHEMA);
+  assert.notEqual(d.schema, DEFAULT_SCHEMA);
   assert.deepEqual(stats(d), { richness: 0, edits: 0 });
   assert.equal(hasContent(d), false);
 });
 
 test("single line and text area are separate types that behave alike in the data", () => {
-  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "l", type: "line", label: "Line" }, { id: "a", type: "text", label: "Area" }] }] });
+  const t = normalizeSchema({ sections: [{ id: "s", title: "S", items: [{ id: "l", type: "line", label: "Line" }, { id: "a", type: "text", label: "Area" }] }] });
   const [line, area] = t.sections[0].items;
   assert.deepEqual([line.type, area.type], ["line", "text"]);
   let d = makeDay("2027-01-01", t, T0, 0);
@@ -120,14 +121,14 @@ test("entries are timestamped, trimmed, and removable", () => {
 
 test("changing an item's type hides its old value instead of breaking", () => {
   let d = setValue(day(), "weight", true, T0);
-  const t = normalizeTemplate({ sections: [{ id: "morning", items: [{ id: "weight", type: "text", label: "Weight" }] }] });
-  d = retemplate(d, t, T0 + 1);
-  assert.equal(getValue(d, allItems(d.template)[0]), "");
+  const t = normalizeSchema({ sections: [{ id: "morning", items: [{ id: "weight", type: "text", label: "Weight" }] }] });
+  d = reschema(d, t, T0 + 1);
+  assert.equal(getValue(d, allItems(d.schema)[0]), "");
   assert.equal(d.values.weight, true); // still stored if the type goes back
 });
 
-test("normalizeTemplate repairs ids, drops bad items, cleans choices", () => {
-  const t = normalizeTemplate({
+test("normalizeSchema repairs ids, drops bad items, cleans choices", () => {
+  const t = normalizeSchema({
     sections: [{ id: "a", title: " A ", items: [
       { id: "i", type: "single", label: "L", choices: ["x", " x ", "", "y", 5] },
       { id: "i", type: "bogus", label: "no" },
@@ -140,7 +141,7 @@ test("normalizeTemplate repairs ids, drops bad items, cleans choices", () => {
   const ids = t.sections[0].items.map((i) => i.id);
   assert.equal(ids.length, 2);
   assert.notEqual(ids[0], ids[1]);
-  assert.equal(normalizeTemplate("nope"), null);
+  assert.equal(normalizeSchema("nope"), null);
   assert.deepEqual(parseChoices("a\n\n b \na"), ["a", "b"]);
 });
 
@@ -164,38 +165,38 @@ test("mergeDays keeps the later edit and is idempotent", () => {
 test("export then import round-trips", () => {
   let d = setValue(day(), "dream", "flying", T0 + 5);
   d = addEntry(d, item("learn"), "tests help", T0 + 6, 0);
-  const file = JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0));
+  const file = JSON.stringify(buildExport(DEFAULT_SCHEMA, [d], T0));
   const r = parseImport(file);
   assert.ok(r.ok);
   assert.deepEqual(r.days, [d]);
-  assert.deepEqual(r.template, DEFAULT_TEMPLATE);
-  const out = buildExport(DEFAULT_TEMPLATE, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 10, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual(r.schema, DEFAULT_SCHEMA);
+  const out = buildExport(DEFAULT_SCHEMA, [d], T0);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 11, "2027-01-01T12:00:00.000Z"]);
 });
 
-test("the full backup carries the template and edit logs; schema 1 backups still import", () => {
+test("the full backup carries the schema and edit logs; format 1 backups still import", () => {
   const d = editValue(day(), item("dream"), "x", T0, 0);
-  const r = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0)));
+  const r = parseImport(JSON.stringify(buildExport(DEFAULT_SCHEMA, [d], T0)));
   assert.equal(r.days[0].log.length, 1);
-  assert.deepEqual(r.template, DEFAULT_TEMPLATE);
+  assert.deepEqual(r.schema, DEFAULT_SCHEMA);
   const { log, ...v1day } = d;
-  const old = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: { template: DEFAULT_TEMPLATE }, days: [v1day] }));
+  const old = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: { schema: DEFAULT_SCHEMA }, days: [v1day] }));
   assert.ok(old.ok);
   assert.deepEqual(old.days[0].log, []);
 });
 
-test("template-only files round-trip, and full backups can supply a template", () => {
-  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "i", type: "multi", label: "L", choices: ["a", "b"] }] }] });
-  const file = buildTemplateExport(t, T0);
-  assert.deepEqual([file.app, file.kind, file.exportedAt], ["deckard", "template", "2027-01-01T12:00:00.000Z"]);
-  assert.equal(templateExportName(T0), "deckard-template-2027-01-01.json");
-  assert.deepEqual(parseTemplateImport(JSON.stringify(file)).template, t);
-  assert.deepEqual(parseTemplateImport(JSON.stringify(buildExport(t, [], T0))).template, t);
-  assert.match(parseImport(JSON.stringify(file)).error, /only a template/);
-  assert.equal(parseTemplateImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 11, settings: {} })).error, /newer/);
-  assert.match(parseTemplateImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no template/);
-  assert.equal(parseTemplateImport("{").ok, false);
+test("schema-only files round-trip, and full backups can supply a schema", () => {
+  const t = normalizeSchema({ sections: [{ id: "s", title: "S", items: [{ id: "i", type: "multi", label: "L", choices: ["a", "b"] }] }] });
+  const file = buildSchemaExport(t, T0);
+  assert.deepEqual([file.app, file.kind, file.exportedAt], ["deckard", "schema", "2027-01-01T12:00:00.000Z"]);
+  assert.equal(schemaExportName(T0), "deckard-schema-2027-01-01.json");
+  assert.deepEqual(parseSchemaImport(JSON.stringify(file)).schema, t);
+  assert.deepEqual(parseSchemaImport(JSON.stringify(buildExport(t, [], T0))).schema, t);
+  assert.match(parseImport(JSON.stringify(file)).error, /only a schema/);
+  assert.equal(parseSchemaImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
+  assert.match(parseSchemaImport(JSON.stringify({ app: "deckard", schema: 12, settings: {} })).error, /newer/);
+  assert.match(parseSchemaImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no schema/);
+  assert.equal(parseSchemaImport("{").ok, false);
 });
 
 test("interactions are counts only, and survive a backup round trip", () => {
@@ -206,11 +207,11 @@ test("interactions are counts only, and survive a backup round trip", () => {
   assert.equal(interactionTotal(d), 5);
   assert.equal(d.updatedAt, T0); // counting is not an edit
   assert.ok(Object.keys(INTERACTIONS).includes("keys"));
-  const r = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0)));
+  const r = parseImport(JSON.stringify(buildExport(DEFAULT_SCHEMA, [d], T0)));
   assert.deepEqual(r.days[0].meta.interactions, { taps: 3, scrolls: 1, focuses: 1 });
   const junk = normalizeDay({ ...d, meta: { views: 0, interactions: { taps: -1, scrolls: 1.5, keys: 4, bogus: 9, opens: 2 } } });
   assert.deepEqual(junk.meta.interactions, { keys: 4 });
-  const { meta, ...v4 } = d; // schema 3 and 4 kept the counts on the card itself
+  const { meta, ...v4 } = d; // format 3 and 4 kept the counts on the card itself
   assert.deepEqual(normalizeDay({ ...v4, interactions: { taps: 3, scrolls: 1 } }).meta.interactions, { taps: 3, scrolls: 1 });
   assert.equal("interactions" in normalizeDay({ ...v4, interactions: { taps: 3 } }), false);
 });
@@ -225,7 +226,7 @@ test("location: rounded, validated, optional accuracy, attached once", () => {
   const d = withLoc(day(), makeLoc(1, 2, 3), T0 + 1);
   assert.deepEqual(d.loc, { lat: 1, lon: 2, acc: 3 });
   assert.equal(withLoc(d, makeLoc(9, 9), T0 + 2), d); // first edit only
-  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0))).days[0];
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_SCHEMA, [d], T0))).days[0];
   assert.deepEqual(back.loc, { lat: 1, lon: 2, acc: 3 });
   assert.equal("loc" in day(), false);
   assert.equal("loc" in normalizeDay({ ...day(), loc: { lat: "x", lon: 1 } }), false);
@@ -233,7 +234,7 @@ test("location: rounded, validated, optional accuracy, attached once", () => {
 
 test("dice: each roll is recorded with its time, logged, and validated", () => {
   const die = { id: "die", type: "dice", label: "Fidget", sides: 6 };
-  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [die, { id: "d20", type: "dice", label: "d20", sides: 20 }, { id: "bad", type: "dice", label: "bad", sides: 1 }] }] });
+  const t = normalizeSchema({ sections: [{ id: "s", title: "S", items: [die, { id: "d20", type: "dice", label: "d20", sides: 20 }, { id: "bad", type: "dice", label: "bad", sides: 1 }] }] });
   assert.deepEqual(t.sections[0].items.map((i) => i.sides), [6, 20, 6]); // an impossible die falls back to d6
   const [d6, d20] = t.sections[0].items;
   let d = makeDay("2027-01-01", t, T0, 0);
@@ -264,12 +265,12 @@ test("rollDie covers every face, and only those", () => {
   assert.deepEqual([...seen].sort(), [1, 2, 3, 4, 5, 6]);
 });
 
-test("the starting template ends with a die and has an add-as-you-go tag item", () => {
-  const sections = DEFAULT_TEMPLATE.sections;
+test("the starting schema ends with a die and has an add-as-you-go tag item", () => {
+  const sections = DEFAULT_SCHEMA.sections;
   assert.equal(sections.at(-1).items.at(-1).type, "dice");
   assert.equal(sections.at(-1).items.at(-1).sides, 6);
-  assert.ok(allItems(DEFAULT_TEMPLATE).some((i) => i.type === "tags"));
-  assert.deepEqual(normalizeTemplate(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE); // survives a round trip unchanged
+  assert.ok(allItems(DEFAULT_SCHEMA).some((i) => i.type === "tags"));
+  assert.deepEqual(normalizeSchema(DEFAULT_SCHEMA), DEFAULT_SCHEMA); // survives a round trip unchanged
 });
 
 test("tags: options can be added on the fly, are stored per card, and picked values survive", () => {
@@ -281,13 +282,13 @@ test("tags: options can be added on the fly, are stored per card, and picked val
   const tags = item("tags");
   let d = day();
   d = setChoices(d, "tags", ["Work", "Rest"], T0 + 1);
-  assert.deepEqual(allItems(d.template).find((i) => i.id === "tags").choices, ["Work", "Rest"]);
-  assert.deepEqual(item("tags").choices, []); // the shared template is untouched
-  d = editValue(d, allItems(d.template).find((i) => i.id === "tags"), ["Rest"], T0 + 2, 0);
+  assert.deepEqual(allItems(d.schema).find((i) => i.id === "tags").choices, ["Work", "Rest"]);
+  assert.deepEqual(item("tags").choices, []); // the shared schema is untouched
+  d = editValue(d, allItems(d.schema).find((i) => i.id === "tags"), ["Rest"], T0 + 2, 0);
   assert.deepEqual(d.values.tags, ["Rest"]);
   assert.equal(d.log[0].type, "tags");
-  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0))).days[0];
-  assert.deepEqual(allItems(back.template).find((i) => i.id === "tags").choices, ["Work", "Rest"]);
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_SCHEMA, [d], T0))).days[0];
+  assert.deepEqual(allItems(back.schema).find((i) => i.id === "tags").choices, ["Work", "Rest"]);
   assert.deepEqual(back.values.tags, ["Rest"]);
   assert.deepEqual(getValue(day(), tags), []);
 });
@@ -305,7 +306,7 @@ test("cards older than 15 days are locked; the 15th day back is still open", () 
 
 const exportDay = () => {
   const T = Date.UTC(2027, 0, 1, 18, 12, 24); // 1:12:24 PM at UTC-5
-  let d = makeDay("2027-01-01", DEFAULT_TEMPLATE, T, -300);
+  let d = makeDay("2027-01-01", DEFAULT_SCHEMA, T, -300);
   d = editValue(d, item("scratch-text"), "line one\nline two", T, -300);
   d = editValue(d, item("weight"), true, T, -300);
   d = addEntry(d, item("done"), "shipped it", T + 60000, -300);
@@ -336,12 +337,12 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 10, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 11, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
   assert.deepEqual(r.days[0].loc, { lat: 40.712775, lon: -74.005973, acc: 12 }); // JSON keeps everything
-  assert.equal(r.template, null);
+  assert.equal(r.schema, null);
   assert.equal(r.days[0].values.die[0].n, 4);
 });
 
@@ -358,16 +359,16 @@ test("views are card metadata: they are not edits, interactions or richness, and
   let d = editValue(day(), item("dream"), "abc", T0, 0);
   d = bumpInteraction(d, "taps", T0 + 1);
   const before = { updatedAt: d.updatedAt, log: d.log, interactions: d.meta.interactions, stats: stats(d), values: d.values };
-  assert.deepEqual(day().meta, { views: 0, interactions: {} });
+  assert.deepEqual(day().meta, { views: 0, interactions: {}, schemaId: SID });
   const seen = recordView(recordView(d, T0 + 99999), T0 + 200000);
-  assert.deepEqual(seen.meta, { views: 2, lastViewedAt: T0 + 200000, interactions: { taps: 1 }, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 } });
+  assert.deepEqual(seen.meta, { views: 2, lastViewedAt: T0 + 200000, interactions: { taps: 1 }, schemaId: SID, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 } });
   assert.equal(seen.updatedAt, before.updatedAt); // not an edit
   assert.equal(seen.log, before.log);
   assert.equal(seen.meta.interactions, before.interactions);
   assert.deepEqual(stats(seen), before.stats);
   assert.equal(seen.values, before.values);
   assert.equal(hasContent(recordView(day(), T0)), false); // looking alone is not data
-  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [seen], T0))).days[0];
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_SCHEMA, [seen], T0))).days[0];
   assert.deepEqual(back.meta, seen.meta);
 });
 
@@ -376,7 +377,7 @@ test("merging keeps the later edit but never loses views or interaction counts",
   const b = recordView(editValue(day(), item("dream"), "new", T0 + 20, 0), T0 + 70); // 1 view, later edit and later view
   const [m] = mergeDays([a], [b]);
   assert.equal(m.values.dream, "new");
-  assert.deepEqual(m.meta, { views: 2, lastViewedAt: T0 + 70, interactions: {}, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 + 20 } });
+  assert.deepEqual(m.meta, { views: 2, lastViewedAt: T0 + 70, interactions: {}, schemaId: SID, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 + 20 } });
   assert.deepEqual(mergeDays([m], [m, a, b]), [m]); // still idempotent
   assert.equal(mergeDays([a], [b])[0].meta.views, mergeDays([b], [a])[0].meta.views);
 });
@@ -389,13 +390,13 @@ test("merging takes the larger count of each interaction from both copies", () =
   assert.deepEqual(mergeDays([c], [b])[0].meta.interactions, mergeDays([b], [c])[0].meta.interactions);
 });
 
-test("older backups: views start from schema 3's opens count, and a day with no meta has none", () => {
+test("older backups: views start from format 3's opens count, and a day with no meta has none", () => {
   const { meta, ...noMeta } = day();
-  assert.deepEqual(normalizeDay(noMeta).meta, { views: 0, interactions: {} });
-  assert.deepEqual(normalizeDay({ ...noMeta, interactions: { opens: 7, taps: 2 } }).meta, { views: 7, interactions: { taps: 2 } });
+  assert.deepEqual(normalizeDay(noMeta).meta, { views: 0, interactions: {}, schemaId: SID });
+  assert.deepEqual(normalizeDay({ ...noMeta, interactions: { opens: 7, taps: 2 } }).meta, { views: 7, interactions: { taps: 2 }, schemaId: SID });
   assert.deepEqual(normalizeDay({ ...noMeta, interactions: { opens: 7 } }).meta.interactions, {}); // no longer an interaction
-  assert.deepEqual(normalizeDay({ ...noMeta, meta: { views: 3, lastViewedAt: T0 }, interactions: { opens: 7 } }).meta, { views: 3, lastViewedAt: T0, interactions: {} });
-  assert.deepEqual(normalizeDay({ ...noMeta, meta: { views: -1, lastViewedAt: "x" } }).meta, { views: 0, interactions: {} });
+  assert.deepEqual(normalizeDay({ ...noMeta, meta: { views: 3, lastViewedAt: T0 }, interactions: { opens: 7 } }).meta, { views: 3, lastViewedAt: T0, interactions: {}, schemaId: SID });
+  assert.deepEqual(normalizeDay({ ...noMeta, meta: { views: -1, lastViewedAt: "x" } }).meta, { views: 0, interactions: {}, schemaId: SID });
 });
 
 test("origin: set by the first edit as day-of or after-the-fact, and never by looking", () => {
@@ -443,23 +444,23 @@ test("import carries provenance forward: origin is never replaced, and every imp
   assert.equal(markImported(day(), T1).meta.origin, undefined);
   assert.deepEqual(markImported(day(), T1).meta.imports, [{ at: T1, via: "backup" }]);
   // the whole history survives export and import, and the import that reads it adds the next layer
-  const file = JSON.stringify(buildExport(DEFAULT_TEMPLATE, [second], T2));
+  const file = JSON.stringify(buildExport(DEFAULT_SCHEMA, [second], T2));
   assert.deepEqual(parseImport(file).days[0].meta, second.meta);
   const r = parseImport(file);
   assert.deepEqual([r.via, r.source], ["backup", undefined]);
   assert.deepEqual(markImported(r.days[0], T3, r.via, r.source).meta.imports.map((l) => l.at), [T1, T2, T3]);
   // a card file says so
   assert.equal(parseImport(cardJson(second, T2)).via, "card");
-  // schema 7 kept only the time of the latest import; it becomes one layer
+  // format 7 kept only the time of the latest import; it becomes one layer
   const { imports, ...v7meta } = second.meta;
   assert.deepEqual(normalizeDay({ ...second, meta: { ...v7meta, importedAt: T2 } }).meta.imports, [{ at: T2, via: "backup" }]);
   // junk layers are dropped
   assert.deepEqual(normalizeDay({ ...second, meta: { ...second.meta, imports: [{ at: "x", via: "backup" }, { at: T1, via: "carrier pigeon" }, { at: T1, via: "card", source: "bogus" }] } }).meta.imports, [{ at: T1, via: "card" }]);
 });
 
-test("a Notion-shaped file: a top-level source marks its cards, each card can say otherwise, and cards may leave out their template", () => {
+test("a Notion-shaped file: a top-level source marks its cards, each card can say otherwise, and cards may leave out their schema", () => {
   const notion = {
-    app: "deckard", schema: 7, source: "notion", settings: { template: DEFAULT_TEMPLATE },
+    app: "deckard", schema: 7, source: "notion", settings: { schema: DEFAULT_SCHEMA },
     days: [
       { id: "2026-11-30", values: { dream: "flying", weight: true, done: [{ text: "finished Super Metroid", at: Date.UTC(2026, 10, 30, 20, 37), offset: -300 }] } },
       { id: "2026-11-29", values: { dream: "falling" }, meta: { origin: "day-of" } },
@@ -469,15 +470,15 @@ test("a Notion-shaped file: a top-level source marks its cards, each card can sa
   assert.ok(r.ok);
   assert.deepEqual(r.days.map((d) => [d.id, d.meta.origin]), [["2026-11-29", "day-of"], ["2026-11-30", "notion"]]);
   const d = r.days[1];
-  assert.deepEqual(d.template, DEFAULT_TEMPLATE); // came from the file's template
+  assert.deepEqual(d.schema, DEFAULT_SCHEMA); // came from the file's schema
   assert.equal(d.values.dream, "flying");
   assert.equal(d.values.done[0].text, "finished Super Metroid");
   assert.equal(d.createdAt, Date.UTC(2026, 10, 30)); // defaulted from the date
   assert.equal(richness(d), 6 + 22);
-  // with no template in the file, the template in use now fills in
+  // with no schema in the file, the schema in use now fills in
   const bare = JSON.stringify({ app: "deckard", schema: 7, source: "notion", days: [{ id: "2026-11-30", values: { dream: "flying" } }] });
   assert.equal(parseImport(bare).days.length, 0); // nothing to draw it with, so it is dropped
-  assert.equal(parseImport(bare, DEFAULT_TEMPLATE).days[0].meta.origin, "notion");
+  assert.equal(parseImport(bare, DEFAULT_SCHEMA).days[0].meta.origin, "notion");
   // source also beats guessing from a log; a bad source is ignored
   const withLog = { ...notion, days: [{ ...editValue(day("2027-01-01"), item("dream"), "x", T0, 0), meta: undefined }] };
   assert.equal(parseImport(JSON.stringify(withLog)).days[0].meta.origin, "notion");
@@ -526,8 +527,8 @@ test("time on card and scroll distance accumulate in the window and never count 
   assert.equal(a.log, d.log);
   assert.equal(addAttention(a, "2027-01-12", 9000, 900), a); // the window has closed
   assert.equal(addAttention(a, "2027-01-11", 0, 0), a); // nothing to add
-  assert.deepEqual(day().meta, { views: 0, interactions: {} }); // untracked cards carry no zeros
-  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [a], T0))).days[0];
+  assert.deepEqual(day().meta, { views: 0, interactions: {}, schemaId: SID }); // untracked cards carry no zeros
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_SCHEMA, [a], T0))).days[0];
   assert.deepEqual([back.meta.timeMs, back.meta.scrollPx], [10000, 500]);
   assert.equal(normalizeDay({ ...a, meta: { ...a.meta, timeMs: -5, scrollPx: "x" } }).meta.timeMs, undefined);
 });
@@ -557,7 +558,7 @@ test("typing stats: characters typed and deleted, time between keystrokes, and o
   // the zone of the edit decides the day: 02:00 UTC on Jan 3 is still Jan 2 at UTC-5
   assert.equal(editValue(day("2027-01-01"), dream, "a", Date.UTC(2027, 0, 3, 2), -300).meta.typing.added, 1);
   // a single-line item types the same way
-  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "l", type: "line", label: "L" }] }] });
+  const t = normalizeSchema({ sections: [{ id: "s", title: "S", items: [{ id: "l", type: "line", label: "L" }] }] });
   const line = t.sections[0].items[0];
   assert.equal(editValue(makeDay("2027-01-01", t, T0, 0), line, "ab", T0, 0).meta.typing.added, 2);
   assert.equal(TYPING_GAP_MS, 5000);
@@ -572,8 +573,8 @@ test("merging keeps the larger time, scroll and typing numbers, and they survive
   assert.equal(m.values.dream, "ab");
   assert.deepEqual([m.meta.timeMs, m.meta.scrollPx, m.meta.typing.added], [9000, 100, 4]);
   assert.deepEqual(mergeDays([m], [a, b]), [m]);
-  assert.deepEqual(parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [m], T))).days[0].meta, m.meta);
-  // schema 8 backups have none of this, and that is fine
+  assert.deepEqual(parseImport(JSON.stringify(buildExport(DEFAULT_SCHEMA, [m], T))).days[0].meta, m.meta);
+  // format 8 backups have none of this, and that is fine
   assert.equal(normalizeDay(day()).meta.timeMs, undefined);
 });
 
@@ -606,7 +607,7 @@ test("input types: the browser's word for each edit decides what is typing, and 
   assert.deepEqual(inputSummary({ insertText: 240, deleteContentBackward: 12, insertLineBreak: 2, insertParagraph: 3, insertFromPaste: 1, weirdNew: 4 }), ["240 typed", "12 backspace", "5 line breaks", "4 weirdNew", "1 pasted"]);
   assert.deepEqual(inputSummary(undefined), []);
   // round trip, merge, and cleanup
-  const back = parseImport(JSON.stringify(buildExport(DEFAULT_TEMPLATE, [d], T0))).days[0];
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_SCHEMA, [d], T0))).days[0];
   assert.deepEqual(back.meta.inputTypes, d.meta.inputTypes);
   const other = addInputType(addInputType(day("2027-01-01"), "2027-01-01", "insertText"), "2027-01-01", "historyUndo");
   assert.deepEqual(mergeDays([d], [other])[0].meta.inputTypes, { insertText: 2, insertFromPaste: 1, deleteContentBackward: 1, historyUndo: 1 });
@@ -654,17 +655,17 @@ test("date facts: calendar, season, moon and sun", () => {
   assert.match(describeFacts(dateFacts("2026-06-21", { lat: 69.6492, lon: 18.9553 }), 0), /the sun does not set/);
 });
 
-test("single select, add options as you go: one chosen value, options on the card and the template", () => {
-  const t = normalizeTemplate({ sections: [{ id: "s", title: "S", items: [{ id: "p", type: "pick", label: "Mood", choices: ["calm", " calm ", "busy", ""] }] }] });
+test("single select, add options as you go: one chosen value, options on the card and the schema", () => {
+  const t = normalizeSchema({ sections: [{ id: "s", title: "S", items: [{ id: "p", type: "pick", label: "Mood", choices: ["calm", " calm ", "busy", ""] }] }] });
   const pick = t.sections[0].items[0];
   assert.equal(pick.type, "pick");
   assert.deepEqual(pick.choices, ["calm", "busy"]); // cleaned like any list of options
   let d = makeDay("2027-01-01", t, T0, 0);
   assert.equal(getValue(d, pick), ""); // a string, not a list
   assert.equal(hasContent(d), false);
-  // an option added from the card goes on this card only; the template is untouched
+  // an option added from the card goes on this card only; the schema is untouched
   d = setChoices(d, "p", [...pick.choices, addChoice(["x"], "Tired")[1]], T0 + 1);
-  const mine = allItems(d.template)[0];
+  const mine = allItems(d.schema)[0];
   assert.deepEqual(mine.choices, ["calm", "busy", "Tired"]);
   assert.deepEqual(pick.choices, ["calm", "busy"]);
   // choosing, switching, clearing
@@ -680,7 +681,7 @@ test("single select, add options as you go: one chosen value, options on the car
   const chosen = editValue(d, mine, "busy", T0 + 5, 0);
   const back = parseImport(JSON.stringify(buildExport(t, [chosen], T0))).days[0];
   assert.equal(back.values.p, "busy");
-  assert.deepEqual(allItems(back.template)[0].choices, ["calm", "busy", "Tired"]);
+  assert.deepEqual(allItems(back.schema)[0].choices, ["calm", "busy", "Tired"]);
   // reads inline in the exports, like a single choice
   assert.match(cardMarkdown(chosen), /\*\*Mood\*\* busy\n/);
   assert.match(cardText(chosen), /Mood: busy\n/);
@@ -690,15 +691,118 @@ test("single select, add options as you go: one chosen value, options on the car
   assert.equal(getValue(chosen, single), "busy");
 });
 
+test("schema id: the same schema always has the same id and any change to it gives a new one", () => {
+  const base = { sections: [{ id: "s1", title: "Morning", items: [
+    { id: "a", type: "line", label: "Mood" },
+    { id: "b", type: "single", label: "Energy", choices: ["low", "high"] },
+    { id: "c", type: "dice", label: "Roll", sides: 6 },
+    { id: "d", type: "note", label: "Note", text: "remember" }] }] };
+  const id = schemaId(base);
+  assert.match(id, /^[0-9a-f]{12}$/);
+  assert.equal(schemaId(JSON.parse(JSON.stringify(base))), id); // identical content, identical id
+  assert.equal(schemaId(normalizeSchema(base)), id); // normalizing does not change it
+  const changed = (edit) => { const t = JSON.parse(JSON.stringify(base)); edit(t); return schemaId(t); };
+  const edits = {
+    "rename the section": (t) => { t.sections[0].title = "Evening"; },
+    "relabel an item": (t) => { t.sections[0].items[0].label = "Feeling"; },
+    "change a type": (t) => { t.sections[0].items[0].type = "text"; },
+    "add an option": (t) => { t.sections[0].items[1].choices.push("medium"); },
+    "reorder the options": (t) => { t.sections[0].items[1].choices.reverse(); },
+    "change a die": (t) => { t.sections[0].items[2].sides = 20; },
+    "edit the note": (t) => { t.sections[0].items[3].text = "remember more"; },
+    "add an item": (t) => { t.sections[0].items.push({ id: "e", type: "checkbox", label: "Done" }); },
+    "remove an item": (t) => { t.sections[0].items.pop(); },
+    "move an item": (t) => { t.sections[0].items.reverse(); },
+    "add a section": (t) => { t.sections.push({ id: "s2", title: "", items: [] }); },
+    "give an item a new id": (t) => { t.sections[0].items[0].id = "z"; },
+  };
+  const ids = Object.entries(edits).map(([name, edit]) => [name, changed(edit)]);
+  for (const [name, other] of ids) assert.notEqual(other, id, name);
+  assert.equal(new Set([id, ...ids.map(([, i]) => i)]).size, ids.length + 1, "every kind of change gives a different id");
+  // undoing a change gives the old id back, because it is the same schema again
+  assert.equal(changed((t) => { t.sections[0].title = "Evening"; t.sections[0].title = "Morning"; }), id);
+  assert.equal(schemaId(DEFAULT_SCHEMA), SID);
+});
+
+test("days note the id of the schema they use, and keep it when the schema changes later", () => {
+  const first = day("2027-01-01");
+  const second = day("2027-01-02");
+  assert.equal(first.meta.schemaId, SID);
+  assert.equal(second.meta.schemaId, first.meta.schemaId); // same schema, same id
+  // the schema changes: a card made afterwards notes the new id, earlier cards keep theirs
+  const edited = normalizeSchema({ sections: [...DEFAULT_SCHEMA.sections, { id: "extra", title: "Extra", items: [{ id: "x", type: "line", label: "X" }] }] });
+  const third = makeDay("2027-01-03", edited, T0, 0);
+  assert.notEqual(third.meta.schemaId, SID);
+  assert.equal(third.meta.schemaId, schemaId(edited));
+  assert.equal(first.meta.schemaId, SID);
+  // today's card follows the schema and updates its note with it, without touching its values
+  const typed = editValue(second, item("dream"), "hi", T0, 0);
+  const followed = reschema(typed, edited, T0 + 1);
+  assert.equal(followed.meta.schemaId, schemaId(edited));
+  assert.equal(followed.values.dream, "hi");
+  assert.equal(followed.updatedAt, T0 + 1);
+  assert.deepEqual(followed.schema, edited);
+  // growing an item's options is a change to the schema, so the id follows
+  const grown = setChoices(first, "tags", ["Work"], T0 + 2);
+  assert.notEqual(grown.meta.schemaId, SID);
+  assert.equal(grown.meta.schemaId, schemaId(grown.schema));
+  assert.equal(setChoices(grown, "tags", [], T0 + 3).meta.schemaId, SID); // back to what it was
+  // the id is not an edit: it does not appear in the log
+  assert.equal(first.log.length, 0);
+});
+
+test("the note is worked out from the schema on import, never trusted from the file", () => {
+  const forged = normalizeDay({ ...day(), meta: { ...day().meta, schemaId: "ffffffffffff" } });
+  assert.equal(forged.meta.schemaId, SID);
+  const { schemaId: dropped, ...noId } = day().meta; // a backup from before ids existed
+  assert.equal(normalizeDay({ ...day(), meta: noId }).meta.schemaId, SID);
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_SCHEMA, [day("2027-01-01"), makeDay("2027-01-02", normalizeSchema({ sections: [] }), T0, 0)], T0)));
+  assert.deepEqual(back.days.map((d) => d.meta.schemaId), [SID, schemaId({ sections: [] })]);
+  // merging: the copy that wins brings its schema, so the note stays true to it
+  const other = { ...editValue(makeDay("2027-01-01", normalizeSchema({ sections: [] }), T0, 0), { id: "q", type: "line", label: "q" }, "x", T0 + 5, 0) };
+  const merged = mergeDays([day("2027-01-01")], [{ ...other, meta: { ...other.meta } }])[0];
+  assert.equal(merged.meta.schemaId, schemaId(merged.schema));
+});
+
+test("schemaGroups: which days share a schema and which do not", () => {
+  const other = normalizeSchema({ sections: [{ id: "only", title: "Only", items: [] }] });
+  const days = [day("2027-01-01"), makeDay("2027-01-02", other, T0, 0), day("2027-01-03"), day("2027-01-05"), makeDay("2027-01-04", other, T0, 0)];
+  const groups = schemaGroups(days);
+  assert.deepEqual(groups, [{ id: SID, count: 3, first: "2027-01-01", last: "2027-01-05" }, { id: schemaId(other), count: 2, first: "2027-01-02", last: "2027-01-04" }]);
+  assert.deepEqual(schemaGroups([]), []);
+  assert.deepEqual(schemaGroups([{ ...day(), meta: { views: 0, interactions: {} } }]), []); // a day with no note is left out
+  assert.ok(schemaHue(SID) >= 0 && schemaHue(SID) < 360);
+  assert.equal(schemaHue(SID), schemaHue(SID));
+});
+
+test("older backups call the schema a template, and they still import", () => {
+  const { schema: layout, ...rest } = day("2027-01-01");
+  const legacyDay = { ...rest, template: layout }; // what a day looked like before the rename
+  const file = { app: "deckard", schema: 10, settings: { template: DEFAULT_SCHEMA }, days: [legacyDay] };
+  const r = parseImport(JSON.stringify(file));
+  assert.ok(r.ok);
+  assert.deepEqual(r.schema, DEFAULT_SCHEMA);
+  assert.deepEqual(r.days[0].schema, DEFAULT_SCHEMA);
+  assert.equal("template" in r.days[0], false); // saved as `schema` from now on
+  assert.equal(r.days[0].meta.schemaId, SID);
+  // a schema-only file from before, and one from now
+  const oldOnly = JSON.stringify({ app: "deckard", schema: 10, kind: "template", settings: { template: DEFAULT_SCHEMA } });
+  assert.deepEqual(parseSchemaImport(oldOnly).schema, DEFAULT_SCHEMA);
+  assert.match(parseImport(oldOnly).error, /only a schema/); // not a backup
+  assert.match(parseImport(JSON.stringify(buildSchemaExport(DEFAULT_SCHEMA, T0))).error, /only a schema/);
+  // a bare day with no schema of its own can still borrow the file's
+  assert.equal(parseImport(JSON.stringify({ app: "deckard", schema: 10, settings: { template: DEFAULT_SCHEMA }, days: [{ id: "2027-01-01", values: {} }] })).days.length, 1);
+});
+
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 11 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 12 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
   assert.equal(r.dropped, 1);
-  assert.equal(r.template, null);
+  assert.equal(r.schema, null);
 });
 
 test("normalizeDay drops malformed entries and mismatched values", () => {
