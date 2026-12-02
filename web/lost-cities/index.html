@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Lost Cities: Roll and Write</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #7A2DD2 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #7A2DD2;
+      --support: #7D5FA1;
+      --accent:  #8F731F;
+      --bg: #FFFFFF;
+      --text: #111111;
+      --card-edge: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #995FDD;
+        --support: #8B71AB;
+        --accent:  #D2AA2D;
+        --bg: #111111;
+        --text: #EEEEEE;
+        --card-edge: #EEEEEE;
+      }
+    }
+    /* Expedition colors are fixed in both modes (left to right on the sheet); each has a text color with >= 4.5:1 and a shape for color-blind players. */
+    :root {
+      --c0: #C62F2F; --t0: #FFFFFF;
+      --c1: #E8801A; --t1: #111111;
+      --c2: #F2C94C; --t2: #111111;
+      --c3: #1F7A45; --t3: #FFFFFF;
+      --c4: #2F6FDB; --t4: #FFFFFF;
+      --c5: #7A2DD2; --t5: #FFFFFF;
+    }
+    * { box-sizing: border-box; }
+    body { font: 16px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0 auto; max-width: 44rem; padding: .5rem 12px 4rem; }
+    h1, h2 { color: var(--primary); margin: .8rem 0 .4rem; }
+    h1 { font-size: 1.4rem; }
+    h2 { font-size: 1.1rem; }
+    a { color: var(--primary); }
+    .muted { color: var(--support); font-size: .9rem; }
+    section { border: 1px solid var(--support); border-radius: 10px; padding: .3rem .8rem .8rem; margin: .8rem 0; }
+    button { font: inherit; padding: .5rem .9rem; border: 1px solid var(--primary); border-radius: 6px; background: transparent; color: var(--primary); cursor: pointer; }
+    button.primary { background: var(--primary); color: var(--bg); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .4rem 0; }
+    #status { font-weight: 600; min-height: 2.8em; margin: .4rem 0; }
+    .opps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+    .opp { border: 2px solid var(--support); border-radius: 8px; padding: .3rem; font-size: .85rem; }
+    .opp.turn { border-color: var(--accent); }
+    .opp b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dice { display: flex; gap: .6rem; margin: .4rem 0; }
+    .dice.small { gap: .3rem; }
+    .die { flex: 1; max-width: 5rem; height: 4rem; padding: 0; border: 3px solid var(--card-edge); border-radius: 12px; font-size: 1.9rem; font-weight: 700; color: var(--text); background: var(--bg); }
+    .die small { display: block; font-size: .75rem; line-height: 1; }
+    .die.d6 { border-radius: 8px; }
+    .die:disabled { opacity: 1; cursor: default; }
+    .die.d6:disabled { opacity: .5; }
+    .die.taken { opacity: .35; border-style: dashed; }
+    .die.sel { outline: 4px solid var(--accent); outline-offset: 3px; transform: translateY(-3px); }
+    button.big { width: 100%; font-size: 1.3rem; padding: .8rem 1rem; }
+    /* The board mirrors the printed score sheet. */
+    .board { display: grid; grid-template-columns: 2rem repeat(6, minmax(0, 1fr)) .5rem repeat(2, minmax(0, 1fr)) 2.4rem; gap: 3px; align-items: stretch; }
+    .board > span { min-width: 0; }
+    .c0 { --cc: var(--c0); --tc: var(--t0); } .c1 { --cc: var(--c1); --tc: var(--t1); } .c2 { --cc: var(--c2); --tc: var(--t2); }
+    .c3 { --cc: var(--c3); --tc: var(--t3); } .c4 { --cc: var(--c4); --tc: var(--t4); } .c5 { --cc: var(--c5); --tc: var(--t5); }
+    .lab { align-self: center; text-align: right; font-size: .75rem; font-weight: 700; padding-right: 2px; }
+    .lab small { font-weight: 400; font-size: .55rem; }
+    .box { position: relative; display: flex; align-items: center; justify-content: center; min-height: 2rem; border: 1px solid var(--support); border-radius: 4px; font-weight: 700; font-size: .95rem;
+      background: color-mix(in srgb, var(--cc, var(--support)) 28%, var(--bg)); color: var(--text); }
+    .box.full { border: 2px solid var(--card-edge); background: var(--cc, var(--primary)); color: var(--tc, var(--bg)); }
+    .box.next { border: 2px dashed var(--accent); }
+    .box.target { outline: 3px solid var(--accent); outline-offset: 0; }
+    .box .mark { font-style: normal; font-size: 1.05rem; line-height: 1; opacity: .75; }
+    .box.arrow .mark { font-weight: 700; opacity: .9; }
+    .box.full .mark { position: absolute; right: 1px; top: 0; font-size: .6rem; opacity: 1; }
+    .box.top { min-height: 1.6rem; }
+    .box.top.full { background: var(--cc); }
+    .box.pot, .box.scr { --cc: var(--support); }
+    .box.pot.full, .box.scr.full { --cc: var(--primary); --tc: var(--bg); }
+    .box.scr.full .mark { position: static; font-size: .9rem; }
+    .box.pot.full .mark { position: static; font-size: .95rem; }
+    .tot { text-align: center; border: 1px solid var(--support); border-radius: 4px; font-size: .8rem; font-weight: 700; line-height: 1.5rem; min-height: 1.6rem; position: relative; white-space: nowrap; }
+    .tot i { font-style: normal; font-size: .5rem; font-weight: 600; color: var(--accent); position: absolute; right: 1px; top: -1px; line-height: .6rem; }
+    .tot.target { outline: 3px solid var(--accent); }
+    .tag { text-align: center; font-size: .65rem; font-weight: 700; line-height: 1.1rem; border-radius: 4px; border: 1px solid var(--accent); color: var(--text); }
+    .tag.won { background: var(--accent); color: var(--bg); }
+    .tag.closed { border-style: dotted; border-color: var(--support); color: var(--support); font-weight: 400; }
+    .circle { display: flex; align-items: center; justify-content: center; min-height: 1.9rem; border-radius: 50%; border: 2px solid var(--card-edge); background: color-mix(in srgb, var(--cc) 28%, var(--bg)); font-weight: 700; }
+    .circle.full { background: var(--cc); color: var(--tc); }
+    .grand { grid-column: 9 / span 3; display: flex; justify-content: space-between; align-items: center; gap: .3rem; border: 2px solid var(--primary); border-radius: 4px; padding: 0 .3rem; font-size: .75rem; overflow: hidden; }
+    .grand b { font-size: 1rem; }
+    .sym { text-align: center; font-size: 1rem; }
+    .sym.small { font-size: .55rem; }
+    .counts { margin: .4rem 0; }
+    .mini { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin: .2rem 0; }
+    .mini-box { position: relative; text-align: center; font-size: .75rem; line-height: 1.3rem; border-radius: 3px; border: 1px solid var(--support); background: color-mix(in srgb, var(--cc) 28%, var(--bg)); color: var(--text); }
+    .mini-box.full { background: var(--cc); color: var(--tc); border-color: var(--card-edge); font-weight: 700; }
+    .mini-box i { position: absolute; right: 0; top: -2px; font-size: .45rem; font-style: normal; }
+    .chip { display: inline-block; width: 1.4rem; text-align: center; border-radius: 4px; background: var(--cc); color: var(--tc); }
+    td.passed { color: var(--primary); font-weight: 700; }
+    tr.closed td { color: var(--support); }
+    .log { list-style: none; padding: 0; margin: .5rem 0; font-size: .85rem; max-height: 6.5rem; overflow: auto; }
+    table { border-collapse: collapse; width: 100%; font-size: .8rem; }
+    th, td { text-align: left; padding: .3rem .25rem; border-bottom: 1px solid var(--support); }
+    td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+    .winner { font-weight: 700; }
+    .banner { border: 2px solid var(--accent); border-radius: 8px; padding: .5rem .8rem; margin: .5rem 0; }
+    dialog { background: var(--bg); color: var(--text); border: 2px solid var(--primary); border-radius: 12px; padding: 1rem; width: min(94vw, 34rem); }
+    dialog::backdrop { background: rgba(0, 0, 0, .55); }
+    details summary { cursor: pointer; color: var(--support); }
+    .r { background: var(--c0); color: var(--t0); } .o { background: var(--c1); color: var(--t1); } .y { background: var(--c2); color: var(--t2); }
+    .g { background: var(--c3); color: var(--t3); } .b { background: var(--c4); color: var(--t4); } .p { background: var(--c5); color: var(--t5); }
+    .sr { position: absolute; left: -9999px; }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/lost-cities/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/lost-cities/apple-touch-icon.png">
+  <link rel="manifest" href="/lost-cities/manifest.webmanifest">
+</head>
+<body>
+  <h1>Lost Cities: Roll and Write</h1>
+  <div id="app"></div>
+  <p class="muted"><small id="version">2026-12-02T06:19:22Z</small></p>
+  <script type="module" src="/lost-cities/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/lost-cities/sw.js', { scope: '/lost-cities/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
