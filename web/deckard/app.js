@@ -256,8 +256,8 @@ const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.get
 const fmtDay = (/** @type {string} */ key, /** @type {Intl.DateTimeFormatOptions} */ o) => new Date(key + "T00:00:00Z").toLocaleDateString([], { timeZone: "UTC", ...o });
 const fmtTime = (/** @type {import("./logic.js").Entry} */ e) => new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 const label = (/** @type {import("./logic.js").Item} */ i) => i.label || "(untitled)";
-/** A stamp id as a small tag, colored from the id so days with the same stamp look alike (the text is there too). ✓ marks the current stamp. @param {string} id */
-const sid = (id) => h("span", { class: "sid", style: `--h:${stampHue(id)}`, title: `stamp ${id}${id === stampId(state.stamp) ? " (the current stamp)" : ""}` }, id.slice(0, 8), id === stampId(state.stamp) && " ✓");
+/** A stamp id as a small tag showing its first three digits (the full id is in the hover text and the saved data), colored from the id so days with the same stamp look alike. ✓ marks the current stamp. @param {string} id */
+const sid = (id) => h("span", { class: "sid", style: `--h:${stampHue(id)}`, title: `stamp ${id}${id === stampId(state.stamp) ? " (the current stamp)" : ""}` }, id.slice(0, 3), id === stampId(state.stamp) && " ✓");
 
 /* ---------- day view ---------- */
 
