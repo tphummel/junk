@@ -185,9 +185,6 @@ export const isDateKey = (key) =>
 /** @param {string} key @param {number} n */
 export const addDays = (key, n) => new Date(Date.parse(key + "T00:00:00Z") + n * DAY_MS).toISOString().slice(0, 10);
 
-/** Milliseconds from `now` until the next local midnight at `offset` minutes. @param {number} now @param {number} offset */
-export const msUntilMidnight = (now, offset) => (Math.floor((now + offset * 60000) / DAY_MS) + 1) * DAY_MS - offset * 60000 - now;
-
 /** @param {Template} t @returns {Template} */
 export const cloneTemplate = (t) => JSON.parse(JSON.stringify(t));
 

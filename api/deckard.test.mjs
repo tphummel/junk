@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_TEMPLATE, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildTemplateExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
-  makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
+  makeDay, mergeDays, move, normalizeDay, normalizeTemplate, parseChoices, parseImport, parseTemplateImport, removeEntry, retemplate,
   richness, setValue, stats, templateExportName,
 } from "../web/deckard/logic.js";
 import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, season, sunTimes } from "../web/deckard/sky.js";
@@ -18,13 +18,6 @@ test("date keys respect the UTC offset", () => {
   assert.equal(addDays("2027-02-28", 1), "2027-03-01");
   assert.equal(addDays("2027-01-01", -1), "2026-12-31");
   assert.ok(isDateKey("2027-01-01") && !isDateKey("2027-02-30") && !isDateKey("x"));
-});
-
-test("msUntilMidnight counts to the next local midnight", () => {
-  assert.equal(msUntilMidnight(Date.UTC(2027, 0, 1, 23, 59, 0), 0), 60000);
-  assert.equal(msUntilMidnight(Date.UTC(2027, 0, 1, 0, 0, 0), 0), 86400000);
-  // 02:00 UTC at -5h is 21:00 local: three hours to midnight
-  assert.equal(msUntilMidnight(Date.UTC(2027, 0, 1, 2), -300), 3 * 3600000);
 });
 
 test("a new day is a blank snapshot of the template", () => {

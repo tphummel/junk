@@ -95,7 +95,8 @@
     }
     button.ghost { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
     button.small { min-height: 2.25rem; padding: .25rem .6rem; }
-    button:disabled { opacity: .4; cursor: default; }
+    button:disabled, button[aria-disabled=true] { opacity: .4; }
+    button:disabled { cursor: default; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .chips { display: flex; flex-wrap: wrap; gap: .5rem; }
     .pill {
@@ -138,7 +139,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-01T22:36:38Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-02T02:04:18Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

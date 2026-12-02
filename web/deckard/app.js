@@ -1,8 +1,8 @@
-// Deckard UI: one blank card per day built from your template at local midnight. Data stays in this browser (ADR 0011):
+// Deckard UI: one blank card per day built from your template, made the first time the app notices the date has changed. Data stays in this browser (ADR 0011):
 // days in IndexedDB, template and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_TEMPLATE, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildTemplateExport, cloneTemplate, editValue, exportName, getValue,
-  INTERACTIONS, ORIGINS, TRACK_DAYS, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, msUntilMidnight, normalizeDay, normalizeTemplate, parseChoices, parseImport,
+  INTERACTIONS, ORIGINS, TRACK_DAYS, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeTemplate, parseChoices, parseImport,
   parseTemplateImport, removeEntry, retemplate, stats, templateExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { dateFacts, dayPart, describeFacts } from "/deckard/sky.js";
@@ -200,20 +200,25 @@ function ensureToday() {
   if (!state.days.has(state.today)) commit(makeDay(state.today, state.template, Date.now(), offsetNow()), true);
 }
 
-/** Midnight rollover: make today's card and follow it if that is what was on screen. */
-let midnight = 0;
-function tick() {
+/** The date changed while you were on the card for the day that ended, and you have not moved since: the next Day tap or return takes you to the new day. */
+let pendingFollow = false;
+
+/**
+ * Notice that the date has changed. There is no timer or background job: this runs when you launch the app, come back to it (foreground,
+ * window focus, page restored), tap a tab, or tap forward, and the page you are on is never changed underneath you. The new day's card is
+ * made if it is missing. With `move`, if you were on the card for the day that just ended (even if you looked at another tab since) you are
+ * taken to the new one; without it you stay where you are. Returns true when the caller should redraw.
+ * @param {boolean} move
+ */
+function syncToday(move) {
   const t = todayKey();
-  if (t !== state.today) {
-    const following = state.key === state.today;
-    state.today = t;
-    ensureToday();
-    if (following) { state.key = t; state.draft = null; }
-    render();
-  } else ensureToday();
-  clearTimeout(midnight);
-  const now = Date.now();
-  midnight = setTimeout(tick, msUntilMidnight(now, localOffset(now)) + 500);
+  const changed = t !== state.today;
+  const following = state.key === state.today || pendingFollow;
+  if (changed) { flushAttention(); state.today = t; }
+  ensureToday();
+  if (changed && following) pendingFollow = true;
+  if (move && pendingFollow) { state.key = t; state.draft = null; pendingFollow = false; return true; }
+  return changed;
 }
 
 function saveTemplate() {
@@ -613,7 +618,7 @@ function renderHistory() {
 }
 
 /** @param {string} key */
-function openDay(key) { flushAttention(); state.key = key; state.draft = null; state.view = "day"; render(); jump(); view(); }
+function openDay(key) { flushAttention(); pendingFollow = false; state.key = key; state.draft = null; state.view = "day"; render(); jump(); view(); }
 
 /* ---------- template editor ---------- */
 
@@ -833,11 +838,11 @@ function render() {
     h("div", { class: "daynav" },
       h("button", { class: "ghost", "aria-label": "Previous day", onclick: () => openDay(addDays(day, -1)) }, "←"),
       h("h1", {}, fmtDay(day, { weekday: "long", month: "long", day: "numeric", year: "numeric" })),
-      h("button", { class: "ghost", "aria-label": "Next day", disabled: day >= state.today, onclick: () => openDay(addDays(day, 1)) }, "→")),
+      h("button", { class: "ghost", "aria-label": "Next day", "aria-disabled": String(day >= state.today), onclick: () => { syncToday(false); if (day < state.today) openDay(addDays(day, 1)); } }, "→")), // dimmed on the last day, but still checks the date: after midnight it leads to the new day
     h("div", { class: "meta" }, h("span", { id: "stats" }), day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
   ] : [h("h1", {}, "Deckard")]));
   $("main").replaceChildren(...[renderDay, renderHistory, renderTemplate, renderBackup][VIEWS.findIndex(([v]) => v === state.view)]().flat().filter(Boolean));
-  $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; render(); jump(); } }, n)));
+  $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; syncToday(v === "day"); render(); jump(); } }, n)));
   if (state.view === "day") updateStats();
 }
 
@@ -848,15 +853,16 @@ async function init() {
   const days = /** @type {any[]} */ (rows).map((r) => normalizeDay(r)).filter(Boolean);
   state.days = new Map(days.map((d) => [d.id, d]));
   state.today = state.key = todayKey();
-  tick();
+  ensureToday();
   render();
   askPersist();
   ready = true;
   view();
 }
 
-for (const ev of ["focus", "pageshow", "online"]) addEventListener(ev, () => db && tick());
-document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); else if (db) { tick(); view(); } });
+// Coming back to the app is when a new day is noticed (see syncToday): from the foreground, the window, or a restored page.
+for (const ev of ["focus", "pageshow"]) addEventListener(ev, () => { if (db && syncToday(true)) render(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); else if (db) { if (syncToday(true)) render(); view(); } });
 
 // Interaction counts for the card on screen. Taps are pointerup (a touch that turns into a scroll is cancelled, so it is not a tap);
 // a scroll is one gesture, counted when scrolling goes quiet for 250 ms. Capture phase, so a tap that leaves the card still counts on it.
