@@ -417,17 +417,33 @@ def analyze_facial_expression(blendshapes):
     }
 
 
+_insightface_app = None
+
+
+def get_insightface_app():
+    """Return the shared InsightFace app, building it on first use.
+
+    Loading buffalo_l (5 ONNX models) takes ~1.5 s, so it is done once per process
+    rather than on every request.
+    """
+    global _insightface_app
+    if _insightface_app is None:
+        # Suppress verbose output during model load
+        with open(os.devnull, 'w') as devnull:
+            with redirect_stdout(devnull), redirect_stderr(devnull):
+                app = FaceAnalysis(
+                    name='buffalo_l',
+                    providers=['CPUExecutionProvider'],
+                    sess_options=onnx_session_options(),
+                )
+                app.prepare(ctx_id=0, det_size=(640, 640))
+        _insightface_app = app
+    return _insightface_app
+
+
 def analyze_with_insightface(image):
     """Analyze face using InsightFace for gender, age, and embeddings."""
-    # Initialize InsightFace with buffalo_l model (suppress verbose output)
-    with open(os.devnull, 'w') as devnull:
-        with redirect_stdout(devnull), redirect_stderr(devnull):
-            app = FaceAnalysis(
-                name='buffalo_l',
-                providers=['CPUExecutionProvider'],
-                sess_options=onnx_session_options(),
-            )
-            app.prepare(ctx_id=0, det_size=(640, 640))
+    app = get_insightface_app()
 
     # Detect faces
     faces = app.get(image)
