@@ -1,7 +1,7 @@
 {
-  "name": "lost cities",
-  "short_name": "lost cities",
-  "description": "Lost Cities: Roll & Write against three computer players, playable offline",
+  "name": "Lost Cities: Roll and Write",
+  "short_name": "Lost Cities",
+  "description": "Lost Cities: Roll and Write against three computer players, playable offline",
   "start_url": "/lost-cities/",
   "scope": "/lost-cities/",
   "display": "standalone",
