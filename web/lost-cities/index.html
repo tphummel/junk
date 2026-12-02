@@ -54,9 +54,6 @@
     .opp { border: 2px solid var(--support); border-radius: 8px; padding: .3rem; font-size: .85rem; }
     .opp.turn { border-color: var(--accent); }
     .opp b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .mini { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin-top: .2rem; }
-    .mini span { border-radius: 3px; text-align: center; font-size: .75rem; min-height: 1.5rem; padding: .1rem 0; border: 1px solid var(--card-edge); }
-    .mini span.empty { background: transparent !important; color: var(--support); border-style: dotted; border-color: var(--support); }
     .dice { display: flex; gap: .6rem; margin: .4rem 0; }
     .dice.small { gap: .3rem; }
     .die { flex: 1; max-width: 5rem; height: 4rem; padding: 0; border: 3px solid var(--card-edge); border-radius: 12px; font-size: 1.9rem; font-weight: 700; color: var(--text); background: var(--bg); }
@@ -67,18 +64,47 @@
     .die.taken { opacity: .35; border-style: dashed; }
     .die.sel { outline: 4px solid var(--accent); outline-offset: 3px; transform: translateY(-3px); }
     button.big { width: 100%; font-size: 1.3rem; padding: .8rem 1rem; }
-    .sheet { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
-    .col { display: flex; flex-direction: column; gap: 2px; border: 1px dashed var(--support); border-radius: 6px; padding: 2px; min-width: 0; }
-    .col.side { border-style: solid; }
-    .col.target { border: 3px solid var(--accent); }
-    .col .head { text-align: center; border-radius: 4px; font-weight: 700; border: 2px solid var(--card-edge); line-height: 1.6rem; }
-    .col .foot, .col small { text-align: center; font-size: .75rem; }
-    .box { position: relative; display: block; text-align: center; border: 1px solid var(--support); border-radius: 3px; min-height: 1.7rem; line-height: 1.6rem; font-size: .85rem; font-weight: 700; overflow: hidden; }
-    .box.full { border: 2px solid var(--card-edge); }
-    .box.arrow:not(.full), .box.artefact:not(.full) { color: var(--support); }
-    .box.full.a, .box.full.d { background: var(--primary); color: var(--bg); }
-    .bridge { display: block; font-style: normal; font-size: .6rem; line-height: .7rem; font-weight: 600; color: var(--accent); margin-top: -.45rem; }
-    .box.full .bridge { color: inherit; }
+    /* The board mirrors the printed score sheet. */
+    .board { display: grid; grid-template-columns: 2rem repeat(6, minmax(0, 1fr)) .5rem repeat(2, minmax(0, 1fr)) 2.4rem; gap: 3px; align-items: stretch; }
+    .board > span { min-width: 0; }
+    .c0 { --cc: var(--c0); --tc: var(--t0); } .c1 { --cc: var(--c1); --tc: var(--t1); } .c2 { --cc: var(--c2); --tc: var(--t2); }
+    .c3 { --cc: var(--c3); --tc: var(--t3); } .c4 { --cc: var(--c4); --tc: var(--t4); } .c5 { --cc: var(--c5); --tc: var(--t5); }
+    .lab { align-self: center; text-align: right; font-size: .75rem; font-weight: 700; padding-right: 2px; }
+    .lab small { font-weight: 400; font-size: .55rem; }
+    .box { position: relative; display: flex; align-items: center; justify-content: center; min-height: 2rem; border: 1px solid var(--support); border-radius: 4px; font-weight: 700; font-size: .95rem;
+      background: color-mix(in srgb, var(--cc, var(--support)) 28%, var(--bg)); color: var(--text); }
+    .box.full { border: 2px solid var(--card-edge); background: var(--cc, var(--primary)); color: var(--tc, var(--bg)); }
+    .box.next { border: 2px dashed var(--accent); }
+    .box.target { outline: 3px solid var(--accent); outline-offset: 0; }
+    .box .mark { font-style: normal; font-size: 1.05rem; line-height: 1; opacity: .75; }
+    .box.arrow .mark { font-weight: 700; opacity: .9; }
+    .box.full .mark { position: absolute; right: 1px; top: 0; font-size: .6rem; opacity: 1; }
+    .box.top { min-height: 1.6rem; }
+    .box.top.full { background: var(--cc); }
+    .box.pot, .box.scr { --cc: var(--support); }
+    .box.pot.full, .box.scr.full { --cc: var(--primary); --tc: var(--bg); }
+    .box.scr.full .mark { position: static; font-size: .9rem; }
+    .box.pot.full .mark { position: static; font-size: .95rem; }
+    .tot { text-align: center; border: 1px solid var(--support); border-radius: 4px; font-size: .8rem; font-weight: 700; line-height: 1.5rem; min-height: 1.6rem; position: relative; white-space: nowrap; }
+    .tot i { font-style: normal; font-size: .5rem; font-weight: 600; color: var(--accent); position: absolute; right: 1px; top: -1px; line-height: .6rem; }
+    .tot.target { outline: 3px solid var(--accent); }
+    .tag { text-align: center; font-size: .65rem; font-weight: 700; line-height: 1.1rem; border-radius: 4px; border: 1px solid var(--accent); color: var(--text); }
+    .tag.won { background: var(--accent); color: var(--bg); }
+    .tag.closed { border-style: dotted; border-color: var(--support); color: var(--support); font-weight: 400; }
+    .circle { display: flex; align-items: center; justify-content: center; min-height: 1.9rem; border-radius: 50%; border: 2px solid var(--card-edge); background: color-mix(in srgb, var(--cc) 28%, var(--bg)); font-weight: 700; }
+    .circle.full { background: var(--cc); color: var(--tc); }
+    .grand { grid-column: 9 / span 3; display: flex; justify-content: space-between; align-items: center; gap: .3rem; border: 2px solid var(--primary); border-radius: 4px; padding: 0 .3rem; font-size: .75rem; overflow: hidden; }
+    .grand b { font-size: 1rem; }
+    .sym { text-align: center; font-size: 1rem; }
+    .sym.small { font-size: .55rem; }
+    .counts { margin: .4rem 0; }
+    .mini { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin: .2rem 0; }
+    .mini-box { position: relative; text-align: center; font-size: .75rem; line-height: 1.3rem; border-radius: 3px; border: 1px solid var(--support); background: color-mix(in srgb, var(--cc) 28%, var(--bg)); color: var(--text); }
+    .mini-box.full { background: var(--cc); color: var(--tc); border-color: var(--card-edge); font-weight: 700; }
+    .mini-box i { position: absolute; right: 0; top: -2px; font-size: .45rem; font-style: normal; }
+    .chip { display: inline-block; width: 1.4rem; text-align: center; border-radius: 4px; background: var(--cc); color: var(--tc); }
+    td.passed { color: var(--primary); font-weight: 700; }
+    tr.closed td { color: var(--support); }
     .log { list-style: none; padding: 0; margin: .5rem 0; font-size: .85rem; max-height: 6.5rem; overflow: auto; }
     table { border-collapse: collapse; width: 100%; font-size: .8rem; }
     th, td { text-align: left; padding: .3rem .25rem; border-bottom: 1px solid var(--support); }
@@ -100,7 +126,7 @@
 <body>
   <h1>Lost Cities: Roll and Write</h1>
   <div id="app"></div>
-  <p class="muted"><small id="version">2026-12-02T06:09:40Z</small></p>
+  <p class="muted"><small id="version">2026-12-02T06:19:22Z</small></p>
   <script type="module" src="/lost-cities/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

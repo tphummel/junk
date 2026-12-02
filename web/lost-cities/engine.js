@@ -184,7 +184,7 @@ export function choose(s, p, choice) {
   if ((s.phase === "active") !== (p === s.active)) throw new Error("not your choice yet");
   if (choice === "refuse") {
     shadeDice(s, p);
-    s.log.push(`${s.names[p]} refused`);
+    s.log.push(`${s.names[p]} scratched`);
   } else {
     const av = availableDice(s, p);
     if (!av.n.includes(choice.n) || !av.c.includes(choice.c)) throw new Error("that die is taken");

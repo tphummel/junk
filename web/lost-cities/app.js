@@ -82,10 +82,10 @@ function status() {
   if (s.phase === "roll") return s.active === 0 ? "Your roll: roll all six dice." : `${s.names[s.active]} is rolling…`;
   if (choosing()) {
     return s.active === 0
-      ? "Pick one number die and one colour die, then write them, or refuse."
+      ? "Pick one number die and one colour die, then write them, or scratch."
       : s.taken
-        ? `${s.names[s.active]} took two dice. Pick one number and one colour from the rest, or refuse.`
-        : `${s.names[s.active]} refused, so all six dice are free. Pick one of each, or refuse.`;
+        ? `${s.names[s.active]} took two dice. Pick one number and one colour from the rest, or scratch.`
+        : `${s.names[s.active]} scratched, so all six dice are free. Pick one of each, or scratch.`;
   }
   return "Waiting for the others…";
 }
@@ -102,7 +102,7 @@ function diceRow() {
     const isTaken = !!t && t.c === i;
     return `<button class="die d6 ${CLS[v]} ${selC === i ? "sel" : ""} ${isTaken ? "taken" : ""}" data-act="dc" data-i="${i}" ${av.c.includes(i) ? "" : "disabled"} aria-pressed="${selC === i}" aria-label="${EXPEDITIONS[v]}${isTaken ? ", taken" : ""}">${SHAPES[v]}</button>`;
   }).join("");
-  return `<p class="muted">Turn ${s.turn + 1}. ${esc(s.names[s.active])} rolled${s.taken ? " and took two dice" : s.done[s.active] ? " and refused" : ""}.</p>
+  return `<p class="muted">Turn ${s.turn + 1}. ${esc(s.names[s.active])} rolled${s.taken ? " and took two dice" : s.done[s.active] ? " and scratched" : ""}.</p>
     <div class="dice" aria-label="Number dice">${nBtn}</div><div class="dice" aria-label="Colour dice">${cBtn}</div>`;
 }
 
@@ -125,54 +125,110 @@ function actions() {
   const hint = selN !== null && selC !== null && !kinds.length
     ? `That doesn't fit: ${EXPEDITIONS[c]} is at ${lastNumber(me(), c)}, and a number must be equal or higher.` : "";
   const btns = kinds.map((k) => `<button class="primary" data-act="play" data-kind="${k}">${label[k]}</button>`).join("");
-  return `<div class="row">${btns}<button data-act="refuse">Refuse (shade a dice symbol)</button></div><p class="muted" aria-live="polite">${esc(hint)}</p>`;
+  return `<div class="row">${btns}<button data-act="refuse">Scratch (refuse the dice)</button></div><p class="muted" aria-live="polite">${esc(hint)}</p>`;
 }
 
 function opponents() {
   return `<div class="opps">${OPPONENTS.map((_, i) => {
     const p = i + 1;
     const sh = s.sheets[p];
-    const mini = sh.cols.map((col, c) => col.length ? `<span class="${CLS[c]}" title="${EXPEDITIONS[c]}: ${col.length} boxes">${col.length}</span>` : `<span class="empty">–</span>`).join("");
+    const mini = sh.cols.map((col, c) => `<span class="mini-box c${c} ${col.length ? "full" : ""}" title="${EXPEDITIONS[c]}: ${col.length} of ${BOXES} boxes${sh.circle[c] === "x" ? ", doubled" : ""}">${col.length || "–"}${sh.circle[c] === "x" ? "<i>×2</i>" : ""}</span>`).join("");
     return `<div class="opp ${s.active === p && !s.over ? "turn" : ""}"><b>${esc(s.names[p])}: ${playerScore(s, p)}</b><div class="mini">${mini}</div>
-      <small>🏺 ${sh.artefacts} · 🎲 ${sh.dice}${exhausted(s, p) ? " · exhausted" : ""}</small></div>`;
+      <small>Pots ${sh.artefacts} · Scratches ${sh.dice}${exhausted(s, p) ? " · exhausted" : ""}</small></div>`;
   }).join("")}</div>`;
 }
 
-/** Bridge marker for column b on the human's sheet. @param {number} b */
-function bridgeMark(b) {
+/** Status of bridge b as a tag on the board: open, yours, or closed. @param {number} b */
+function bridgeTag(b) {
   const rec = s.bridges[b];
-  if (!rec) return "⚑20";
-  return rec.winners.includes(0) ? "✔20" : "–";
+  if (!rec) return { text: "20", cls: "open", title: "bridge open: the first to pass gets 20" };
+  if (rec.winners.includes(0)) return { text: "✔20", cls: "won", title: "you got the bonus" };
+  return { text: "✕", cls: "closed", title: `closed: ${rec.winners.map((w) => s.names[w]).join(", ")} got the bonus` };
 }
 
+/** The board mirrors the printed score sheet: expeditions climb from the bottom, pots and scratches on the right. */
 function sheet() {
   const sh = me();
   const targetC = choosing() && selC !== null ? s.dice.c[selC] : -1;
-  const cols = EXPEDITIONS.map((name, c) => {
-    const col = sh.cols[c];
-    const rows = [];
-    for (let i = BOXES - 1; i >= 0; i--) {
-      const box = SHEET.layout[c][i];
-      const filled = i < col.length;
-      const icon = box === "arrow" ? "⇧" : box === "artefact" ? "🏺" : "";
-      const bridge = i === BRIDGE_AT - 1 ? ` <i class="bridge">${bridgeMark(c)}</i>` : "";
-      rows.push(`<span class="box ${filled ? `${CLS[c]} full` : ""} ${box}">${filled ? col[i] : icon}${bridge}</span>`);
-    }
-    const circle = sh.circle[c] === "x" ? "✕2" : sh.circle[c] === "line" ? "–" : "○";
-    return `<div class="col ${c === targetC ? "target" : ""}" role="group" aria-label="${name}: ${col.length} boxes, ${expeditionScore(sh, c)} points">
-      <span class="head ${CLS[c]}">${SHAPES[c]}</span>${rows.join("")}<span class="foot" title="double circle / top artefact">${circle}${sh.top[c] ? "🏺" : ""}</span><small>${expeditionScore(sh, c)}</small></div>`;
+  const range = (f) => Array.from({ length: 6 }, (_, c) => f(c));
+  const rows = [];
+
+  // points boxes along the top: each expedition (doubled ones marked), pots, scratches, bonus
+  rows.push([
+    `<span></span>`,
+    ...range((c) => `<span class="tot ${c === targetC ? "target" : ""}" title="${EXPEDITIONS[c]} points">${expeditionScore(sh, c)}${sh.circle[c] === "x" ? "<i>×2</i>" : ""}</span>`),
+    `<span></span>`,
+    `<span class="tot" title="pot points">${artefactScore(sh)}</span>`,
+    `<span class="tot" title="scratch points">${diceScore(sh)}</span>`,
+    `<span class="tot" title="bonus bridge points">${bonusScore(sh)}</span>`,
+  ]);
+  // the pot at the top of each expedition
+  rows.push([
+    `<span></span>`,
+    ...range((c) => `<span class="box top c${c} ${sh.top[c] ? "full" : ""} ${c === targetC ? "target" : ""}" title="${EXPEDITIONS[c]} top pot${sh.top[c] ? " (claimed)" : ""}"><i class="mark">🏺</i></span>`),
+    `<span></span>`, `<span></span>`, `<span></span>`, `<span></span>`,
+  ]);
+  const bridgeRow = () => [
+    `<span class="lab">⚑</span>`,
+    ...range((c) => { const g = bridgeTag(c); return `<span class="tag ${g.cls}" title="${EXPEDITIONS[c]} ${g.title}">${g.text}</span>`; }),
+    `<span></span>`,
+    ...[6, 7].map((b) => { const g = bridgeTag(b); return `<span class="tag ${g.cls}" title="${b === 6 ? "pots" : "scratches"} ${g.title}">${g.text}</span>`; }),
+    `<span></span>`,
+  ];
+  // nine box rows, box 9 at the top; the bridge tags sit between box 7 and box 6, as on the sheet
+  for (let i = BOXES - 1; i >= 0; i--) {
+    rows.push([
+      `<span class="lab">${SHEET.expedition[i + 1]}</span>`,
+      ...range((c) => {
+        const col = sh.cols[c];
+        const box = SHEET.layout[c][i];
+        const icon = box === "arrow" ? "⇧" : box === "artefact" ? "🏺" : "";
+        const filled = i < col.length;
+        return `<span class="box c${c} ${filled ? "full" : ""} ${i === col.length ? "next" : ""} ${box} ${c === targetC ? "target" : ""}" title="${EXPEDITIONS[c]} box ${i + 1}${box === "arrow" ? ": accelerator" : box === "artefact" ? ": pot" : ""}">${filled ? col[i] : ""}${icon ? `<i class="mark">${icon}</i>` : ""}</span>`;
+      }),
+      `<span></span>`,
+      `<span class="box pot ${i < sh.artefacts ? "full" : ""}" title="pot ${i + 1}"><i class="mark">🏺</i></span>`,
+      `<span class="box scr ${i < sh.dice ? "full" : ""}" title="scratch ${i + 1}"><i class="mark">${i < sh.dice ? "✕" : "🎲"}</i></span>`,
+      `<span class="lab">${SHEET.artefacts[i + 1]}${i === BOXES - 1 ? "<small>/0</small>" : ""}</span>`,
+    ]);
+    if (i === BRIDGE_AT - 1) rows.push(bridgeRow());
+  }
+  // double circles, then the symbols and the grand total
+  rows.push([
+    `<span class="lab">-50</span>`,
+    ...range((c) => `<span class="circle c${c} ${sh.circle[c] === "x" ? "full" : ""}" title="${EXPEDITIONS[c]} double circle${sh.circle[c] === "x" ? ": doubled" : sh.circle[c] === "line" ? ": started without doubling" : ""}">${sh.circle[c] === "x" ? "✕" : sh.circle[c] === "line" ? "–" : "○"}</span>`),
+    `<span></span>`,
+    `<span class="grand">${esc(s.names[0])}<b>${playerScore(s, 0)}</b></span>`,
+  ]);
+  rows.push([
+    `<span></span>`,
+    ...range((c) => `<span class="sym" aria-label="${EXPEDITIONS[c]}">${SHAPES[c]}</span>`),
+    `<span></span>`,
+    `<span class="sym small">pots</span>`, `<span class="sym small">scratches</span>`, `<span></span>`,
+  ]);
+  return `<h2>Your sheet</h2><div class="board" role="group" aria-label="Your score sheet">${rows.map((r) => r.join("")).join("")}</div>
+    <p class="counts"><b>Pots</b> ${sh.artefacts} of ${BOXES} · <b>Scratches</b> ${sh.dice} of ${BOXES}${exhausted(s, 0) ? " · <b>exhausted</b> (scratch column scores 0)" : ""} · <b>Bonus</b> ${bonusScore(sh)}</p>`;
+}
+
+/** Progress toward each of the eight bonus bridges for every player, who got the bonus, and the end-of-game conditions. */
+function bridgesPanel() {
+  const count = (p, b) => (b < 6 ? s.sheets[p].cols[b].length : b === 6 ? s.sheets[p].artefacts : s.sheets[p].dice);
+  const rows = Array.from({ length: 8 }, (_, b) => {
+    const rec = s.bridges[b];
+    const label = b < 6 ? `<span class="chip c${b}">${SHAPES[b]}</span> ${EXPEDITIONS[b]}` : b === 6 ? "pots 🏺" : "scratches 🎲";
+    const cells = s.names.map((_, p) => {
+      const n = count(p, b);
+      return `<td class="n ${n >= BRIDGE_AT ? "passed" : ""}">${n >= BRIDGE_AT ? "✔" : `${n}/${BRIDGE_AT}`}</td>`;
+    }).join("");
+    const status = rec ? `${rec.winners.map((w) => esc(s.names[w])).join(", ")} +20${rec.winners.includes(0) ? " ✔" : ""}` : "open";
+    return `<tr class="${rec ? "closed" : ""}"><td>${label}</td>${cells}<td>${status}</td></tr>`;
   }).join("");
-  /** @param {string} label @param {number} n @param {number} bridge @param {string} cls @param {number} score */
-  const side = (label, n, bridge, cls, score) => {
-    const rows = [];
-    for (let i = BOXES - 1; i >= 0; i--) {
-      rows.push(`<span class="box ${i < n ? `full ${cls}` : ""}">${i < n ? "■" : ""}${i === BRIDGE_AT - 1 ? ` <i class="bridge">${bridgeMark(bridge)}</i>` : ""}</span>`);
-    }
-    return `<div class="col side" role="group" aria-label="${label}: ${n} of ${BOXES}, ${score} points"><span class="head">${label === "artefacts" ? "🏺" : "🎲"}</span>${rows.join("")}<span class="foot">${n}</span><small>${score}</small></div>`;
-  };
-  return `<h2>Your sheet · ${playerScore(s, 0)} points</h2>
-    <div class="sheet">${cols}${side("artefacts", sh.artefacts, 6, "a", artefactScore(sh))}${side("dice symbols", sh.dice, 7, "d", diceScore(sh))}</div>
-    <p class="muted">Bonus bridges: ${bonusScore(sh)} points${exhausted(s, 0) ? " · you are exhausted: dice column scores 0" : ""}.</p>`;
+  const passed = s.bridges.filter(Boolean).length;
+  const ex = s.names.filter((_, p) => exhausted(s, p)).length;
+  return `<section><h2>Bridges and end of game</h2>
+    <table><tr><th>Bridge</th>${s.names.map((n) => `<th class="n">${esc(n.slice(0, 4))}</th>`).join("")}<th>Bonus</th></tr>${rows}</table>
+    <p class="muted">A bridge is passed by writing the 7th box of an expedition, or shading the 7th pot or scratch. The first player to pass it gets 20, and so does anyone passing it the same turn.</p>
+    <p class="counts"><b>The game ends</b> after a turn when all ${s.names.length} players are exhausted (<b>${ex}</b> so far) or all 8 bridges are passed (<b>${passed}</b> so far).</p></section>`;
 }
 
 function lastLog() {
@@ -189,8 +245,7 @@ function results() {
     return `<tr class="${w.includes(p) ? "winner" : ""}"><td>${esc(name)}${w.includes(p) ? " 🏆" : ""}</td>${cells.map((v) => `<td class="n">${v}</td>`).join("")}<td class="n">${playerScore(s, p)}</td></tr>`;
   }).join("");
   const heads = [...SHAPES.map((x, c) => `<th class="n" aria-label="${EXPEDITIONS[c]}">${x}</th>`), '<th class="n" aria-label="artefacts">🏺</th>', '<th class="n" aria-label="dice symbols">🎲</th>', '<th class="n" aria-label="bonus">⚑</th>'].join("");
-  return `<section><h2>Final scores</h2><table><tr><th></th>${heads}<th class="n">Total</th></tr>${rows}</table>
-    <div class="row"><button class="primary" data-act="new">New game</button></div></section>`;
+  return `<section><h2>Final scores</h2><table><tr><th></th>${heads}<th class="n">Total</th></tr>${rows}</table></section>`;
 }
 
 function history() {
@@ -223,18 +278,18 @@ function importDialog() {
 }
 
 const RULES = `<details><summary>How to play</summary>
-  <p>Each turn the active player rolls three number dice (0 to 9) and three colour dice. They take one of each (or refuse). Every other player then picks one number die and one colour die from the four left in the middle (or refuses); several players may pick the same dice. Everyone writes their combination on their own sheet.</p>
+  <p>Each turn the active player rolls three number dice (0 to 9) and three colour dice. They take one of each (or scratch). Every other player then picks one number die and one colour die from the four left in the middle (or scratches); several players may pick the same dice. Everyone writes their combination on their own sheet.</p>
   <p><b>Expeditions</b> fill from the bottom, nine boxes. The first number is at least 1; each next number must be equal or higher. A 0 reads as 10 in an expedition. A 0 can instead put an ✕ in the double circle of an expedition you haven't started: that expedition then scores double, but you can't add the ✕ later, and an ✕ on an expedition you never continue costs −100.</p>
   <p><b>⇧ Acceleration</b> boxes let you move any expedition up one box with the same number as its top (a new expedition starts at 1); chains continue if that box is also ⇧. It can't mark a double circle. <b>🏺 Artefact</b> boxes shade an artefact. With a full expedition, a number that fits (or an acceleration) claims its 🏺 once.</p>
-  <p><b>Refusing</b> shades a 🎲 dice symbol. Nine shaded symbols make you exhausted: that column scores 0 (eight shaded scores 70). <b>Bridges</b>: the seventh box of a column, 🏺 or 🎲 passes a bridge worth 20 to the first player to pass it (everyone who passes it the same turn).</p>
+  <p><b>Scratching</b> (refusing the dice) shades a 🎲 scratch box. Nine scratches make you exhausted: that column scores 0 (eight scores 70). <b>Bridges</b>: the seventh box of a column, 🏺 or 🎲 passes a bridge worth 20 to the first player to pass it (everyone who passes it the same turn).</p>
   <p>The game ends after a turn in which every player is exhausted or all eight bridges have been passed. Expeditions score by boxes filled (three or fewer is negative), doubled by ✕. Works offline.</p></details>`;
 
 function render() {
   const open = document.querySelector("details.settings")?.hasAttribute("open") ? " open" : "";
   root.innerHTML = `${banner()}
-    <div id="status" role="status" aria-live="polite">${esc(status())}</div>
+    <div class="row"><div id="status" role="status" aria-live="polite">${esc(status())}</div></div>
     ${opponents()}${diceRow()}${actions()}${sheet()}${lastLog()}
-    ${results()}${history()}
+    ${bridgesPanel()}${results()}<div class="row"><button ${s.over ? 'class="primary" ' : ''}data-act="new">New game</button></div>${history()}
     <details class="settings"${open}><summary>Settings</summary>
       <div class="row"><label>Your name <input id="name" value="${esc(settings.name)}" maxlength="20"></label>
       <button data-act="new">Abandon and start a new game</button></div></details>
@@ -382,6 +437,7 @@ root.addEventListener("click", (e) => {
     skipAccel(s, 0);
     drive();
   } else if (act === "new") {
+    if (!s.over && s.turn > 0 && !confirm("Abandon this game and start a new one?")) return;
     start();
     drive();
   } else if (act === "export") exportBackup();
