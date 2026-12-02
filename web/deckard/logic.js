@@ -601,8 +601,8 @@ export function stampGroups(days) {
   return [...groups.values()].sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : a.id < b.id ? -1 : 1));
 }
 
-/** A hue (0 to 359) taken from a stamp id, so days with the same stamp can share a color. @param {string} id */
-export const stampHue = (id) => parseInt(id.slice(0, 4), 16) % 360;
+/** A hue (0 to 359) taken from digits 5 to 8 of a stamp id, so days with the same stamp share a color, and it tells apart stamps whose first four digits (the ones shown) match. @param {string} id */
+export const stampHue = (id) => parseInt(id.slice(4, 8), 16) % 360;
 
 /** The one backup file format (ADR 0011). @param {Stamp} stamp @param {Day[]} days @param {number} now */
 export function buildExport(stamp, days, now) {
