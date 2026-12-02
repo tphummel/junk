@@ -9,7 +9,7 @@ import {
   persist, saveGames, stats,
 } from "./store.js";
 
-const SHAPES = ["■", "●", "★", "◆", "▲", "✚"];
+const SHAPES = ["♥", "●", "■", "▲", "✚", "✶"];
 const CLS = ["r", "o", "y", "g", "b", "p"];
 const OPPONENTS = ["Ava", "Ben", "Cy"];
 const AI_DELAY = 800;

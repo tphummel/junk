@@ -13,26 +13,23 @@ export const BRIDGES = 8; // six expeditions, the artefact column, the dice colu
 export const BONUS = 20;
 export const MAX_TURNS = 400; // safety net only: the game ends long before this
 
-/**
- * What is printed on the sheet. These are the parts of the sheet that the rulebook text does not spell out
- * (which boxes carry an arrow or an artefact, and the point values), so they live here to be corrected in one place.
- */
+/** What is printed on the game sheet (read from a photo of it), in one place. */
 export const SHEET = {
-  /** Per expedition, per box from the bottom: "" | "arrow" (acceleration) | "artefact". */
+  /** Per expedition (red, orange, yellow, green, blue, purple), per box from the bottom: "" | "arrow" (acceleration) | "artefact". */
   layout: [
-    ["", "arrow", "", "artefact", "", "arrow", "", "artefact", ""],
-    ["", "", "arrow", "", "artefact", "", "arrow", "", "artefact"],
-    ["arrow", "", "artefact", "", "arrow", "", "artefact", "", ""],
-    ["", "artefact", "", "arrow", "", "artefact", "", "arrow", ""],
-    ["", "", "artefact", "", "arrow", "", "", "artefact", "arrow"],
-    ["arrow", "", "", "artefact", "", "arrow", "artefact", "", ""],
+    ["", "", "artefact", "artefact", "", "artefact", "", "", ""],
+    ["", "", "artefact", "arrow", "", "artefact", "", "", ""],
+    ["", "", "artefact", "arrow", "", "artefact", "", "", ""],
+    ["", "arrow", "", "artefact", "arrow", "", "", "arrow", ""],
+    ["", "arrow", "", "artefact", "arrow", "", "", "arrow", ""],
+    ["", "arrow", "", "arrow", "arrow", "", "", "arrow", ""],
   ],
   /** Expedition points by number of boxes filled (index 0 is empty). Three or fewer boxes score negative. */
-  expedition: [0, -50, -40, -30, 10, 20, 30, 40, 45, 50],
+  expedition: [0, -20, -15, -10, 5, 10, 15, 30, 35, 50],
   /** Artefact column points by number shaded. */
-  artefacts: [0, -40, -20, 0, 10, 25, 40, 55, 75, 100],
-  /** Dice-symbol column points by number shaded; nine shaded is "exhausted" and scores 0. */
-  dice: [0, -40, -30, -10, 0, 10, 25, 45, 70, 0],
+  artefacts: [0, -40, -30, -20, 10, 20, 30, 60, 70, 100],
+  /** Dice-symbol column points by number shaded: the same table, except that nine shaded is "exhausted" and scores 0. */
+  dice: [0, -40, -30, -20, 10, 20, 30, 60, 70, 0],
   /** An unstarted expedition whose double circle holds an X scores this, doubled. */
   doubledEmpty: -50,
 };

@@ -88,26 +88,45 @@ test("double circle: only a 0, only before starting; starting without it marks a
   assert.deepEqual(kindsFor(t.sheets[0], 0, 0), ["write"]);
 });
 
-test("artefact boxes shade artefacts; arrow boxes grant an acceleration that repeats the top number (1 for a new expedition)", () => {
+test("arrow boxes grant an acceleration that repeats the top number (1 for a new expedition); artefact boxes shade artefacts", () => {
   const s = newGame(1, names);
   const sh = s.sheets[0];
-  const arrow = SHEET.layout.map((l) => l.indexOf("arrow"));
-  const c = arrow.findIndex((i) => i === 0); // an expedition whose first box is an arrow
-  assert.ok(c >= 0);
+  const green = 3; // arrow in the second box
+  sh.cols[green] = [5];
   s.phase = "active";
-  s.dice = { n: [5, 5, 5], c: [c, c, c] };
+  s.dice = { n: [5, 5, 5], c: [green, green, green] };
   choose(s, 0, { n: 0, c: 0, kind: "write" });
+  assert.deepEqual(sh.cols[green], [5, 5]);
   assert.equal(s.accel[0], 1);
-  accelerate(s, 0, c);
-  assert.deepEqual(sh.cols[c], [5, 5]);
-  const other = (c + 1) % 6;
+  accelerate(s, 0, green);
+  assert.deepEqual(sh.cols[green], [5, 5, 5]); // the third box has no arrow: no chain
+  assert.equal(s.accel[0], 0);
   s.accel[0] = 1;
-  accelerate(s, 0, other);
-  assert.deepEqual(sh.cols[other], [1]);
-  assert.equal(sh.circle[other], "line");
+  accelerate(s, 0, 0);
+  assert.deepEqual(sh.cols[0], [1]);
+  assert.equal(sh.circle[0], "line");
+  s.accel[0] = 1;
   skipAccel(s, 0);
   assert.equal(s.accel[0], 0);
-  assert.throws(() => accelerate(s, 0, c), /no acceleration/);
+  assert.throws(() => accelerate(s, 0, green), /no acceleration/);
+  // red has artefacts in its third box
+  sh.cols[0] = [1, 1];
+  s.phase = "active";
+  s.done[0] = false;
+  s.dice = { n: [2, 2, 2], c: [0, 0, 0] };
+  choose(s, 0, { n: 0, c: 0, kind: "write" });
+  assert.equal(sh.artefacts, 1);
+});
+
+test("an acceleration onto another arrow box chains", () => {
+  const s = newGame(1, names);
+  const sh = s.sheets[0];
+  sh.cols[3] = [2, 2, 2]; // green: next box (4th) is an artefact, then arrow in the 5th
+  sh.cols[4] = [3]; // blue: next box (2nd) is an arrow
+  s.accel[0] = 1;
+  accelerate(s, 0, 4);
+  assert.deepEqual(sh.cols[4], [3, 3]);
+  assert.equal(s.accel[0], 1);
 });
 
 test("a full expedition can claim its artefact once", () => {
