@@ -1,28 +1,21 @@
-// Lost Cities rules, scoring and computer players: pure logic with no DOM (ADR 0002: plain ES module, JSDoc types).
-// This is a four-player variant: every player has their own five expeditions, and the deck and the five
-// discard piles are shared. A card is an integer: color * 12 + k, where k 0-2 are handshake (wager) cards
-// and k 3-11 are the numbers 2-10.
+// Lost Cities dice game: rules, scoring and computer players, pure logic with no DOM (ADR 0002: plain ES module, JSDoc types).
+//
+// Each round the active player rolls three d10 (0-9) and three d6 (one face per expedition, six expeditions).
+// They take one number die and one expedition die. Every other player then picks one number die and one expedition
+// die from what is left (the same dice may be picked by several players), or scratches. Everyone writes their
+// number on their sheet in that expedition, which must be higher than the last number there.
 
-export const COLORS = ["yellow", "white", "blue", "green", "red"];
-export const HAND_SIZE = 8;
+export const EXPEDITIONS = ["yellow", "white", "blue", "green", "red", "purple"];
 export const PLAYERS = 4;
-export const BONUS_CARDS = 8;
-export const COST = 20;
+export const ROUNDS = 16; // every player is active four times
+export const COST = 10;
+export const BONUS_COUNT = 8;
+export const BONUS = 20;
 
-/** @typedef {{ seed: number, names: string[], deck: number[], hands: number[][], exp: number[][][], disc: number[][],
- *   turn: number, phase: "play" | "draw", lastDiscard: number, over: boolean, startedAt: number }} State */
-
-/** @param {number} card */
-export const cardColor = (card) => Math.floor(card / 12);
-/** Value 0 is a handshake (wager); otherwise 2-10. @param {number} card */
-export const cardValue = (card) => {
-  const k = card % 12;
-  return k < 3 ? 0 : k - 1;
-};
-/** @param {number} card */
-export const cardLabel = (card) => (cardValue(card) === 0 ? "🤝" : String(cardValue(card)));
-/** @param {number} card */
-export const cardName = (card) => `${COLORS[cardColor(card)]} ${cardValue(card) === 0 ? "handshake" : cardValue(card)}`;
+/** @typedef {{ n: number, e: number }} Pick  indices into dice.n and dice.e */
+/** @typedef {{ seed: number, names: string[], sheets: number[][][], round: number, active: number,
+ *   phase: "roll" | "active" | "others", dice: { n: number[], e: number[] }, activePick: Pick | null,
+ *   picks: (Pick | "scratch" | null)[], lastRound: { name: string, text: string }[], over: boolean, startedAt: number }} State */
 
 /** Small seeded PRNG so a saved game and its tests are reproducible. @param {number} seed */
 export function rng(seed) {
@@ -36,129 +29,115 @@ export function rng(seed) {
   };
 }
 
-/** @param {number} seed @returns {number[]} all 60 cards, shuffled */
-export function shuffledDeck(seed) {
-  const deck = Array.from({ length: 60 }, (_, i) => i);
-  const rand = rng(seed);
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [deck[i], deck[j]] = [deck[j], deck[i]];
-  }
-  return deck;
-}
-
-/** Cards in an expedition sort ascending; a hand sorts by color then rank. @param {number[]} cards */
-export const sortCards = (cards) => [...cards].sort((a, b) => a - b);
-
-/**
- * @param {number} seed
- * @param {string[]} names four player names; index 0 is the human
- * @param {number} [startedAt]
- * @returns {State}
- */
+/** @param {number} seed @param {string[]} names @param {number} [startedAt] @returns {State} */
 export function newGame(seed, names, startedAt = Date.now()) {
-  const deck = shuffledDeck(seed);
-  const hands = names.map(() => sortCards(deck.splice(0, HAND_SIZE)));
   return {
     seed,
     names: [...names],
-    deck,
-    hands,
-    exp: names.map(() => COLORS.map(() => /** @type {number[]} */ ([]))),
-    disc: COLORS.map(() => /** @type {number[]} */ ([])),
-    turn: 0,
-    phase: "play",
-    lastDiscard: -1,
+    sheets: names.map(() => EXPEDITIONS.map(() => /** @type {number[]} */ ([]))),
+    round: 0,
+    active: 0,
+    phase: "roll",
+    dice: { n: [], e: [] },
+    activePick: null,
+    picks: names.map(() => null),
+    lastRound: [],
     over: false,
     startedAt,
   };
 }
 
-/** @param {State} s @param {number} p @param {number} card whether it may be added to p's expedition */
-export function canPlay(s, p, card) {
-  const pile = s.exp[p][cardColor(card)];
-  const v = cardValue(card);
-  const top = pile.length ? cardValue(pile[pile.length - 1]) : 0;
-  return v === 0 ? top === 0 : v > top;
-}
-
-/** @param {State} s @param {number} p @param {number} card */
-function takeFromHand(s, p, card) {
-  const i = s.hands[p].indexOf(card);
-  if (i < 0 || s.turn !== p || s.phase !== "play" || s.over) throw new Error("illegal play");
-  s.hands[p].splice(i, 1);
-}
-
-/** Play a card to p's expedition. Mutates and returns s. @param {State} s @param {number} p @param {number} card */
-export function playCard(s, p, card) {
-  if (!canPlay(s, p, card)) throw new Error("card cannot be played there");
-  takeFromHand(s, p, card);
-  s.exp[p][cardColor(card)].push(card);
-  s.phase = "draw";
-  s.lastDiscard = -1;
+/** Roll the six dice for the current round. Mutates and returns s. @param {State} s */
+export function rollDice(s) {
+  if (s.phase !== "roll" || s.over) throw new Error("not time to roll");
+  const rand = rng(s.seed * 131 + s.round * 17 + 7);
+  s.dice = {
+    n: [0, 1, 2].map(() => Math.floor(rand() * 10)),
+    e: [0, 1, 2].map(() => Math.floor(rand() * 6)),
+  };
+  s.phase = "active";
+  s.activePick = null;
+  s.picks = s.names.map(() => null);
   return s;
 }
 
-/** Discard a card to its color's pile. Mutates and returns s. @param {State} s @param {number} p @param {number} card */
-export function discardCard(s, p, card) {
-  takeFromHand(s, p, card);
-  s.disc[cardColor(card)].push(card);
-  s.phase = "draw";
-  s.lastDiscard = cardColor(card);
+/** May number `n` be written in expedition `e` on player p's sheet? @param {State} s @param {number} p @param {number} n @param {number} e */
+export function canPlace(s, p, n, e) {
+  const col = s.sheets[p][e];
+  return col.length === 0 || n > col[col.length - 1];
+}
+
+/**
+ * The active player takes one number die and one expedition die, or scratches (the dice are still taken).
+ * @param {State} s @param {Pick} pick @param {boolean} [scratch]
+ */
+export function submitActive(s, pick, scratch = false) {
+  if (s.phase !== "active" || s.over) throw new Error("not the active player's choice");
+  if (!(pick.n in s.dice.n) || !(pick.e in s.dice.e)) throw new Error("no such die");
+  if (!scratch && !canPlace(s, s.active, s.dice.n[pick.n], s.dice.e[pick.e])) throw new Error("cannot place that");
+  s.activePick = pick;
+  s.picks[s.active] = scratch ? "scratch" : pick;
+  s.phase = "others";
   return s;
 }
 
-/** Ends the turn after a draw; the game ends the moment the deck is empty. @param {State} s */
-function endTurn(s) {
-  if (s.deck.length === 0) s.over = true;
-  else s.turn = (s.turn + 1) % s.names.length;
-  s.phase = "play";
-  s.lastDiscard = -1;
+/** Dice other players may still pick: not the two the active player took. @param {State} s */
+export function remainingDice(s) {
+  const a = s.activePick;
+  return {
+    n: [0, 1, 2].filter((i) => !a || i !== a.n),
+    e: [0, 1, 2].filter((i) => !a || i !== a.e),
+  };
 }
 
-/** @param {State} s @param {number} p @returns {number} the card drawn */
-export function drawDeck(s, p) {
-  if (s.turn !== p || s.phase !== "draw" || s.over || !s.deck.length) throw new Error("illegal draw");
-  const card = /** @type {number} */ (s.deck.shift());
-  s.hands[p] = sortCards([...s.hands[p], card]);
-  endTurn(s);
-  return card;
-}
-
-/** Take the top card of a discard pile (never the pile just discarded to). @param {State} s @param {number} p @param {number} color */
-export function drawDiscard(s, p, color) {
-  if (s.turn !== p || s.phase !== "draw" || s.over || !s.disc[color].length || color === s.lastDiscard) {
-    throw new Error("illegal draw");
+/** @param {State} s @param {number} p @param {Pick | "scratch"} pick */
+export function submitOther(s, p, pick) {
+  if (s.phase !== "others" || s.over || p === s.active || s.picks[p] !== null) throw new Error("cannot pick");
+  if (pick !== "scratch") {
+    const rem = remainingDice(s);
+    if (!rem.n.includes(pick.n) || !rem.e.includes(pick.e)) throw new Error("that die is taken");
+    if (!canPlace(s, p, s.dice.n[pick.n], s.dice.e[pick.e])) throw new Error("cannot place that");
   }
-  const card = /** @type {number} */ (s.disc[color].pop());
-  s.hands[p] = sortCards([...s.hands[p], card]);
-  endTurn(s);
-  return card;
+  s.picks[p] = pick;
+  return s;
 }
 
-/** Colors p may draw a discard from right now. @param {State} s @param {number} p */
-export function drawableDiscards(s, p) {
-  if (s.turn !== p || s.phase !== "draw" || s.over) return [];
-  return COLORS.map((_, c) => c).filter((c) => s.disc[c].length && c !== s.lastDiscard);
+/** True when every player has chosen. @param {State} s */
+export const allPicked = (s) => s.phase === "others" && s.picks.every((x) => x !== null);
+
+/** Write everyone's numbers, then start the next round (or end the game). Returns the log lines. @param {State} s */
+export function resolveRound(s) {
+  if (!allPicked(s)) throw new Error("not everyone has chosen");
+  const lines = [];
+  s.picks.forEach((pick, p) => {
+    if (pick === "scratch" || pick === null) {
+      lines.push({ name: s.names[p], text: "scratched" });
+    } else {
+      const n = s.dice.n[pick.n];
+      const e = s.dice.e[pick.e];
+      s.sheets[p][e].push(n);
+      lines.push({ name: s.names[p], text: `${n} in ${EXPEDITIONS[e]}` });
+    }
+  });
+  s.lastRound = lines;
+  s.round++;
+  s.phase = "roll";
+  s.activePick = null;
+  s.picks = s.names.map(() => null);
+  if (s.round >= ROUNDS) s.over = true;
+  else s.active = (s.active + 1) % s.names.length;
+  return lines;
 }
 
-/** Score one expedition: unstarted is 0; else (sum - 20) x (1 + handshakes), +20 for 8 or more cards. @param {number[]} cards */
-export function scoreExpedition(cards) {
-  if (!cards.length) return 0;
-  let sum = 0;
-  let wagers = 0;
-  for (const c of cards) {
-    if (cardValue(c) === 0) wagers++;
-    else sum += cardValue(c);
-  }
-  return (sum - COST) * (1 + wagers) + (cards.length >= BONUS_CARDS ? COST : 0);
+/** Unstarted is 0; else sum - 10, plus 20 for eight or more numbers. @param {number[]} nums */
+export function scoreExpedition(nums) {
+  if (!nums.length) return 0;
+  return nums.reduce((a, b) => a + b, 0) - COST + (nums.length >= BONUS_COUNT ? BONUS : 0);
 }
-
-/** @param {State} s @param {number} p @returns {number[]} per-color scores */
-export const expeditionScores = (s, p) => s.exp[p].map(scoreExpedition);
+/** @param {State} s @param {number} p */
+export const expeditionScores = (s, p) => s.sheets[p].map(scoreExpedition);
 /** @param {State} s @param {number} p */
 export const playerScore = (s, p) => expeditionScores(s, p).reduce((a, b) => a + b, 0);
-
 /** Indices of the top scorers (ties share the win). @param {State} s */
 export function winners(s) {
   const scores = s.names.map((_, p) => playerScore(s, p));
@@ -166,129 +145,93 @@ export function winners(s) {
   return scores.flatMap((v, p) => (v === best ? [p] : []));
 }
 
-/** Number cards in `hand` of color `c` above the top of p's expedition there: what the hand could still play. */
-/** @param {State} s @param {number} p @param {number} c @param {number[]} hand */
-function remainingAbove(s, p, c, hand) {
-  const pile = s.exp[p][c];
-  const top = pile.length ? cardValue(pile[pile.length - 1]) : 1;
-  return hand.filter((x) => cardColor(x) === c && cardValue(x) > top);
+// ---- computer players ----
+
+/**
+ * Rough worth of one expedition column with `rl` rounds still to come: its score so far plus what it is likely to
+ * gain. `q` is the chance a round adds a number to this column; it shrinks as more columns are open, because the
+ * numbers a player gets are shared between them.
+ * @param {number[]} nums @param {number} rl @param {number} q
+ */
+function worth(nums, rl, q) {
+  if (!nums.length) return 0;
+  const last = nums[nums.length - 1];
+  const adds = Math.min(9 - last, rl * q);
+  const future = adds * ((last + 10) / 2);
+  const bonus = nums.length + adds >= BONUS_COUNT ? BONUS * 0.5 : 0;
+  return nums.reduce((a, b) => a + b, 0) - COST + future + bonus;
+}
+
+/** Worth of a whole sheet. @param {number[][]} sheet @param {number} rl */
+function sheetWorth(sheet, rl) {
+  const open = sheet.filter((c) => c.length).length;
+  return sheet.reduce((a, c) => a + worth(c, rl, 0.5 / Math.max(1, open)), 0);
 }
 
 /**
- * Value of a card to a computer player: how much it would help p's expeditions if played or kept.
- * @param {State} s @param {number} p @param {number} card @param {number[]} hand
+ * Best pick for player p from the given dice indices, or "scratch" when nothing improves the sheet.
+ * @param {State} s @param {number} p @param {number[]} nIdx @param {number[]} eIdx
+ * @returns {{ pick: Pick | "scratch", gain: number }}
  */
-function keepValue(s, p, card, hand) {
-  const c = cardColor(card);
-  const v = cardValue(card);
-  const pile = s.exp[p][c];
-  const mine = remainingAbove(s, p, c, hand);
-  const potential = mine.reduce((a, x) => a + cardValue(x), 0) + pile.reduce((a, x) => a + cardValue(x), 0);
-  const started = pile.length > 0;
-  if (!started) {
-    // Worth keeping only when the hand holds enough of the color to make a profitable expedition.
-    const handshakes = hand.filter((x) => cardColor(x) === c && cardValue(x) === 0).length;
-    return potential >= 14 ? potential / 3 + handshakes : v / 3;
-  }
-  return v === 0 ? (pile.some((x) => cardValue(x) > 0) ? 0 : 3) : v + 4;
-}
-
-/**
- * Pick a computer player's move: which card to play or discard.
- * @param {State} s @param {number} p
- * @returns {{ kind: "play" | "discard", card: number }}
- */
-export function chooseMove(s, p) {
-  const hand = s.hands[p];
-  const deckLeft = s.deck.length;
-  /** @type {{ kind: "play" | "discard", card: number, score: number }[]} */
-  const options = [];
-  for (const card of hand) {
-    const c = cardColor(card);
-    const v = cardValue(card);
-    const pile = s.exp[p][c];
-    const started = pile.length > 0;
-    if (canPlay(s, p, card)) {
-      const top = pile.length ? cardValue(pile[pile.length - 1]) : 0;
-      let score;
-      if (v === 0) {
-        // Handshakes multiply losses too: only before any number, and only with a strong color in hand.
-        const strong = remainingAbove(s, p, c, hand).reduce((a, x) => a + cardValue(x), 0);
-        score = !pile.some((x) => cardValue(x) > 0) && strong >= 18 && deckLeft > 14 ? 4 + strong / 6 : -50;
-      } else if (started) {
-        // Skipped numbers are lost for good unless they are already behind us; a small gap is fine.
-        const skipped = hand.filter((x) => cardColor(x) === c && cardValue(x) > top && cardValue(x) < v).length;
-        const gap = v - top - 1 - skipped;
-        score = 10 + v - gap * 2.2 + (pile.length >= 5 ? 2 : 0);
-        if (top === 0) score += 2;
-      } else {
-        const potential = remainingAbove(s, p, c, hand).reduce((a, x) => a + cardValue(x), 0);
-        const lowest = Math.min(...remainingAbove(s, p, c, hand).map(cardValue));
-        score = potential >= 17 && deckLeft > 12 && v === lowest ? 6 + potential / 4 : -40;
-        if (deckLeft <= 12) score -= 30;
-      }
-      options.push({ kind: "play", card, score });
-    }
-    // Discarding: cheapest when the card is worthless to p and not handed to an opponent who could use it.
-    const feeds = s.names.some((_, q) => q !== p && s.exp[q][c].length && canPlay(s, q, card) && v > 0 && v - cardValue(s.exp[q][c].at(-1) ?? 0) <= 2);
-    const keep = keepValue(s, p, card, hand);
-    options.push({ kind: "discard", card, score: 3 - keep - (feeds ? 5 : 0) + (canPlay(s, p, card) ? -4 : 0) });
-  }
-  options.sort((a, b) => b.score - a.score);
-  const best = options[0];
-  return { kind: best.kind, card: best.card };
-}
-
-/**
- * Pick what a computer player draws after its move: a useful discard, else the deck.
- * @param {State} s @param {number} p
- * @returns {{ from: "deck" } | { from: "discard", color: number }}
- */
-export function chooseDraw(s, p) {
-  let best = -Infinity;
-  /** @type {number} */
-  let color = -1;
-  for (const c of drawableDiscards(s, p)) {
-    const card = s.disc[c].at(-1) ?? 0;
-    const pile = s.exp[p][c];
-    if (!pile.length || !canPlay(s, p, card) || cardValue(card) === 0) continue;
-    const top = cardValue(pile[pile.length - 1]);
-    const gap = cardValue(card) - top - 1;
-    const score = cardValue(card) - gap * 2;
-    if (score > best && gap <= 1 && cardValue(card) >= 4) {
-      best = score;
-      color = c;
+export function bestPick(s, p, nIdx, eIdx) {
+  const rl = ROUNDS - s.round - 1;
+  const before = sheetWorth(s.sheets[p], rl);
+  /** @type {{ pick: Pick | "scratch", gain: number }} */
+  let best = { pick: "scratch", gain: 0 };
+  for (const ni of nIdx) {
+    for (const ei of eIdx) {
+      const n = s.dice.n[ni];
+      const e = s.dice.e[ei];
+      if (!canPlace(s, p, n, e)) continue;
+      const after = s.sheets[p].map((c, i) => (i === e ? [...c, n] : c));
+      const gain = sheetWorth(after, rl) - before;
+      if (gain > best.gain) best = { pick: { n: ni, e: ei }, gain };
     }
   }
-  return color >= 0 ? { from: "discard", color } : { from: "deck" };
+  return best;
 }
 
-/**
- * Run one full computer turn (move then draw). Returns a short log line. Mutates s.
- * @param {State} s @param {number} p
- */
-export function computerTurn(s, p) {
-  const move = chooseMove(s, p);
-  if (move.kind === "play") playCard(s, p, move.card);
-  else discardCard(s, p, move.card);
-  const draw = chooseDraw(s, p);
-  const drawn = draw.from === "discard" ? drawDiscard(s, p, draw.color) : drawDeck(s, p);
-  const name = s.names[p];
-  return `${name} ${move.kind === "play" ? "played" : "discarded"} ${cardName(move.card)} and drew ${draw.from === "discard" ? cardName(drawn) : "from the deck"}.`;
+/** The active computer player's choice: the best pick for themselves. @param {State} s @param {number} p */
+export function chooseActive(s, p) {
+  const b = bestPick(s, p, [0, 1, 2], [0, 1, 2]);
+  if (b.pick !== "scratch") return { pick: b.pick, scratch: false };
+  // Nothing helps: scratch, still taking two dice so the others have fewer to choose from.
+  return { pick: { n: 0, e: 0 }, scratch: true };
 }
 
-/**
- * Validation for a saved game read back from storage, so a bad blob is dropped rather than crashing the page.
- * @param {any} s
- */
+/** A non-active computer player's choice from the remaining dice. @param {State} s @param {number} p */
+export function chooseOther(s, p) {
+  const rem = remainingDice(s);
+  return bestPick(s, p, rem.n, rem.e).pick;
+}
+
+/** Everything non-human players do once the dice are rolled; resolves the round if the humans are done. @param {State} s @param {number[]} [humans] */
+export function computersPick(s, humans = [0]) {
+  if (s.phase === "active" && !humans.includes(s.active)) {
+    const c = chooseActive(s, s.active);
+    submitActive(s, c.pick, c.scratch);
+  }
+  if (s.phase === "others") {
+    s.names.forEach((_, p) => {
+      if (p !== s.active && !humans.includes(p) && s.picks[p] === null) submitOther(s, p, chooseOther(s, p));
+    });
+  }
+}
+
+/** Validation for a saved game read back from storage. @param {any} s */
 export function isValidState(s) {
-  if (!s || typeof s !== "object") return false;
-  const n = PLAYERS;
-  const ok = (a) => Array.isArray(a) && a.every((x) => Number.isInteger(x) && x >= 0 && x < 60);
-  if (!Array.isArray(s.names) || s.names.length !== n || !ok(s.deck) || !Array.isArray(s.hands) || s.hands.length !== n) return false;
-  if (!s.hands.every(ok) || !Array.isArray(s.exp) || s.exp.length !== n || !Array.isArray(s.disc) || s.disc.length !== 5) return false;
-  if (!s.exp.every((e) => Array.isArray(e) && e.length === 5 && e.every(ok)) || !s.disc.every(ok)) return false;
-  const all = [...s.deck, ...s.hands.flat(), ...s.exp.flat(2), ...s.disc.flat()];
-  return all.length === 60 && new Set(all).size === 60 && Number.isInteger(s.turn) && s.turn >= 0 && s.turn < n &&
-    (s.phase === "play" || s.phase === "draw") && typeof s.over === "boolean";
+  if (!s || typeof s !== "object" || !Array.isArray(s.names) || s.names.length !== PLAYERS) return false;
+  const digits = (a) => Array.isArray(a) && a.every((x) => Number.isInteger(x) && x >= 0 && x <= 9);
+  if (!Array.isArray(s.sheets) || s.sheets.length !== PLAYERS) return false;
+  for (const sheet of s.sheets) {
+    if (!Array.isArray(sheet) || sheet.length !== EXPEDITIONS.length) return false;
+    for (const col of sheet) {
+      if (!digits(col) || col.some((x, i) => i && x <= col[i - 1])) return false;
+    }
+  }
+  const dice = s.dice;
+  if (!dice || !digits(dice.n) || !Array.isArray(dice.e) || !dice.e.every((x) => Number.isInteger(x) && x >= 0 && x < 6)) return false;
+  return Number.isInteger(s.round) && s.round >= 0 && s.round <= ROUNDS && Number.isInteger(s.active) && s.active >= 0 && s.active < PLAYERS &&
+    ["roll", "active", "others"].includes(s.phase) && typeof s.over === "boolean" && Array.isArray(s.picks) && s.picks.length === PLAYERS &&
+    (s.phase === "roll" || (dice.n.length === 3 && dice.e.length === 3));
 }

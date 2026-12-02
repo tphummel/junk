@@ -1,26 +1,27 @@
-// Lost Cities vs three computer players. Rendering and input only; rules and AI are in engine.js, saving in store.js.
+// Lost Cities dice game vs three computer players. Rendering and input only; rules and AI are in engine.js, saving in store.js.
 import {
-  COLORS, PLAYERS, canPlay, cardColor, cardLabel, cardName, cardValue, computerTurn, discardCard, drawDeck, drawDiscard,
-  drawableDiscards, expeditionScores, isValidState, newGame, playCard, playerScore, winners,
+  EXPEDITIONS, PLAYERS, ROUNDS, allPicked, canPlace, chooseActive, chooseOther, expeditionScores, isValidState, newGame,
+  playerScore, remainingDice, resolveRound, rollDice, submitActive, submitOther, winners,
 } from "./engine.js";
 import {
   ago, backupDue, backupFileName, buildBackup, clearGames, loadGames, lsGet, lsSet, makeRecord, mergeGames, parseBackup,
   persist, saveGames, stats,
 } from "./store.js";
 
-const SHAPES = ["★", "●", "▲", "◆", "■"];
-const CLS = ["y", "w", "b", "g", "r"];
+const SHAPES = ["★", "●", "▲", "◆", "■", "✚"];
+const CLS = ["y", "w", "b", "g", "r", "p"];
 const OPPONENTS = ["Ava", "Ben", "Cy"];
-const AI_DELAY = 700;
+const AI_DELAY = 800;
 const root = /** @type {HTMLElement} */ (document.getElementById("app"));
 
 /** @type {import("./engine.js").State} */
 let s;
 /** @type {import("./store.js").GameRecord[]} */
 let games = [];
+/** Selected number die and expedition die (indices into s.dice). @type {number | null} */
+let selN = null;
 /** @type {number | null} */
-let selected = null;
-let log = /** @type {string[]} */ ([]);
+let selE = null;
 let busy = false;
 let recorded = false;
 let notice = "";
@@ -30,16 +31,15 @@ const settings = { name: lsGet("name") || "You" };
 
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const now = () => Date.now();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function save() {
-  lsSet("current", JSON.stringify({ s, log, recorded }));
+  lsSet("current", JSON.stringify({ s, recorded }));
 }
 
 function start() {
-  const seed = Math.floor(Math.random() * 2 ** 31);
-  s = newGame(seed, [settings.name, ...OPPONENTS]);
-  log = [];
-  selected = null;
+  s = newGame(Math.floor(Math.random() * 2 ** 31), [settings.name, ...OPPONENTS]);
+  selN = selE = null;
   recorded = false;
   save();
 }
@@ -49,7 +49,7 @@ function restore() {
     const saved = JSON.parse(lsGet("current") || "null");
     if (saved && isValidState(saved.s)) {
       s = saved.s;
-      log = Array.isArray(saved.log) ? saved.log.slice(-30) : [];
+      s.lastRound = Array.isArray(s.lastRound) ? s.lastRound : [];
       recorded = !!saved.recorded;
       s.names[0] = settings.name;
       return true;
@@ -62,58 +62,83 @@ function restore() {
 
 // ---- rendering ----
 
-const card = (c, extra = "") => `<span class="card ${CLS[cardColor(c)]} ${extra}" aria-label="${cardName(c)}">${SHAPES[cardColor(c)]}${cardLabel(c)}</span>`;
+/** Which dice the human may pick from right now, or null. */
+function myChoice() {
+  if (s.over) return null;
+  if (s.phase === "active" && s.active === 0) return { n: [0, 1, 2], e: [0, 1, 2], active: true };
+  if (s.phase === "others" && s.active !== 0 && s.picks[0] === null) return { ...remainingDice(s), active: false };
+  return null;
+}
+
+const selLegal = () => selN !== null && selE !== null && canPlace(s, 0, s.dice.n[selN], s.dice.e[selE]);
 
 function status() {
   if (s.over) {
     const w = winners(s).map((p) => s.names[p]);
     return `Game over. ${w.length === 1 ? `${w[0]} wins` : `Tie: ${w.join(", ")}`}.`;
   }
-  if (s.turn !== 0) return `${s.names[s.turn]} is thinking…`;
-  if (s.phase === "draw") return "Draw a card: the deck, or a discard pile (not the one you just discarded to).";
-  return selected === null ? "Your turn: pick a card from your hand." : `Selected ${cardName(selected)}: play it to your expedition or discard it.`;
+  const who = s.active === 0 ? "You are" : `${s.names[s.active]} is`;
+  if (s.phase === "roll") return s.active === 0 ? "Your roll: roll all six dice." : `${s.names[s.active]} is rolling…`;
+  const c = myChoice();
+  if (c && c.active) return "Pick one number die and one expedition die, then place it (or scratch).";
+  if (c) return `${s.names[s.active]} took a number and an expedition. Pick one of each from the rest, or scratch.`;
+  if (s.phase === "active") return `${who} choosing…`;
+  return s.picks[0] === null ? "…" : "Waiting for the others…";
+}
+
+function diceRow() {
+  if (s.phase === "roll") return `<p class="muted">Round ${Math.min(s.round + 1, ROUNDS)} of ${ROUNDS}. ${s.over ? "" : `${esc(s.names[s.active])} rolls.`}</p>`;
+  const c = myChoice();
+  const taken = s.activePick;
+  const nBtn = s.dice.n.map((v, i) => {
+    const isTaken = !!taken && taken.n === i;
+    const can = !!c && c.n.includes(i);
+    return `<button class="die d10 ${selN === i ? "sel" : ""} ${isTaken ? "taken" : ""}" data-act="dn" data-i="${i}" ${can ? "" : "disabled"} aria-pressed="${selN === i}" aria-label="number ${v}${isTaken ? ", taken" : ""}">${v}</button>`;
+  }).join("");
+  const eBtn = s.dice.e.map((v, i) => {
+    const isTaken = !!taken && taken.e === i;
+    const can = !!c && c.e.includes(i);
+    return `<button class="die d6 ${CLS[v]} ${selE === i ? "sel" : ""} ${isTaken ? "taken" : ""}" data-act="de" data-i="${i}" ${can ? "" : "disabled"} aria-pressed="${selE === i}" aria-label="${EXPEDITIONS[v]} expedition${isTaken ? ", taken" : ""}">${SHAPES[v]}</button>`;
+  }).join("");
+  const hint = c && selN !== null && selE !== null
+    ? selLegal() ? `Place ${s.dice.n[selN]} in ${EXPEDITIONS[s.dice.e[selE]]}.` : `Your ${EXPEDITIONS[s.dice.e[selE]]} expedition is already at ${s.sheets[0][s.dice.e[selE]].at(-1)}: a number must be higher.`
+    : "";
+  return `<p class="muted">Round ${s.round + 1} of ${ROUNDS}. ${esc(s.names[s.active])} rolled${taken ? " and chose" : ""}.</p>
+    <div class="dice" aria-label="Number dice">${nBtn}</div><div class="dice" aria-label="Expedition dice">${eBtn}</div>
+    <p class="muted" aria-live="polite">${esc(hint)}</p>`;
+}
+
+function actions() {
+  const c = myChoice();
+  if (s.phase === "roll" && !s.over && s.active === 0) return `<div class="row"><button class="primary big" data-act="roll">🎲 Roll the dice</button></div>`;
+  if (!c) return "";
+  const both = selN !== null && selE !== null;
+  return `<div class="row"><button class="primary" data-act="place" ${selLegal() ? "" : "disabled"}>Place</button>
+    <button data-act="scratch" ${c.active && !both ? "disabled" : ""}>Scratch${c.active ? " (take the dice, write nothing)" : ""}</button></div>`;
 }
 
 function opponents() {
   return `<div class="opps">${OPPONENTS.map((_, i) => {
     const p = i + 1;
-    const mini = COLORS.map((_, c) => {
-      const pile = s.exp[p][c];
-      return pile.length ? `<span class="${CLS[c]}" title="${COLORS[c]}: ${pile.length} cards">${SHAPES[c]}${cardValue(pile[pile.length - 1]) || "🤝"}</span>` : `<span class="empty">–</span>`;
-    }).join("");
-    return `<div class="opp ${s.turn === p && !s.over ? "turn" : ""}"><b>${esc(s.names[p])}: ${playerScore(s, p)}</b>${mini}</div>`;
+    const mini = s.sheets[p].map((col, e) => col.length ? `<span class="${CLS[e]}" title="${EXPEDITIONS[e]}: ${col.join(", ")}">${col.at(-1)}</span>` : `<span class="empty">–</span>`).join("");
+    return `<div class="opp ${s.active === p && !s.over ? "turn" : ""}"><b>${esc(s.names[p])}: ${playerScore(s, p)}</b><div class="mini">${mini}</div></div>`;
   }).join("")}</div>`;
 }
 
-function piles() {
-  const myDraw = !s.over && s.turn === 0 && s.phase === "draw";
-  const canDraw = drawableDiscards(s, 0);
-  const deckBtn = `<button class="pile deck" data-act="deck" ${myDraw && s.deck.length ? "" : "disabled"} aria-label="Draw from the deck, ${s.deck.length} cards left">🂠<small>${s.deck.length}</small></button>`;
-  const pileBtns = COLORS.map((_, c) => {
-    const top = s.disc[c].at(-1);
-    const act = myDraw ? canDraw.includes(c) : !s.over && s.turn === 0 && s.phase === "play" && selected !== null && cardColor(selected) === c;
-    return `<button class="pile ${top === undefined ? "" : CLS[c]}" data-act="pile" data-c="${c}" ${act ? "" : "disabled"} aria-label="${COLORS[c]} discard pile, ${s.disc[c].length} cards${top === undefined ? "" : `, top ${cardName(top)}`}">${top === undefined ? SHAPES[c] : cardLabel(top) + SHAPES[c]}<small>${s.disc[c].length}</small></button>`;
-  });
-  return `<div class="table"><div class="head muted">Deck and discard piles</div>${deckBtn}${pileBtns.join("")}</div>`;
-}
-
-function expeditions() {
+function sheet() {
   const scores = expeditionScores(s, 0);
-  const cols = COLORS.map((_, c) => {
-    const pile = s.exp[0][c];
-    const target = !s.over && s.turn === 0 && s.phase === "play" && selected !== null && cardColor(selected) === c && canPlay(s, 0, selected);
-    return `<button class="col ${target ? "target" : ""}" data-act="expedition" data-c="${c}" ${target ? "" : "disabled"} aria-label="Your ${COLORS[c]} expedition, ${pile.length} cards, ${scores[c]} points">${pile.map((x) => card(x, "")).join("")}<small>${pile.length ? scores[c] : SHAPES[c]}</small></button>`;
-  });
-  return `<div class="table"><div class="head muted">Your expeditions · ${playerScore(s, 0)} points</div><span></span>${cols.join("")}</div>`;
+  const targetE = selE !== null && myChoice() ? s.dice.e[selE] : -1;
+  const cols = EXPEDITIONS.map((name, e) => {
+    const col = s.sheets[0][e];
+    return `<div class="col ${e === targetE ? "target" : ""}" role="group" aria-label="Your ${name} expedition: ${col.length ? col.join(", ") : "empty"}, ${scores[e]} points">
+      <span class="head ${CLS[e]}">${SHAPES[e]}</span>${col.map((n) => `<span class="card ${CLS[e]}">${n}</span>`).join("")}<small>${col.length ? scores[e] : "–"}</small></div>`;
+  }).join("");
+  return `<h2>Your sheet · ${playerScore(s, 0)} points</h2><div class="sheet">${cols}</div>`;
 }
 
-function hand() {
-  const mine = s.turn === 0 && s.phase === "play" && !s.over;
-  const cards = s.hands[0].map((c) => `<button class="cardbtn ${CLS[cardColor(c)]} ${selected === c ? "sel" : ""} ${canPlay(s, 0, c) ? "legal" : ""}" data-act="sel" data-card="${c}" aria-pressed="${selected === c}" aria-label="${cardName(c)}${canPlay(s, 0, c) ? ", can be played" : ""}">${SHAPES[cardColor(c)]}${cardLabel(c)}</button>`).join("");
-  const sel = selected !== null && mine;
-  return `<h2>Your hand</h2><div class="hand">${cards}</div>
-    <div class="row"><button class="primary" data-act="play" ${sel && canPlay(s, 0, selected) ? "" : "disabled"}>Play to expedition</button>
-    <button data-act="discard" ${sel ? "" : "disabled"}>Discard</button></div>`;
+function lastRound() {
+  if (!s.lastRound.length) return "";
+  return `<p class="muted"><b>Last round:</b> ${s.lastRound.map((l) => `${esc(l.name)} ${esc(l.text)}`).join(" · ")}</p>`;
 }
 
 function results() {
@@ -121,19 +146,15 @@ function results() {
   const w = winners(s);
   const rows = s.names.map((name, p) => {
     const e = expeditionScores(s, p);
-    return `<tr class="${w.includes(p) ? "winner" : ""}"><td>${esc(name)}${w.includes(p) ? " 🏆" : ""}</td>${e.map((v, c) => `<td class="n ${s.exp[p][c].length ? "" : "muted"}">${s.exp[p][c].length ? v : "–"}</td>`).join("")}<td class="n">${playerScore(s, p)}</td></tr>`;
+    return `<tr class="${w.includes(p) ? "winner" : ""}"><td>${esc(name)}${w.includes(p) ? " 🏆" : ""}</td>${e.map((v, c) => `<td class="n ${s.sheets[p][c].length ? "" : "muted"}">${s.sheets[p][c].length ? v : "–"}</td>`).join("")}<td class="n">${playerScore(s, p)}</td></tr>`;
   }).join("");
-  return `<section><h2>Final scores</h2><table><tr><th></th>${SHAPES.map((x, c) => `<th class="n" aria-label="${COLORS[c]}">${x}</th>`).join("")}<th class="n">Total</th></tr>${rows}</table>
-    <p class="muted">Each started expedition scores (sum of numbers − 20) × (1 + handshakes), plus 20 for 8 or more cards.</p>
+  return `<section><h2>Final scores</h2><table><tr><th></th>${SHAPES.map((x, c) => `<th class="n" aria-label="${EXPEDITIONS[c]}">${x}</th>`).join("")}<th class="n">Total</th></tr>${rows}</table>
     <div class="row"><button class="primary" data-act="new">New game</button></div></section>`;
 }
 
 function history() {
   const st = stats(games);
-  const rows = [...games].reverse().slice(0, 10).map((g) => {
-    const d = new Date(g.at);
-    return `<tr class="${g.winners.includes(0) ? "winner" : ""}"><td>${d.toLocaleDateString()}</td><td class="n">${g.players[0].score}</td><td class="n">${g.players.slice(1).map((p) => p.score).join(" / ")}</td><td>${g.winners.includes(0) ? "won" : esc(g.winners.map((i) => g.players[i].name).join(", "))}</td></tr>`;
-  }).join("");
+  const rows = [...games].reverse().slice(0, 10).map((g) => `<tr class="${g.winners.includes(0) ? "winner" : ""}"><td>${new Date(g.at).toLocaleDateString()}</td><td class="n">${g.players[0].score}</td><td class="n">${g.players.slice(1).map((p) => p.score).join(" / ")}</td><td>${g.winners.includes(0) ? "won" : esc(g.winners.map((i) => g.players[i].name).join(", "))}</td></tr>`).join("");
   const lastBackup = lsGet("lastBackupAt");
   return `<section><h2>History</h2>
     ${games.length ? `<p>${st.games} games, ${st.wins} won, average ${st.average}, best ${st.best}</p>
@@ -161,17 +182,15 @@ function importDialog() {
 }
 
 const RULES = `<details><summary>How to play</summary>
-  <p>Four players, 60 cards: five colors, each with three handshakes 🤝 and the numbers 2 to 10. Everyone has their own expeditions; the deck and the five discard piles are shared.</p>
-  <p>On your turn, play or discard one card, then draw one. Cards in an expedition must go up in order (handshakes first, then numbers, equal not allowed). A discard goes face up on its color's pile. Draw from the deck or take the top of a pile, but not the pile you just discarded to. The game ends the moment the last card is drawn.</p>
-  <p>Each started expedition costs 20: score (sum of numbers − 20) × (1 + handshakes), plus 20 if it has 8 or more cards. Unstarted expeditions score 0. Colors also have shapes: ★ yellow, ● white, ▲ blue, ◆ green, ■ red.</p>
-  <p>Works offline. This is a four-player variant of the two-player game by Reiner Knizia.</p></details>`;
+  <p>Each round the active player rolls three number dice (0 to 9) and three expedition dice (six expeditions, each a color and a shape: ★ yellow, ● white, ▲ blue, ◆ green, ■ red, ✚ purple). They take one number die and one expedition die. Then every other player picks one number die and one expedition die from the two of each that are left (several players may pick the same ones), or scratches. Everyone writes their number in that expedition on their own sheet.</p>
+  <p>Numbers in an expedition must keep rising: a number must be higher than the last one there, so the first number leaves the most room. If a pick does not fit, scratch instead.</p>
+  <p>Each started expedition scores its numbers added up, minus ${10}, plus 20 for eight or more numbers; an unstarted one scores 0. The game lasts ${ROUNDS} rounds, so everyone rolls four times. Works offline.</p></details>`;
 
 function render() {
   const open = document.querySelector("details.settings")?.hasAttribute("open") ? " open" : "";
   root.innerHTML = `${banner()}
     <div id="status" role="status" aria-live="polite">${esc(status())}</div>
-    ${opponents()}${piles()}${expeditions()}${hand()}
-    <ul class="log" aria-label="Recent moves">${log.slice(-6).reverse().map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+    ${opponents()}${diceRow()}${actions()}${lastRound()}${sheet()}
     ${results()}${history()}
     <details class="settings"${open}><summary>Settings</summary>
       <div class="row"><label>Your name <input id="name" value="${esc(settings.name)}" maxlength="20"></label>
@@ -179,9 +198,7 @@ function render() {
     ${RULES}${importDialog()}`;
 }
 
-// ---- actions ----
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// ---- game flow ----
 
 async function finishIfOver() {
   if (!s.over || recorded) return;
@@ -192,15 +209,33 @@ async function finishIfOver() {
   persist();
 }
 
-async function runComputers() {
+/** Play the computers' parts until the human has to act (or the game ends). */
+async function drive() {
   if (busy) return;
   busy = true;
   try {
-    while (!s.over && s.turn !== 0) {
+    for (;;) {
       render();
-      await sleep(AI_DELAY);
-      log.push(computerTurn(s, s.turn));
       save();
+      if (s.over) break;
+      if (s.phase === "roll") {
+        if (s.active === 0) break;
+        await sleep(AI_DELAY);
+        rollDice(s);
+      } else if (s.phase === "active") {
+        if (s.active === 0) break;
+        await sleep(AI_DELAY);
+        const c = chooseActive(s, s.active);
+        submitActive(s, c.pick, c.scratch);
+      } else {
+        if (s.active !== 0 && s.picks[0] === null) break;
+        await sleep(AI_DELAY);
+        for (let p = 1; p < PLAYERS; p++) if (p !== s.active && s.picks[p] === null) submitOther(s, p, chooseOther(s, p));
+        if (allPicked(s)) {
+          resolveRound(s);
+          selN = selE = null;
+        }
+      }
     }
   } finally {
     busy = false;
@@ -210,11 +245,21 @@ async function runComputers() {
   render();
 }
 
-function afterHuman() {
-  selected = null;
-  save();
-  render();
-  if (s.phase === "play") runComputers();
+/** The human's choice, once made. @param {boolean} scratch */
+function humanPick(scratch) {
+  const c = myChoice();
+  if (!c) return;
+  if (c.active) {
+    if (selN === null || selE === null || (!scratch && !selLegal())) return;
+    submitActive(s, { n: selN, e: selE }, scratch);
+  } else if (scratch) {
+    submitOther(s, 0, "scratch");
+  } else {
+    if (!selLegal()) return;
+    submitOther(s, 0, { n: /** @type {number} */ (selN), e: /** @type {number} */ (selE) });
+  }
+  selN = selE = null;
+  drive();
 }
 
 function download(text, name) {
@@ -277,37 +322,24 @@ root.addEventListener("click", (e) => {
   const el = /** @type {HTMLElement | null} */ ((/** @type {HTMLElement} */ (e.target)).closest("[data-act]"));
   if (!el || el.tagName === "INPUT") return;
   const act = el.dataset.act;
-  const c = Number(el.dataset.c);
-  const humanTurn = !s.over && s.turn === 0 && !busy;
-  if (act === "sel" && humanTurn && s.phase === "play") {
-    selected = selected === Number(el.dataset.card) ? null : Number(el.dataset.card);
+  const i = Number(el.dataset.i);
+  const can = myChoice() && !busy;
+  if (act === "roll" && s.phase === "roll" && s.active === 0 && !s.over && !busy) {
+    rollDice(s);
+    drive();
+  } else if (act === "dn" && can) {
+    selN = selN === i ? null : i;
     render();
-  } else if (act === "play" && humanTurn && selected !== null && canPlay(s, 0, selected)) {
-    playCard(s, 0, selected);
-    afterHuman();
-  } else if (act === "expedition" && humanTurn && selected !== null && canPlay(s, 0, selected)) {
-    playCard(s, 0, selected);
-    afterHuman();
-  } else if (act === "discard" && humanTurn && selected !== null && s.phase === "play") {
-    discardCard(s, 0, selected);
-    afterHuman();
-  } else if (act === "pile" && humanTurn) {
-    if (s.phase === "draw" && drawableDiscards(s, 0).includes(c)) {
-      drawDiscard(s, 0, c);
-      afterHuman();
-    } else if (s.phase === "play" && selected !== null && cardColor(selected) === c) {
-      discardCard(s, 0, selected);
-      afterHuman();
-    }
-  } else if (act === "deck" && humanTurn && s.phase === "draw" && s.deck.length) {
-    drawDeck(s, 0);
-    afterHuman();
-  } else if (act === "new") {
+  } else if (act === "de" && can) {
+    selE = selE === i ? null : i;
+    render();
+  } else if (act === "place" && can) humanPick(false);
+  else if (act === "scratch" && can) humanPick(true);
+  else if (act === "new") {
     start();
-    render();
-  } else if (act === "export") {
-    exportBackup();
-  } else if (act === "remind") {
+    drive();
+  } else if (act === "export") exportBackup();
+  else if (act === "remind") {
     lsSet("remindAfter", new Date(now() + 24 * 3600 * 1000).toISOString());
     render();
   } else if (act === "merge") applyImport(false);
@@ -344,7 +376,6 @@ async function init() {
   games = await loadGames();
   if (games.length) persist();
   await finishIfOver();
-  render();
-  if (!s.over && s.turn !== 0) runComputers();
+  drive();
 }
 init();

@@ -1,6 +1,6 @@
 // Saved games, backup file format and reminder logic (ADR 0011). The pure functions here have no DOM or storage
 // access so they can be tested; the storage functions at the bottom are wrapped to survive blocked storage.
-import { expeditionScores, playerScore, winners } from "./engine.js";
+import { EXPEDITIONS, expeditionScores, playerScore, winners } from "./engine.js";
 
 export const APP = "lost-cities";
 export const SCHEMA = 1;
@@ -34,6 +34,7 @@ export function normalizeGame(g) {
   for (const p of g.players) {
     if (!p || typeof p.name !== "string" || !Number.isFinite(p.score)) return null;
     const exps = Array.isArray(p.expeditions) ? p.expeditions.filter(Number.isFinite) : [];
+    if (exps.length !== EXPEDITIONS.length) return null; // games from the earlier card version are not kept
     players.push({ name: p.name.slice(0, 40), ai: !!p.ai, score: Math.round(p.score), expeditions: exps });
   }
   const best = Math.max(...players.map((p) => p.score));

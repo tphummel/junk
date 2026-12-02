@@ -34,6 +34,7 @@
       --c2: #2F6FDB; --t2: #FFFFFF;
       --c3: #1F7A45; --t3: #FFFFFF;
       --c4: #C62F2F; --t4: #FFFFFF;
+      --c5: #7A2DD2; --t5: #FFFFFF;
     }
     * { box-sizing: border-box; }
     body { font: 16px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0 auto; max-width: 44rem; padding: .5rem 12px 4rem; }
@@ -53,32 +54,24 @@
     .opp { border: 2px solid var(--support); border-radius: 8px; padding: .3rem; font-size: .85rem; }
     .opp.turn { border-color: var(--accent); }
     .opp b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .mini { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin-top: .2rem; }
+    .mini { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin-top: .2rem; }
     .mini span { border-radius: 3px; text-align: center; font-size: .75rem; min-height: 1.5rem; padding: .1rem 0; border: 1px solid var(--card-edge); }
     .mini span.empty { background: transparent !important; color: var(--support); border-style: dotted; border-color: var(--support); }
-    .table { display: grid; grid-template-columns: auto repeat(5, 1fr); gap: .3rem; align-items: stretch; }
-    .table .head { grid-column: 1 / -1; }
-    .pile, .cardbtn { position: relative; border: 2px solid var(--card-edge); border-radius: 6px; font-weight: 700; font-size: 1.1rem; min-height: 3.2rem; padding: .2rem; }
-    .pile { color: inherit; }
-    .pile:disabled { opacity: .6; }
-    .pile small { display: block; font-weight: 400; font-size: .7rem; }
-    .deck { background: var(--primary); color: var(--bg); border-color: var(--primary); }
-    .col { display: flex; flex-direction: column; align-items: stretch; min-height: 6rem; border: 1px dashed var(--support); border-radius: 6px; padding: 2px; }
-    .col.target { border: 2px solid var(--accent); }
-    button.col { color: var(--text); cursor: pointer; }
-    .col:disabled { opacity: 1; cursor: default; }
-    .col .card { margin-top: -1.4rem; }
-    .col .card:first-child { margin-top: 0; }
-    .col small { text-align: center; color: var(--text); font-size: .75rem; margin-top: auto; padding-top: 2px; }
-    .card { display: block; text-align: center; border: 2px solid var(--card-edge); border-radius: 6px; font-weight: 700; font-size: 1.05rem; line-height: 1.9rem; height: 2.6rem; min-width: 0; }
-    .hand { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
-    @media (min-width: 34rem) { .hand { grid-template-columns: repeat(8, 1fr); } }
-    .cardbtn { height: 3.6rem; font-size: 1.2rem; }
-    .cardbtn.sel { outline: 4px solid var(--accent); outline-offset: 2px; transform: translateY(-4px); }
-    .cardbtn.legal::after { content: "▲"; position: absolute; right: 3px; top: 0; font-size: .6rem; }
+    .dice { display: flex; gap: .6rem; margin: .4rem 0; }
+    .die { flex: 1; max-width: 5rem; height: 4rem; padding: 0; border: 3px solid var(--card-edge); border-radius: 12px; font-size: 1.9rem; font-weight: 700; color: var(--text); background: var(--bg); }
+    .die.d6 { border-radius: 8px; }
+    .die:disabled { opacity: 1; cursor: default; }
+    .die.taken { opacity: .35; border-style: dashed; }
+    .die.sel { outline: 4px solid var(--accent); outline-offset: 3px; transform: translateY(-3px); }
+    button.big { width: 100%; font-size: 1.3rem; padding: .8rem 1rem; }
+    .sheet { display: grid; grid-template-columns: repeat(6, 1fr); gap: .3rem; }
+    .col { display: flex; flex-direction: column; gap: 2px; min-height: 12rem; border: 1px dashed var(--support); border-radius: 6px; padding: 2px; }
+    .col.target { border: 3px solid var(--accent); }
+    .col .head { text-align: center; border-radius: 4px; font-weight: 700; border: 2px solid var(--card-edge); line-height: 1.8rem; }
+    .col small { text-align: center; margin-top: auto; font-size: .75rem; }
+    .card { display: block; text-align: center; border: 2px solid var(--card-edge); border-radius: 4px; font-weight: 700; line-height: 1.5rem; }
     .y { background: var(--c0); color: var(--t0); } .w { background: var(--c1); color: var(--t1); }
-    .b { background: var(--c2); color: var(--t2); } .g { background: var(--c3); color: var(--t3); } .r { background: var(--c4); color: var(--t4); }
-    .log { list-style: none; padding: 0; margin: 0; font-size: .85rem; max-height: 6.5rem; overflow: auto; }
+    .b { background: var(--c2); color: var(--t2); } .g { background: var(--c3); color: var(--t3); } .r { background: var(--c4); color: var(--t4); } .p { background: var(--c5); color: var(--t5); }
     table { border-collapse: collapse; width: 100%; font-size: .9rem; }
     th, td { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid var(--support); }
     td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
@@ -97,7 +90,7 @@
 <body>
   <h1>lost cities</h1>
   <div id="app"></div>
-  <p class="muted"><small id="version">2026-12-01T23:29:49Z</small></p>
+  <p class="muted"><small id="version">2026-12-02T05:23:24Z</small></p>
   <script type="module" src="/lost-cities/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
