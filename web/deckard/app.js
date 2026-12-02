@@ -200,25 +200,18 @@ function ensureToday() {
   if (!state.days.has(state.today)) commit(makeDay(state.today, state.template, Date.now(), offsetNow()), true);
 }
 
-/** The date changed while you were on the card for the day that ended, and you have not moved since: the next Day tap or return takes you to the new day. */
-let pendingFollow = false;
-
 /**
- * Notice that the date has changed. There is no timer or background job: this runs when you launch the app, come back to it (foreground,
- * window focus, page restored), tap a tab, or tap forward, and the page you are on is never changed underneath you. The new day's card is
- * made if it is missing. With `move`, if you were on the card for the day that just ended (even if you looked at another tab since) you are
- * taken to the new one; without it you stay where you are. Returns true when the caller should redraw.
- * @param {boolean} move
+ * Notice a new day. There is no timer: this runs only when you come back to the app or press Day or →, so it never moves the page under you.
+ * If you were on the last day's card you are taken to the new day's card (made now); anywhere else you stay put. Returns true if the date changed.
  */
-function syncToday(move) {
+function checkNewDay() {
   const t = todayKey();
-  const changed = t !== state.today;
-  const following = state.key === state.today || pendingFollow;
-  if (changed) { flushAttention(); state.today = t; }
+  if (t === state.today) return false;
+  flushAttention();
+  if (state.key === state.today) { state.key = t; state.draft = null; }
+  state.today = t;
   ensureToday();
-  if (changed && following) pendingFollow = true;
-  if (move && pendingFollow) { state.key = t; state.draft = null; pendingFollow = false; return true; }
-  return changed;
+  return true;
 }
 
 function saveTemplate() {
@@ -618,7 +611,7 @@ function renderHistory() {
 }
 
 /** @param {string} key */
-function openDay(key) { flushAttention(); pendingFollow = false; state.key = key; state.draft = null; state.view = "day"; render(); jump(); view(); }
+function openDay(key) { flushAttention(); state.key = key; state.draft = null; state.view = "day"; render(); jump(); view(); }
 
 /* ---------- template editor ---------- */
 
@@ -838,11 +831,15 @@ function render() {
     h("div", { class: "daynav" },
       h("button", { class: "ghost", "aria-label": "Previous day", onclick: () => openDay(addDays(day, -1)) }, "←"),
       h("h1", {}, fmtDay(day, { weekday: "long", month: "long", day: "numeric", year: "numeric" })),
-      h("button", { class: "ghost", "aria-label": "Next day", "aria-disabled": String(day >= state.today), onclick: () => { syncToday(false); if (day < state.today) openDay(addDays(day, 1)); } }, "→")), // dimmed on the last day, but still checks the date: after midnight it leads to the new day
+      h("button", { class: "ghost", "aria-label": "Next day", "aria-disabled": String(day >= state.today), onclick: () => {
+        const changed = checkNewDay(); // after midnight, forward from the last day lands on the new day
+        if (state.key === day && day < state.today) openDay(addDays(day, 1));
+        else if (changed) { render(); jump(); }
+      } }, "→")),
     h("div", { class: "meta" }, h("span", { id: "stats" }), day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
   ] : [h("h1", {}, "Deckard")]));
   $("main").replaceChildren(...[renderDay, renderHistory, renderTemplate, renderBackup][VIEWS.findIndex(([v]) => v === state.view)]().flat().filter(Boolean));
-  $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; syncToday(v === "day"); render(); jump(); } }, n)));
+  $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; if (v === "day") checkNewDay(); render(); jump(); } }, n)));
   if (state.view === "day") updateStats();
 }
 
@@ -860,9 +857,9 @@ async function init() {
   view();
 }
 
-// Coming back to the app is when a new day is noticed (see syncToday): from the foreground, the window, or a restored page.
-for (const ev of ["focus", "pageshow"]) addEventListener(ev, () => { if (db && syncToday(true)) render(); });
-document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); else if (db) { if (syncToday(true)) render(); view(); } });
+// Coming back to the app (foreground or a restored page) is when a new day is noticed.
+addEventListener("pageshow", () => { if (db && checkNewDay()) render(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); else if (db) { if (checkNewDay()) render(); view(); } });
 
 // Interaction counts for the card on screen. Taps are pointerup (a touch that turns into a scroll is cancelled, so it is not a tap);
 // a scroll is one gesture, counted when scrolling goes quiet for 250 ms. Capture phase, so a tap that leaves the card still counts on it.
