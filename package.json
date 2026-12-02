@@ -10,6 +10,7 @@
     "test": "node --experimental-strip-types --no-warnings --test \"api/**/*.test.mjs\""
   },
   "dependencies": {
+    "@simplewebauthn/server": "^14.1.0",
     "hono": "^4.13.18"
   },
   "devDependencies": {

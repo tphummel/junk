@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>farmers almanac</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2D98D2 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #257EAD;
+      --support: #557B91;
+      --accent:  #D22D68;
+      --bg: #FFFFFF;
+      --text: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #2D98D2;
+        --support: #5F89A1;
+        --accent:  #D74579;
+        --bg: #111111;
+        --text: #EEEEEE;
+      }
+    }
+    body { background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; }
+    h1 { color: var(--primary); margin: 0 0 .25rem; }
+    button, input { font: inherit; }
+    button { background: var(--primary); color: var(--bg); border: 0; border-radius: .3rem; padding: .4rem .8rem; cursor: pointer; }
+    label { display: inline-block; margin: .25rem .5rem .25rem 0; }
+    select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .3rem; padding: .3rem; }
+    input { width: 7rem; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .3rem; padding: .3rem; }
+    #where, #status, #version { color: var(--support); }
+    details { margin-top: 1rem; }
+    summary { cursor: pointer; color: var(--primary); }
+    details h2 { font-size: 1.05rem; color: var(--primary); margin: .75rem 0 .25rem; }
+    details li { margin: .25rem 0; }
+    table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: .2rem .5rem; border-bottom: 1px solid var(--support); }
+    th { position: sticky; top: 0; background: var(--bg); color: var(--primary); }
+    tr.month td { color: var(--primary); font-weight: bold; padding-top: 1rem; border-bottom-color: var(--primary); }
+    tr.today td { outline: 2px solid var(--accent); outline-offset: -2px; }
+    tr.sun td:first-child { color: var(--accent); }
+    @media print { button, form, label, details { display: none; } th { position: static; } }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/farmers-almanac/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/farmers-almanac/apple-touch-icon.png">
+  <link rel="manifest" href="/farmers-almanac/manifest.webmanifest">
+</head>
+<body>
+  <h1>farmers almanac</h1>
+  <p id="where">no location yet</p>
+  <label>year <select id="year"></select></label>
+  <button id="locate" type="button">use my location</button>
+  <form id="manual">
+    <label>lat <input id="lat" inputmode="decimal" placeholder="40.71"></label>
+    <label>lon <input id="lon" inputmode="decimal" placeholder="-74.01"></label>
+    <button type="submit">set</button>
+  </form>
+  <p id="status"></p>
+  <details id="explainer">
+    <summary>how this works, and how it works offline</summary>
+    <h2>how it works</h2>
+    <ul>
+      <li>Your latitude and longitude come from the browser's location prompt, or from the boxes if you type them. That is the only input.</li>
+      <li>For each day of the chosen year, <code>sun.js</code> works out where the sun is: the Earth's tilt and orbit give the sun's declination and the equation of time (NOAA's solar position formulas).</li>
+      <li>From those and your latitude it finds how far the sun travels above the horizon, which gives sunrise and sunset. They are the moment the sun's upper edge crosses the horizon, with a standard allowance for atmospheric refraction.</li>
+      <li>Daylight is sunset minus sunrise. Times are shown in your device's timezone, including daylight saving changes. Expect them to be within a minute or two of published tables; hills and buildings are not modeled.</li>
+      <li>Near the poles the sun can stay up or down all day, and the table says so.</li>
+    </ul>
+    <h2>how it works without a network</h2>
+    <ul>
+      <li>Nothing is looked up online. The sun math runs on your device, so no sunrise API, map or tracking is involved, and your location never leaves the page.</li>
+      <li>The location prompt uses your device's GPS or Wi-Fi positioning; the page itself sends nothing. If positioning is unavailable offline, type the lat and lon instead.</li>
+      <li>On your first visit a service worker saves the page's own files (the HTML, <code>sun.js</code>, icons and manifest) in the browser's cache. After that the page loads with no connection, and you can add it to your home screen to use it like an app.</li>
+      <li>Your last location is remembered in this browser's local storage, so it reopens straight to your table. Pick any year and it is recalculated on the spot.</li>
+      <li>When you are online the page fetches fresh files first, so updates arrive, and falls back to the cached copy if the network fails.</li>
+    </ul>
+  </details>
+  <table id="almanac" hidden>
+    <thead><tr><th>date</th><th>day</th><th>sunrise</th><th>sunset</th><th>daylight</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <small id="version">2026-12-02T01:17:03Z</small>
+  <script type="module">
+    import { sunTimes, daysOfYear } from "./sun.js";
+
+    const thisYear = new Date().getFullYear();
+    let year = thisYear;
+    const KEY = "farmers-almanac-location";
+    const $ = (id) => document.getElementById(id);
+    for (let y = thisYear - 5; y <= thisYear + 20; y++) $("year").add(new Option(y, y, y === thisYear, y === thisYear));
+    $("year").addEventListener("change", () => {
+      year = Number($("year").value);
+      if (loc) render(loc);
+    });
+    let loc = null;
+
+    const fmtTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+    const fmtDay = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
+    const fmtMonth = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
+    const fmtLen = (ms) => {
+      const min = Math.round(ms / 60000);
+      return `${Math.floor(min / 60)}h ${pad(min % 60)}m`;
+    };
+    const pad = (n) => String(n).padStart(2, "0");
+
+    function render({ lat, lon }) {
+      loc = { lat, lon };
+      const tbody = $("almanac").tBodies[0];
+      tbody.replaceChildren();
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+      let lastMonth = -1;
+      let todayRow = null;
+      for (const { y, m, d } of daysOfYear(year)) {
+        if (m !== lastMonth) {
+          lastMonth = m;
+          const hdr = tbody.insertRow();
+          hdr.className = "month";
+          const cell = hdr.insertCell();
+          cell.colSpan = 5;
+          cell.textContent = fmtMonth.format(Date.UTC(y, m, d));
+        }
+        const s = sunTimes(y, m, d, lat, lon);
+        const row = tbody.insertRow();
+        const day = fmtDay.format(Date.UTC(y, m, d));
+        const none = s.polar === "day" ? "up all day" : "down all day";
+        row.insertCell().textContent = `${y}-${pad(m + 1)}-${pad(d)}`;
+        row.insertCell().textContent = day;
+        row.insertCell().textContent = s.sunrise ? fmtTime.format(s.sunrise) : none;
+        row.insertCell().textContent = s.sunset ? fmtTime.format(s.sunset) : none;
+        row.insertCell().textContent = s.sunrise ? fmtLen(s.sunset - s.sunrise) : s.polar === "day" ? "24h 00m" : "0h 00m";
+        if (day === "Sun") row.className = "sun";
+        if (`${y}-${m}-${d}` === todayKey) { row.classList.add("today"); todayRow = row; }
+      }
+      $("almanac").hidden = false;
+      $("where").textContent =
+        `lat ${lat.toFixed(3)}, lon ${lon.toFixed(3)}, times in ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
+      todayRow?.scrollIntoView({ block: "center" });
+    }
+
+    function use(loc) {
+      localStorage.setItem(KEY, JSON.stringify(loc));
+      $("lat").value = loc.lat.toFixed(4);
+      $("lon").value = loc.lon.toFixed(4);
+      $("status").textContent = "";
+      render(loc);
+    }
+
+    $("locate").addEventListener("click", () => {
+      if (!navigator.geolocation) { $("status").textContent = "geolocation is not available"; return; }
+      $("status").textContent = "locating…";
+      navigator.geolocation.getCurrentPosition(
+        (p) => use({ lat: p.coords.latitude, lon: p.coords.longitude }),
+        (e) => { $("status").textContent = `could not get location (${e.message}); enter lat and lon instead`; },
+        { maximumAge: 86400000, timeout: 20000 },
+      );
+    });
+
+    $("manual").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const lat = parseFloat($("lat").value);
+      const lon = parseFloat($("lon").value);
+      if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { $("status").textContent = "lat must be -90..90 and lon -180..180"; return; }
+      use({ lat, lon });
+    });
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
+      if (saved && Number.isFinite(saved.lat) && Number.isFinite(saved.lon)) use(saved);
+      else $("locate").click();
+    } catch { /* ignore corrupt saved location */ }
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/farmers-almanac/sw.js', { scope: '/farmers-almanac/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
