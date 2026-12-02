@@ -2,10 +2,10 @@
 // Pure logic for face guide: head pose from MediaPipe's transformation matrix, the 0-100 score,
 // smoothing, and which single correction to show. No DOM, so it is unit-tested from api/ (`npm test`).
 // The score mirrors face-analysis/score_face.py (pose + neutral expression, equal weights), with a
-// wider pose tolerance because a live webcam estimate is only good to a few degrees.
+// pose tolerance; the webcam estimate is only good to a degree or two, so the readout is smoothed.
 
 export const CONFIG = {
-  poseFull: 4, // degrees from zero that still count as perfect
+  poseFull: 2, // degrees from zero that still count as perfect (same as score_face.py)
   poseZero: 15, // degrees from zero that score nothing
   exprFull: 0.05, // blendshape activation that still counts as neutral
   exprZero: 0.5, // activation that scores nothing
@@ -18,7 +18,6 @@ export const EXPRESSION_PARTS = {
   mouth_open: ["jawOpen"],
   pucker: ["mouthPucker"],
   blink: ["eyeBlinkLeft", "eyeBlinkRight"],
-  squint: ["eyeSquintLeft", "eyeSquintRight"],
   brow_down: ["browDownLeft", "browDownRight"],
 };
 
@@ -178,8 +177,6 @@ export function adviceText(key, value = 0) {
       return "Relax your lips";
     case "blink":
       return "Open your eyes";
-    case "squint":
-      return "Ease the squint: relax your eyes";
     case "brow_down":
       return "Relax your brow";
     default:

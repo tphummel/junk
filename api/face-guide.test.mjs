@@ -13,7 +13,7 @@ import {
 
 const perfectFrame = () => ({
   pose: { pitch: 0, yaw: 0, roll: 0 },
-  blendshapes: { mouthSmileLeft: 0, mouthSmileRight: 0, jawOpen: 0, eyeSquintLeft: 0, browDownLeft: 0 },
+  blendshapes: { mouthSmileLeft: 0, mouthSmileRight: 0, jawOpen: 0, eyeSquintLeft: 0.9, browDownLeft: 0 },
 });
 
 /** Column-major 4x4 from a 3x3 rotation given row by row. */
@@ -76,6 +76,13 @@ test("scoreFrame: pose and expression are weighted equally; sign of angle does n
   assert.ok(Math.abs(s.total - (s.pose + 100) / 2) < 1e-9);
 });
 
+test("scoreFrame: squint is not scored or advised", () => {
+  const s = scoreFrame(perfectFrame()); // fixture has eyeSquintLeft at 0.9
+  assert.equal(s.parts.squint, undefined);
+  assert.equal(s.perfect, true);
+  assert.equal(adviceText("squint"), "");
+});
+
 test("scoreFrame: averages the left/right blendshape pair and skips absent groups", () => {
   const f = perfectFrame();
   f.blendshapes.mouthSmileLeft = 0.5;
@@ -99,13 +106,13 @@ test("AdviceTracker: pose outranks expression, hint holds, then clears", () => {
   const t = new AdviceTracker({ holdMs: 600 });
   const part = (kind, penalty, value = 0) => ({ kind, penalty, value, score: 1 - penalty });
   // Expression only
-  assert.equal(t.update({ yaw: part("pose", 0), squint: part("expr", 0.4) }, 0), "squint");
-  // A pose problem appears but is not clearly worse and the hold has not elapsed: keep squint
-  assert.equal(t.update({ yaw: part("pose", 0.3), squint: part("expr", 0.4) }, 100), "squint");
+  assert.equal(t.update({ yaw: part("pose", 0), brow_down: part("expr", 0.4) }, 0), "brow_down");
+  // A pose problem appears but is not clearly worse and the hold has not elapsed: keep brow_down
+  assert.equal(t.update({ yaw: part("pose", 0.3), brow_down: part("expr", 0.4) }, 100), "brow_down");
   // After the hold, and clearly worse (0.7 >= 0.4 + 0.15): switch to pose
-  assert.equal(t.update({ yaw: part("pose", 0.7), squint: part("expr", 0.4) }, 800), "yaw");
+  assert.equal(t.update({ yaw: part("pose", 0.7), brow_down: part("expr", 0.4) }, 800), "yaw");
   // Fixed: clears
-  assert.equal(t.update({ yaw: part("pose", 0), squint: part("expr", 0) }, 900), null);
+  assert.equal(t.update({ yaw: part("pose", 0), brow_down: part("expr", 0) }, 900), null);
   // Tiny penalties never show
   assert.equal(t.update({ yaw: part("pose", 0.05) }, 1000), null);
 });
@@ -120,6 +127,6 @@ test("adviceText: tells the person to correct away from where they are (mirrored
   // matrix roll > 0 = tilted toward right shoulder, so tilt back toward the left
   assert.equal(adviceText("roll", 8), "Tilt your head toward your left shoulder");
   assert.equal(adviceText("roll", -8), "Tilt your head toward your right shoulder");
-  assert.equal(adviceText("squint"), "Ease the squint: relax your eyes");
+  assert.equal(adviceText("brow_down"), "Relax your brow");
   assert.equal(adviceText("nope"), "");
 });
