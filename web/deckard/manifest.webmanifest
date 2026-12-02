@@ -1,7 +1,7 @@
 {
   "name": "Deckard",
   "short_name": "Deckard",
-  "description": "A blank card from your own schema every day, saved on this device",
+  "description": "A blank card from your own stamp every day, saved on this device",
   "start_url": "/deckard/",
   "scope": "/deckard/",
   "display": "standalone",
