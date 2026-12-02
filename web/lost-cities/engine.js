@@ -1,21 +1,47 @@
-// Lost Cities dice game: rules, scoring and computer players, pure logic with no DOM (ADR 0002: plain ES module, JSDoc types).
+// Lost Cities: Roll & Write. Rules, scoring and computer players: pure logic with no DOM (ADR 0002: plain ES module, JSDoc types).
 //
-// Each round the active player rolls three d10 (0-9) and three d6 (one face per expedition, six expeditions).
-// They take one number die and one expedition die. Every other player then picks one number die and one expedition
-// die from what is left (the same dice may be picked by several players), or scratches. Everyone writes their
-// number on their sheet in that expedition, which must be higher than the last number there.
+// Each turn the active player rolls three number dice (0-9) and three colour dice (one face per expedition) and takes
+// one of each, or refuses. Everyone else then chooses one of each from the dice left in the middle, or refuses. Each
+// player writes their combination on their own sheet: six expeditions of nine boxes, an artefact column, a dice-symbol
+// column, eight bonus bridges. Several players may choose the same dice.
 
-export const EXPEDITIONS = ["yellow", "white", "blue", "green", "red", "purple"];
+export const EXPEDITIONS = ["red", "orange", "yellow", "green", "blue", "purple"];
 export const PLAYERS = 4;
-export const ROUNDS = 16; // every player is active four times
-export const COST = 10;
-export const BONUS_COUNT = 8;
+export const BOXES = 9;
+export const BRIDGE_AT = 7; // the seventh box (or artefact, or dice symbol) passes the bridge
+export const BRIDGES = 8; // six expeditions, the artefact column, the dice column
 export const BONUS = 20;
+export const MAX_TURNS = 400; // safety net only: the game ends long before this
 
-/** @typedef {{ n: number, e: number }} Pick  indices into dice.n and dice.e */
-/** @typedef {{ seed: number, names: string[], sheets: number[][][], round: number, active: number,
- *   phase: "roll" | "active" | "others", dice: { n: number[], e: number[] }, activePick: Pick | null,
- *   picks: (Pick | "scratch" | null)[], lastRound: { name: string, text: string }[], over: boolean, startedAt: number }} State */
+/**
+ * What is printed on the sheet. These are the parts of the sheet that the rulebook text does not spell out
+ * (which boxes carry an arrow or an artefact, and the point values), so they live here to be corrected in one place.
+ */
+export const SHEET = {
+  /** Per expedition, per box from the bottom: "" | "arrow" (acceleration) | "artefact". */
+  layout: [
+    ["", "arrow", "", "artefact", "", "arrow", "", "artefact", ""],
+    ["", "", "arrow", "", "artefact", "", "arrow", "", "artefact"],
+    ["arrow", "", "artefact", "", "arrow", "", "artefact", "", ""],
+    ["", "artefact", "", "arrow", "", "artefact", "", "arrow", ""],
+    ["", "", "artefact", "", "arrow", "", "", "artefact", "arrow"],
+    ["arrow", "", "", "artefact", "", "arrow", "artefact", "", ""],
+  ],
+  /** Expedition points by number of boxes filled (index 0 is empty). Three or fewer boxes score negative. */
+  expedition: [0, -50, -40, -30, 10, 20, 30, 40, 45, 50],
+  /** Artefact column points by number shaded. */
+  artefacts: [0, -40, -20, 0, 10, 25, 40, 55, 75, 100],
+  /** Dice-symbol column points by number shaded; nine shaded is "exhausted" and scores 0. */
+  dice: [0, -40, -30, -10, 0, 10, 25, 45, 70, 0],
+  /** An unstarted expedition whose double circle holds an X scores this, doubled. */
+  doubledEmpty: -50,
+};
+
+/** @typedef {{ cols: number[][], circle: (null | "x" | "line")[], top: boolean[], artefacts: number, dice: number, bonus: number }} Sheet */
+/** @typedef {{ n: number, c: number, kind: "write" | "double" | "top" }} Combo  n and c are indices into dice.n and dice.c */
+/** @typedef {{ seed: number, names: string[], sheets: Sheet[], turn: number, active: number, phase: "roll" | "active" | "others",
+ *   dice: { n: number[], c: number[] }, taken: { n: number, c: number } | null, done: boolean[], accel: number[],
+ *   bridges: ({ turn: number, winners: number[] } | null)[], log: string[], over: boolean, startedAt: number }} State */
 
 /** Small seeded PRNG so a saved game and its tests are reproducible. @param {number} seed */
 export function rng(seed) {
@@ -29,115 +55,218 @@ export function rng(seed) {
   };
 }
 
+/** @returns {Sheet} */
+export const newSheet = () => ({
+  cols: EXPEDITIONS.map(() => []),
+  circle: EXPEDITIONS.map(() => null),
+  top: EXPEDITIONS.map(() => false),
+  artefacts: 0,
+  dice: 0,
+  bonus: 0,
+});
+
 /** @param {number} seed @param {string[]} names @param {number} [startedAt] @returns {State} */
 export function newGame(seed, names, startedAt = Date.now()) {
   return {
     seed,
     names: [...names],
-    sheets: names.map(() => EXPEDITIONS.map(() => /** @type {number[]} */ ([]))),
-    round: 0,
+    sheets: names.map(newSheet),
+    turn: 0,
     active: 0,
     phase: "roll",
-    dice: { n: [], e: [] },
-    activePick: null,
-    picks: names.map(() => null),
-    lastRound: [],
+    dice: { n: [], c: [] },
+    taken: null,
+    done: names.map(() => false),
+    accel: names.map(() => 0),
+    bridges: Array.from({ length: BRIDGES }, () => null),
+    log: [],
     over: false,
     startedAt,
   };
 }
 
-/** Roll the six dice for the current round. Mutates and returns s. @param {State} s */
+/** @param {Sheet} sh @param {number} c the highest number in an expedition (0 when empty) */
+export const lastNumber = (sh, c) => sh.cols[c][sh.cols[c].length - 1] ?? 0;
+/** A player is exhausted once every dice symbol is shaded. @param {State} s @param {number} p */
+export const exhausted = (s, p) => s.sheets[p].dice >= BOXES;
+
+/** Roll all six dice. Mutates and returns s. @param {State} s */
 export function rollDice(s) {
   if (s.phase !== "roll" || s.over) throw new Error("not time to roll");
-  const rand = rng(s.seed * 131 + s.round * 17 + 7);
-  s.dice = {
-    n: [0, 1, 2].map(() => Math.floor(rand() * 10)),
-    e: [0, 1, 2].map(() => Math.floor(rand() * 6)),
-  };
+  const rand = rng(s.seed * 131 + s.turn * 17 + 7);
+  s.dice = { n: [0, 1, 2].map(() => Math.floor(rand() * 10)), c: [0, 1, 2].map(() => Math.floor(rand() * 6)) };
+  s.taken = null;
+  s.done = s.names.map(() => false);
   s.phase = "active";
-  s.activePick = null;
-  s.picks = s.names.map(() => null);
   return s;
 }
 
-/** May number `n` be written in expedition `e` on player p's sheet? @param {State} s @param {number} p @param {number} n @param {number} e */
-export function canPlace(s, p, n, e) {
-  const col = s.sheets[p][e];
-  return col.length === 0 || n > col[col.length - 1];
+/** Which dice player p may choose from: all six for the active player, the middle ones for the rest. @param {State} s @param {number} p */
+export function availableDice(s, p) {
+  const t = p === s.active ? null : s.taken;
+  return { n: [0, 1, 2].filter((i) => !t || i !== t.n), c: [0, 1, 2].filter((i) => !t || i !== t.c) };
 }
 
 /**
- * The active player takes one number die and one expedition die, or scratches (the dice are still taken).
- * @param {State} s @param {Pick} pick @param {boolean} [scratch]
+ * How number die value `v` could be used on colour `c` right now: "write" the number (0 reads as 10), "double" mark the
+ * double circle (only with a 0, before the expedition starts), or "top" claim the artefact above a full expedition.
+ * @param {Sheet} sh @param {number} v @param {number} c @returns {("write" | "double" | "top")[]}
  */
-export function submitActive(s, pick, scratch = false) {
-  if (s.phase !== "active" || s.over) throw new Error("not the active player's choice");
-  if (!(pick.n in s.dice.n) || !(pick.e in s.dice.e)) throw new Error("no such die");
-  if (!scratch && !canPlace(s, s.active, s.dice.n[pick.n], s.dice.e[pick.e])) throw new Error("cannot place that");
-  s.activePick = pick;
-  s.picks[s.active] = scratch ? "scratch" : pick;
-  s.phase = "others";
-  return s;
+export function kindsFor(sh, v, c) {
+  /** @type {("write" | "double" | "top")[]} */
+  const out = [];
+  const col = sh.cols[c];
+  const value = v === 0 ? 10 : v;
+  if (v === 0 && col.length === 0 && sh.circle[c] === null) out.push("double");
+  if (col.length < BOXES && value >= lastNumber(sh, c)) out.push("write");
+  if (col.length === BOXES && !sh.top[c] && value >= lastNumber(sh, c)) out.push("top");
+  return out;
 }
 
-/** Dice other players may still pick: not the two the active player took. @param {State} s */
-export function remainingDice(s) {
-  const a = s.activePick;
-  return {
-    n: [0, 1, 2].filter((i) => !a || i !== a.n),
-    e: [0, 1, 2].filter((i) => !a || i !== a.e),
-  };
-}
+// ---- writing on the sheet ----
 
-/** @param {State} s @param {number} p @param {Pick | "scratch"} pick */
-export function submitOther(s, p, pick) {
-  if (s.phase !== "others" || s.over || p === s.active || s.picks[p] !== null) throw new Error("cannot pick");
-  if (pick !== "scratch") {
-    const rem = remainingDice(s);
-    if (!rem.n.includes(pick.n) || !rem.e.includes(pick.e)) throw new Error("that die is taken");
-    if (!canPlace(s, p, s.dice.n[pick.n], s.dice.e[pick.e])) throw new Error("cannot place that");
+/** @param {State} s @param {number} p @param {number} b */
+function passBridge(s, p, b) {
+  const rec = s.bridges[b];
+  if (!rec) {
+    s.bridges[b] = { turn: s.turn, winners: [p] };
+    s.sheets[p].bonus++;
+  } else if (rec.turn === s.turn && !rec.winners.includes(p)) {
+    rec.winners.push(p);
+    s.sheets[p].bonus++;
   }
-  s.picks[p] = pick;
+}
+
+/** @param {State} s @param {number} p */
+function shadeArtefact(s, p) {
+  const sh = s.sheets[p];
+  if (sh.artefacts >= BOXES) return;
+  if (++sh.artefacts === BRIDGE_AT) passBridge(s, p, 6);
+}
+
+/** @param {State} s @param {number} p */
+function shadeDice(s, p) {
+  const sh = s.sheets[p];
+  if (sh.dice >= BOXES) return; // nothing further happens once all nine are shaded
+  if (++sh.dice === BRIDGE_AT) passBridge(s, p, 7);
+}
+
+/** Write a number into the next box of an expedition and trigger the box's effect. @param {State} s @param {number} p @param {number} c @param {number} value */
+function writeBox(s, p, c, value) {
+  const sh = s.sheets[p];
+  if (sh.cols[c].length === 0 && sh.circle[c] === null) sh.circle[c] = "line"; // started without doubling
+  sh.cols[c].push(value);
+  const i = sh.cols[c].length - 1;
+  if (i === BRIDGE_AT - 1) passBridge(s, p, c);
+  const box = SHEET.layout[c][i];
+  if (box === "artefact") shadeArtefact(s, p);
+  else if (box === "arrow") s.accel[p]++;
+}
+
+/**
+ * Apply a chosen combination for player p. May leave acceleration actions pending in s.accel[p].
+ * @param {State} s @param {number} p @param {number} v number die value @param {number} c expedition @param {"write" | "double" | "top"} kind
+ */
+function applyCombo(s, p, v, c, kind) {
+  const sh = s.sheets[p];
+  if (!kindsFor(sh, v, c).includes(kind)) throw new Error("cannot play that");
+  if (kind === "double") sh.circle[c] = "x";
+  else if (kind === "top") {
+    sh.top[c] = true;
+    shadeArtefact(s, p);
+  } else writeBox(s, p, c, v === 0 ? 10 : v);
+}
+
+/**
+ * Player p's choice for this turn: a combination of one number and one colour die, or "refuse" (which shades a dice symbol).
+ * The active player chooses first; a refusal by the active player leaves all six dice for the others.
+ * @param {State} s @param {number} p @param {Combo | "refuse"} choice
+ */
+export function choose(s, p, choice) {
+  if (s.over || s.done[p] || (s.phase !== "active" && s.phase !== "others")) throw new Error("cannot choose now");
+  if ((s.phase === "active") !== (p === s.active)) throw new Error("not your choice yet");
+  if (choice === "refuse") {
+    shadeDice(s, p);
+    s.log.push(`${s.names[p]} refused`);
+  } else {
+    const av = availableDice(s, p);
+    if (!av.n.includes(choice.n) || !av.c.includes(choice.c)) throw new Error("that die is taken");
+    const v = s.dice.n[choice.n];
+    const c = s.dice.c[choice.c];
+    applyCombo(s, p, v, c, choice.kind);
+    s.log.push(`${s.names[p]}: ${choice.kind === "double" ? `doubled ${EXPEDITIONS[c]}` : choice.kind === "top" ? `${EXPEDITIONS[c]} artefact` : `${v === 0 ? 10 : v} in ${EXPEDITIONS[c]}`}`);
+  }
+  s.done[p] = true;
+  if (p === s.active) {
+    s.taken = choice === "refuse" ? null : { n: choice.n, c: choice.c };
+    s.phase = "others";
+  }
   return s;
 }
 
-/** True when every player has chosen. @param {State} s */
-export const allPicked = (s) => s.phase === "others" && s.picks.every((x) => x !== null);
+/** Ways to accelerate expedition c for player p, or null if not possible. @param {State} s @param {number} p @param {number} c @returns {"write" | "top" | null} */
+export function accelKind(s, p, c) {
+  const sh = s.sheets[p];
+  if (sh.cols[c].length < BOXES) return "write";
+  return sh.top[c] ? null : "top";
+}
 
-/** Write everyone's numbers, then start the next round (or end the game). Returns the log lines. @param {State} s */
-export function resolveRound(s) {
-  if (!allPicked(s)) throw new Error("not everyone has chosen");
-  const lines = [];
-  s.picks.forEach((pick, p) => {
-    if (pick === "scratch" || pick === null) {
-      lines.push({ name: s.names[p], text: "scratched" });
-    } else {
-      const n = s.dice.n[pick.n];
-      const e = s.dice.e[pick.e];
-      s.sheets[p][e].push(n);
-      lines.push({ name: s.names[p], text: `${n} in ${EXPEDITIONS[e]}` });
-    }
-  });
-  s.lastRound = lines;
-  s.round++;
+/** Spend one pending acceleration on expedition c. @param {State} s @param {number} p @param {number} c */
+export function accelerate(s, p, c) {
+  if (s.accel[p] <= 0) throw new Error("no acceleration pending");
+  const kind = accelKind(s, p, c);
+  if (!kind) throw new Error("cannot accelerate that");
+  s.accel[p]--;
+  const sh = s.sheets[p];
+  if (kind === "top") {
+    sh.top[c] = true;
+    shadeArtefact(s, p);
+  } else writeBox(s, p, c, sh.cols[c].length ? lastNumber(sh, c) : 1);
+  s.log.push(`${s.names[p]} accelerated ${EXPEDITIONS[c]}`);
+}
+
+/** Decline a pending acceleration. @param {State} s @param {number} p */
+export function skipAccel(s, p) {
+  if (s.accel[p] > 0) s.accel[p]--;
+}
+
+/** True when everyone has chosen and no acceleration is pending. @param {State} s */
+export const turnComplete = (s) => s.phase === "others" && s.done.every(Boolean) && s.accel.every((a) => a === 0);
+
+/** The game is over at the end of a turn when everyone is exhausted or all eight bridges have been passed. @param {State} s */
+export const gameOver = (s) => s.names.every((_, p) => exhausted(s, p)) || s.bridges.every(Boolean) || s.turn >= MAX_TURNS;
+
+/** Finish the turn: check for the end, otherwise pass the dice on clockwise. @param {State} s */
+export function endTurn(s) {
+  if (!turnComplete(s)) throw new Error("turn not complete");
+  s.turn++;
   s.phase = "roll";
-  s.activePick = null;
-  s.picks = s.names.map(() => null);
-  if (s.round >= ROUNDS) s.over = true;
+  s.taken = null;
+  s.dice = { n: [], c: [] };
+  if (gameOver(s)) s.over = true;
   else s.active = (s.active + 1) % s.names.length;
-  return lines;
 }
 
-/** Unstarted is 0; else sum - 10, plus 20 for eight or more numbers. @param {number[]} nums */
-export function scoreExpedition(nums) {
-  if (!nums.length) return 0;
-  return nums.reduce((a, b) => a + b, 0) - COST + (nums.length >= BONUS_COUNT ? BONUS : 0);
+// ---- scoring ----
+
+/** @param {Sheet} sh @param {number} c */
+export function expeditionScore(sh, c) {
+  const x = sh.circle[c] === "x";
+  const n = sh.cols[c].length;
+  if (n === 0) return x ? SHEET.doubledEmpty * 2 : 0;
+  return SHEET.expedition[n] * (x ? 2 : 1);
 }
+/** @param {Sheet} sh */
+export const artefactScore = (sh) => SHEET.artefacts[sh.artefacts];
+/** @param {Sheet} sh */
+export const diceScore = (sh) => (sh.dice >= BOXES ? 0 : SHEET.dice[sh.dice]);
+/** @param {Sheet} sh */
+export const bonusScore = (sh) => sh.bonus * BONUS;
+/** @param {Sheet} sh */
+export const sheetScore = (sh) =>
+  EXPEDITIONS.reduce((a, _, c) => a + expeditionScore(sh, c), 0) + artefactScore(sh) + diceScore(sh) + bonusScore(sh);
 /** @param {State} s @param {number} p */
-export const expeditionScores = (s, p) => s.sheets[p].map(scoreExpedition);
-/** @param {State} s @param {number} p */
-export const playerScore = (s, p) => expeditionScores(s, p).reduce((a, b) => a + b, 0);
+export const playerScore = (s, p) => sheetScore(s.sheets[p]);
 /** Indices of the top scorers (ties share the win). @param {State} s */
 export function winners(s) {
   const scores = s.names.map((_, p) => playerScore(s, p));
@@ -147,73 +276,146 @@ export function winners(s) {
 
 // ---- computer players ----
 
-/**
- * Rough worth of one expedition column with `rl` rounds still to come: its score so far plus what it is likely to
- * gain. `q` is the chance a round adds a number to this column; it shrinks as more columns are open, because the
- * numbers a player gets are shared between them.
- * @param {number[]} nums @param {number} rl @param {number} q
- */
-function worth(nums, rl, q) {
-  if (!nums.length) return 0;
-  const last = nums[nums.length - 1];
-  const adds = Math.min(9 - last, rl * q);
-  const future = adds * ((last + 10) / 2);
-  const bonus = nums.length + adds >= BONUS_COUNT ? BONUS * 0.5 : 0;
-  return nums.reduce((a, b) => a + b, 0) - COST + future + bonus;
-}
-
-/** Worth of a whole sheet. @param {number[][]} sheet @param {number} rl */
-function sheetWorth(sheet, rl) {
-  const open = sheet.filter((c) => c.length).length;
-  return sheet.reduce((a, c) => a + worth(c, rl, 0.5 / Math.max(1, open)), 0);
+/** Linear interpolation into a points table by a (fractional) box count. @param {number[]} table @param {number} x */
+function interp(table, x) {
+  const lo = Math.floor(x);
+  const hi = Math.min(table.length - 1, lo + 1);
+  return table[lo] + (table[hi] - table[lo]) * (x - lo);
 }
 
 /**
- * Best pick for player p from the given dice indices, or "scratch" when nothing improves the sheet.
- * @param {State} s @param {number} p @param {number[]} nIdx @param {number[]} eIdx
- * @returns {{ pick: Pick | "scratch", gain: number }}
+ * Estimated final score of a sheet: what it scores now plus a guess at how far each open expedition will still grow.
+ * Growth is limited by the turns left and by how little room the highest number leaves.
+ * @param {Sheet} sh @param {number} turnsLeft
  */
-export function bestPick(s, p, nIdx, eIdx) {
-  const rl = ROUNDS - s.round - 1;
-  const before = sheetWorth(s.sheets[p], rl);
-  /** @type {{ pick: Pick | "scratch", gain: number }} */
-  let best = { pick: "scratch", gain: 0 };
-  for (const ni of nIdx) {
-    for (const ei of eIdx) {
-      const n = s.dice.n[ni];
-      const e = s.dice.e[ei];
-      if (!canPlace(s, p, n, e)) continue;
-      const after = s.sheets[p].map((c, i) => (i === e ? [...c, n] : c));
-      const gain = sheetWorth(after, rl) - before;
-      if (gain > best.gain) best = { pick: { n: ni, e: ei }, gain };
+export function estimate(sh, turnsLeft) {
+  const open = sh.cols.filter((c) => c.length && c.length < BOXES).length;
+  let total = bonusScore(sh) + SHEET.artefacts[sh.artefacts];
+  total += sh.dice >= BOXES ? 0 : SHEET.dice[sh.dice];
+  for (let c = 0; c < EXPEDITIONS.length; c++) {
+    const n = sh.cols[c].length;
+    const x = sh.circle[c] === "x" ? 2 : 1;
+    if (n === 0) {
+      total += sh.circle[c] === "x" ? SHEET.doubledEmpty * 2 + x * Math.max(0, turnsLeft * 0.25) * 8 : 0;
+      continue;
+    }
+    const room = (10 - lastNumber(sh, c) + 1) / 10;
+    const grow = Math.min(BOXES - n, (turnsLeft * 0.7 * room) / Math.max(1, open));
+    total += x * interp(SHEET.expedition, n + grow);
+  }
+  return total;
+}
+
+/** A copy of a sheet for trying a move on. @param {Sheet} sh @returns {Sheet} */
+const cloneSheet = (sh) => ({ ...sh, cols: sh.cols.map((c) => [...c]), circle: [...sh.circle], top: [...sh.top] });
+
+/** Try a combination on a scratch copy (without bridges) and return the estimate gain, auto-accelerating greedily. */
+function tryCombo(s, p, v, c, kind, turnsLeft) {
+  const sh = cloneSheet(s.sheets[p]);
+  let accel = 0;
+  const write = (col, value) => {
+    sh.cols[col].push(value);
+    const i = sh.cols[col].length - 1;
+    const box = SHEET.layout[col][i];
+    if (box === "artefact" && sh.artefacts < BOXES) sh.artefacts++;
+    else if (box === "arrow") accel++;
+    if (i === BRIDGE_AT - 1 && !s.bridges[col]) sh.bonus++;
+  };
+  if (kind === "double") sh.circle[c] = "x";
+  else if (kind === "top") {
+    sh.top[c] = true;
+    if (sh.artefacts < BOXES) sh.artefacts++;
+  } else {
+    if (sh.cols[c].length === 0 && sh.circle[c] === null) sh.circle[c] = "line";
+    write(c, v === 0 ? 10 : v);
+  }
+  while (accel > 0) {
+    accel--;
+    const best = bestAccelOn(sh, turnsLeft);
+    if (best < 0) break;
+    const k = sh.cols[best].length < BOXES ? "write" : "top";
+    if (k === "top") {
+      sh.top[best] = true;
+      if (sh.artefacts < BOXES) sh.artefacts++;
+    } else write(best, sh.cols[best].length ? lastNumber(sh, best) : 1);
+  }
+  return estimate(sh, turnsLeft) - estimate(s.sheets[p], turnsLeft);
+}
+
+/** The expedition worth accelerating on a sheet, or -1 when no acceleration helps. @param {Sheet} sh @param {number} turnsLeft */
+function bestAccelOn(sh, turnsLeft) {
+  let best = -1;
+  let gain = 0;
+  const base = estimate(sh, turnsLeft);
+  for (let c = 0; c < EXPEDITIONS.length; c++) {
+    const n = sh.cols[c].length;
+    if (n >= BOXES && sh.top[c]) continue;
+    const t = cloneSheet(sh);
+    if (n >= BOXES) {
+      t.top[c] = true;
+      if (t.artefacts < BOXES) t.artefacts++;
+    } else {
+      if (n === 0 && t.circle[c] === null) t.circle[c] = "line";
+      t.cols[c].push(n ? lastNumber(t, c) : 1);
+      if (SHEET.layout[c][n] === "artefact" && t.artefacts < BOXES) t.artefacts++;
+    }
+    const g = estimate(t, turnsLeft) - base;
+    if (g > gain) {
+      gain = g;
+      best = c;
     }
   }
   return best;
 }
 
-/** The active computer player's choice: the best pick for themselves. @param {State} s @param {number} p */
-export function chooseActive(s, p) {
-  const b = bestPick(s, p, [0, 1, 2], [0, 1, 2]);
-  if (b.pick !== "scratch") return { pick: b.pick, scratch: false };
-  // Nothing helps: scratch, still taking two dice so the others have fewer to choose from.
-  return { pick: { n: 0, e: 0 }, scratch: true };
-}
-
-/** A non-active computer player's choice from the remaining dice. @param {State} s @param {number} p */
-export function chooseOther(s, p) {
-  const rem = remainingDice(s);
-  return bestPick(s, p, rem.n, rem.e).pick;
-}
-
-/** Everything non-human players do once the dice are rolled; resolves the round if the humans are done. @param {State} s @param {number[]} [humans] */
-export function computersPick(s, humans = [0]) {
-  if (s.phase === "active" && !humans.includes(s.active)) {
-    const c = chooseActive(s, s.active);
-    submitActive(s, c.pick, c.scratch);
+/**
+ * Player p's best choice from the dice it may take.
+ * @param {State} s @param {number} p @returns {Combo | "refuse"}
+ */
+export function bestChoice(s, p) {
+  const av = availableDice(s, p);
+  const turnsLeft = Math.max(1, 40 - s.turn);
+  const sh = s.sheets[p];
+  /** @type {Combo | "refuse"} */
+  let best = "refuse";
+  const refuseGain = sh.dice >= BOXES ? 0 : estimate({ ...sh, dice: sh.dice + 1 }, turnsLeft) - estimate(sh, turnsLeft);
+  let bestGain = refuseGain;
+  for (const ni of av.n) {
+    for (const ci of av.c) {
+      const v = s.dice.n[ni];
+      const c = s.dice.c[ci];
+      for (const kind of kindsFor(sh, v, c)) {
+        const gain = tryCombo(s, p, v, c, kind, turnsLeft);
+        if (gain > bestGain) {
+          bestGain = gain;
+          best = { n: ni, c: ci, kind };
+        }
+      }
+    }
   }
-  if (s.phase === "others") {
+  return best;
+}
+
+/** Spend a computer player's pending accelerations. @param {State} s @param {number} p */
+export function autoAccelerate(s, p) {
+  while (s.accel[p] > 0) {
+    const c = bestAccelOn(s.sheets[p], Math.max(1, 40 - s.turn));
+    if (c < 0) skipAccel(s, p);
+    else accelerate(s, p, c);
+  }
+}
+
+/** Everything the computer players (all but `humans`) do this turn that they can do now. @param {State} s @param {number[]} [humans] */
+export function computersAct(s, humans = [0]) {
+  for (let k = 0; k < s.names.length * 2; k++) {
+    if (s.phase === "active" && !humans.includes(s.active) && !s.done[s.active]) choose(s, s.active, bestChoice(s, s.active));
+    if (s.phase === "others") {
+      s.names.forEach((_, p) => {
+        if (!humans.includes(p) && !s.done[p]) choose(s, p, bestChoice(s, p));
+      });
+    }
     s.names.forEach((_, p) => {
-      if (p !== s.active && !humans.includes(p) && s.picks[p] === null) submitOther(s, p, chooseOther(s, p));
+      if (!humans.includes(p)) autoAccelerate(s, p);
     });
   }
 }
@@ -221,17 +423,14 @@ export function computersPick(s, humans = [0]) {
 /** Validation for a saved game read back from storage. @param {any} s */
 export function isValidState(s) {
   if (!s || typeof s !== "object" || !Array.isArray(s.names) || s.names.length !== PLAYERS) return false;
-  const digits = (a) => Array.isArray(a) && a.every((x) => Number.isInteger(x) && x >= 0 && x <= 9);
-  if (!Array.isArray(s.sheets) || s.sheets.length !== PLAYERS) return false;
-  for (const sheet of s.sheets) {
-    if (!Array.isArray(sheet) || sheet.length !== EXPEDITIONS.length) return false;
-    for (const col of sheet) {
-      if (!digits(col) || col.some((x, i) => i && x <= col[i - 1])) return false;
-    }
+  if (!Array.isArray(s.sheets) || s.sheets.length !== PLAYERS || !Array.isArray(s.done) || !Array.isArray(s.accel)) return false;
+  for (const sh of s.sheets) {
+    if (!sh || !Array.isArray(sh.cols) || sh.cols.length !== EXPEDITIONS.length || !Array.isArray(sh.circle) || !Array.isArray(sh.top)) return false;
+    if (!sh.cols.every((col) => Array.isArray(col) && col.length <= BOXES && col.every((x, i) => Number.isInteger(x) && x >= 1 && x <= 10 && (!i || x >= col[i - 1])))) return false;
+    if (![sh.artefacts, sh.dice, sh.bonus].every((x) => Number.isInteger(x) && x >= 0)) return false;
   }
-  const dice = s.dice;
-  if (!dice || !digits(dice.n) || !Array.isArray(dice.e) || !dice.e.every((x) => Number.isInteger(x) && x >= 0 && x < 6)) return false;
-  return Number.isInteger(s.round) && s.round >= 0 && s.round <= ROUNDS && Number.isInteger(s.active) && s.active >= 0 && s.active < PLAYERS &&
-    ["roll", "active", "others"].includes(s.phase) && typeof s.over === "boolean" && Array.isArray(s.picks) && s.picks.length === PLAYERS &&
-    (s.phase === "roll" || (dice.n.length === 3 && dice.e.length === 3));
+  const d = s.dice;
+  if (!d || !Array.isArray(d.n) || !Array.isArray(d.c) || !Array.isArray(s.bridges) || s.bridges.length !== BRIDGES) return false;
+  return Number.isInteger(s.turn) && Number.isInteger(s.active) && s.active >= 0 && s.active < PLAYERS &&
+    ["roll", "active", "others"].includes(s.phase) && typeof s.over === "boolean" && (s.phase === "roll" || (d.n.length === 3 && d.c.length === 3));
 }

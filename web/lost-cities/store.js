@@ -1,12 +1,12 @@
 // Saved games, backup file format and reminder logic (ADR 0011). The pure functions here have no DOM or storage
 // access so they can be tested; the storage functions at the bottom are wrapped to survive blocked storage.
-import { EXPEDITIONS, expeditionScores, playerScore, winners } from "./engine.js";
+import { EXPEDITIONS, artefactScore, bonusScore, diceScore, expeditionScore, playerScore, winners } from "./engine.js";
 
 export const APP = "lost-cities";
 export const SCHEMA = 1;
 export const WEEK_MS = 7 * 24 * 3600 * 1000;
 
-/** @typedef {{ name: string, ai: boolean, score: number, expeditions: number[] }} PlayerResult */
+/** @typedef {{ name: string, ai: boolean, score: number, expeditions: number[], artefacts: number, dice: number, bonus: number }} PlayerResult */
 /** @typedef {{ id: string, at: number, offset: number, startedAt: number, seed: number, players: PlayerResult[], winners: number[] }} GameRecord */
 
 /**
@@ -21,7 +21,18 @@ export function makeRecord(s, now, offset) {
     offset,
     startedAt: s.startedAt,
     seed: s.seed,
-    players: s.names.map((name, p) => ({ name, ai: p !== 0, score: playerScore(s, p), expeditions: expeditionScores(s, p) })),
+    players: s.names.map((name, p) => {
+      const sh = s.sheets[p];
+      return {
+        name,
+        ai: p !== 0,
+        score: playerScore(s, p),
+        expeditions: EXPEDITIONS.map((_, c) => expeditionScore(sh, c)),
+        artefacts: artefactScore(sh),
+        dice: diceScore(sh),
+        bonus: bonusScore(sh),
+      };
+    }),
     winners: winners(s),
   };
 }
@@ -35,7 +46,8 @@ export function normalizeGame(g) {
     if (!p || typeof p.name !== "string" || !Number.isFinite(p.score)) return null;
     const exps = Array.isArray(p.expeditions) ? p.expeditions.filter(Number.isFinite) : [];
     if (exps.length !== EXPEDITIONS.length) return null; // games from the earlier card version are not kept
-    players.push({ name: p.name.slice(0, 40), ai: !!p.ai, score: Math.round(p.score), expeditions: exps });
+    if (![p.artefacts, p.dice, p.bonus].every(Number.isFinite)) return null; // earlier prototypes are not kept
+    players.push({ name: p.name.slice(0, 40), ai: !!p.ai, score: Math.round(p.score), expeditions: exps, artefacts: p.artefacts, dice: p.dice, bonus: p.bonus });
   }
   const best = Math.max(...players.map((p) => p.score));
   return {

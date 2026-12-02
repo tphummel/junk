@@ -1,7 +1,7 @@
 {
   "name": "lost cities",
   "short_name": "lost cities",
-  "description": "Lost Cities dice game against three computer players, playable offline",
+  "description": "Lost Cities: Roll & Write against three computer players, playable offline",
   "start_url": "/lost-cities/",
   "scope": "/lost-cities/",
   "display": "standalone",

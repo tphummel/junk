@@ -1,15 +1,16 @@
-// Lost Cities dice game vs three computer players. Rendering and input only; rules and AI are in engine.js, saving in store.js.
+// Lost Cities: Roll & Write vs three computer players. Rendering and input only; rules and AI are in engine.js, saving in store.js.
 import {
-  EXPEDITIONS, PLAYERS, ROUNDS, allPicked, canPlace, chooseActive, chooseOther, expeditionScores, isValidState, newGame,
-  playerScore, remainingDice, resolveRound, rollDice, submitActive, submitOther, winners,
+  BOXES, BRIDGE_AT, EXPEDITIONS, PLAYERS, SHEET, accelKind, accelerate, artefactScore, autoAccelerate, availableDice, bestChoice,
+  bonusScore, choose, diceScore, endTurn, exhausted, expeditionScore, isValidState, kindsFor, lastNumber, newGame, playerScore,
+  rollDice, skipAccel, turnComplete, winners,
 } from "./engine.js";
 import {
   ago, backupDue, backupFileName, buildBackup, clearGames, loadGames, lsGet, lsSet, makeRecord, mergeGames, parseBackup,
   persist, saveGames, stats,
 } from "./store.js";
 
-const SHAPES = ["★", "●", "▲", "◆", "■", "✚"];
-const CLS = ["y", "w", "b", "g", "r", "p"];
+const SHAPES = ["■", "●", "★", "◆", "▲", "✚"];
+const CLS = ["r", "o", "y", "g", "b", "p"];
 const OPPONENTS = ["Ava", "Ben", "Cy"];
 const AI_DELAY = 800;
 const root = /** @type {HTMLElement} */ (document.getElementById("app"));
@@ -18,10 +19,10 @@ const root = /** @type {HTMLElement} */ (document.getElementById("app"));
 let s;
 /** @type {import("./store.js").GameRecord[]} */
 let games = [];
-/** Selected number die and expedition die (indices into s.dice). @type {number | null} */
+/** Selected number die and colour die (indices into s.dice). @type {number | null} */
 let selN = null;
 /** @type {number | null} */
-let selE = null;
+let selC = null;
 let busy = false;
 let recorded = false;
 let notice = "";
@@ -32,14 +33,16 @@ const settings = { name: lsGet("name") || "You" };
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const now = () => Date.now();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const me = () => s.sheets[0];
 
 function save() {
+  s.log = s.log.slice(-40);
   lsSet("current", JSON.stringify({ s, recorded }));
 }
 
 function start() {
   s = newGame(Math.floor(Math.random() * 2 ** 31), [settings.name, ...OPPONENTS]);
-  selN = selE = null;
+  selN = selC = null;
   recorded = false;
   save();
 }
@@ -49,7 +52,7 @@ function restore() {
     const saved = JSON.parse(lsGet("current") || "null");
     if (saved && isValidState(saved.s)) {
       s = saved.s;
-      s.lastRound = Array.isArray(s.lastRound) ? s.lastRound : [];
+      s.log = Array.isArray(s.log) ? s.log : [];
       recorded = !!saved.recorded;
       s.names[0] = settings.name;
       return true;
@@ -62,93 +65,131 @@ function restore() {
 
 // ---- rendering ----
 
-/** Which dice the human may pick from right now, or null. */
-function myChoice() {
-  if (s.over) return null;
-  if (s.phase === "active" && s.active === 0) return { n: [0, 1, 2], e: [0, 1, 2], active: true };
-  if (s.phase === "others" && s.active !== 0 && s.picks[0] === null) return { ...remainingDice(s), active: false };
-  return null;
+/** Is the human being asked to choose dice right now? */
+function choosing() {
+  if (s.over || s.done[0] || s.accel[0] > 0) return false;
+  return (s.phase === "active" && s.active === 0) || (s.phase === "others" && s.active !== 0);
 }
 
-const selLegal = () => selN !== null && selE !== null && canPlace(s, 0, s.dice.n[selN], s.dice.e[selE]);
+const selKinds = () => (choosing() && selN !== null && selC !== null ? kindsFor(me(), s.dice.n[selN], s.dice.c[selC]) : []);
 
 function status() {
   if (s.over) {
     const w = winners(s).map((p) => s.names[p]);
     return `Game over. ${w.length === 1 ? `${w[0]} wins` : `Tie: ${w.join(", ")}`}.`;
   }
-  const who = s.active === 0 ? "You are" : `${s.names[s.active]} is`;
+  if (s.accel[0] > 0) return `Acceleration! Pick an expedition to move up one box (${s.accel[0]} to use), or skip.`;
   if (s.phase === "roll") return s.active === 0 ? "Your roll: roll all six dice." : `${s.names[s.active]} is rolling…`;
-  const c = myChoice();
-  if (c && c.active) return "Pick one number die and one expedition die, then place it (or scratch).";
-  if (c) return `${s.names[s.active]} took a number and an expedition. Pick one of each from the rest, or scratch.`;
-  if (s.phase === "active") return `${who} choosing…`;
-  return s.picks[0] === null ? "…" : "Waiting for the others…";
+  if (choosing()) {
+    return s.active === 0
+      ? "Pick one number die and one colour die, then write them, or refuse."
+      : s.taken
+        ? `${s.names[s.active]} took two dice. Pick one number and one colour from the rest, or refuse.`
+        : `${s.names[s.active]} refused, so all six dice are free. Pick one of each, or refuse.`;
+  }
+  return "Waiting for the others…";
 }
 
 function diceRow() {
-  if (s.phase === "roll") return `<p class="muted">Round ${Math.min(s.round + 1, ROUNDS)} of ${ROUNDS}. ${s.over ? "" : `${esc(s.names[s.active])} rolls.`}</p>`;
-  const c = myChoice();
-  const taken = s.activePick;
+  if (s.phase === "roll") return `<p class="muted">Turn ${s.turn + 1}.${s.over ? "" : ` ${esc(s.names[s.active])} rolls.`}</p>`;
+  const av = choosing() ? availableDice(s, 0) : { n: [], c: [] };
+  const t = s.taken;
   const nBtn = s.dice.n.map((v, i) => {
-    const isTaken = !!taken && taken.n === i;
-    const can = !!c && c.n.includes(i);
-    return `<button class="die d10 ${selN === i ? "sel" : ""} ${isTaken ? "taken" : ""}" data-act="dn" data-i="${i}" ${can ? "" : "disabled"} aria-pressed="${selN === i}" aria-label="number ${v}${isTaken ? ", taken" : ""}">${v}</button>`;
+    const isTaken = !!t && t.n === i;
+    return `<button class="die d10 ${selN === i ? "sel" : ""} ${isTaken ? "taken" : ""}" data-act="dn" data-i="${i}" ${av.n.includes(i) ? "" : "disabled"} aria-pressed="${selN === i}" aria-label="number ${v}${v === 0 ? " (reads as 10, or doubles)" : ""}${isTaken ? ", taken" : ""}">${v}</button>`;
   }).join("");
-  const eBtn = s.dice.e.map((v, i) => {
-    const isTaken = !!taken && taken.e === i;
-    const can = !!c && c.e.includes(i);
-    return `<button class="die d6 ${CLS[v]} ${selE === i ? "sel" : ""} ${isTaken ? "taken" : ""}" data-act="de" data-i="${i}" ${can ? "" : "disabled"} aria-pressed="${selE === i}" aria-label="${EXPEDITIONS[v]} expedition${isTaken ? ", taken" : ""}">${SHAPES[v]}</button>`;
+  const cBtn = s.dice.c.map((v, i) => {
+    const isTaken = !!t && t.c === i;
+    return `<button class="die d6 ${CLS[v]} ${selC === i ? "sel" : ""} ${isTaken ? "taken" : ""}" data-act="dc" data-i="${i}" ${av.c.includes(i) ? "" : "disabled"} aria-pressed="${selC === i}" aria-label="${EXPEDITIONS[v]}${isTaken ? ", taken" : ""}">${SHAPES[v]}</button>`;
   }).join("");
-  const hint = c && selN !== null && selE !== null
-    ? selLegal() ? `Place ${s.dice.n[selN]} in ${EXPEDITIONS[s.dice.e[selE]]}.` : `Your ${EXPEDITIONS[s.dice.e[selE]]} expedition is already at ${s.sheets[0][s.dice.e[selE]].at(-1)}: a number must be higher.`
-    : "";
-  return `<p class="muted">Round ${s.round + 1} of ${ROUNDS}. ${esc(s.names[s.active])} rolled${taken ? " and chose" : ""}.</p>
-    <div class="dice" aria-label="Number dice">${nBtn}</div><div class="dice" aria-label="Expedition dice">${eBtn}</div>
-    <p class="muted" aria-live="polite">${esc(hint)}</p>`;
+  return `<p class="muted">Turn ${s.turn + 1}. ${esc(s.names[s.active])} rolled${s.taken ? " and took two dice" : s.done[s.active] ? " and refused" : ""}.</p>
+    <div class="dice" aria-label="Number dice">${nBtn}</div><div class="dice" aria-label="Colour dice">${cBtn}</div>`;
 }
 
 function actions() {
-  const c = myChoice();
-  if (s.phase === "roll" && !s.over && s.active === 0) return `<div class="row"><button class="primary big" data-act="roll">🎲 Roll the dice</button></div>`;
-  if (!c) return "";
-  const both = selN !== null && selE !== null;
-  return `<div class="row"><button class="primary" data-act="place" ${selLegal() ? "" : "disabled"}>Place</button>
-    <button data-act="scratch" ${c.active && !both ? "disabled" : ""}>Scratch${c.active ? " (take the dice, write nothing)" : ""}</button></div>`;
+  if (s.over) return "";
+  if (s.accel[0] > 0) {
+    const btns = EXPEDITIONS.map((name, c) => {
+      const k = accelKind(s, 0, c);
+      const label = !k ? "full" : k === "top" ? "🏺" : lastNumber(me(), c) || 1;
+      return `<button class="die d6 ${CLS[c]}" data-act="accel" data-i="${c}" ${k ? "" : "disabled"} aria-label="accelerate ${name}">${SHAPES[c]}<small>${label}</small></button>`;
+    }).join("");
+    return `<div class="dice small">${btns}</div><div class="row"><button data-act="skipaccel">Skip acceleration</button></div>`;
+  }
+  if (s.phase === "roll" && s.active === 0) return `<div class="row"><button class="primary big" data-act="roll">🎲 Roll the dice</button></div>`;
+  if (!choosing()) return "";
+  const kinds = selKinds();
+  const v = selN === null ? 0 : s.dice.n[selN];
+  const c = selC === null ? 0 : s.dice.c[selC];
+  const label = { write: `Write ${v === 0 ? 10 : v} in ${EXPEDITIONS[c]}`, double: `Double ${EXPEDITIONS[c]} (✕)`, top: `Claim ${EXPEDITIONS[c]} artefact` };
+  const hint = selN !== null && selC !== null && !kinds.length
+    ? `That doesn't fit: ${EXPEDITIONS[c]} is at ${lastNumber(me(), c)}, and a number must be equal or higher.` : "";
+  const btns = kinds.map((k) => `<button class="primary" data-act="play" data-kind="${k}">${label[k]}</button>`).join("");
+  return `<div class="row">${btns}<button data-act="refuse">Refuse (shade a dice symbol)</button></div><p class="muted" aria-live="polite">${esc(hint)}</p>`;
 }
 
 function opponents() {
   return `<div class="opps">${OPPONENTS.map((_, i) => {
     const p = i + 1;
-    const mini = s.sheets[p].map((col, e) => col.length ? `<span class="${CLS[e]}" title="${EXPEDITIONS[e]}: ${col.join(", ")}">${col.at(-1)}</span>` : `<span class="empty">–</span>`).join("");
-    return `<div class="opp ${s.active === p && !s.over ? "turn" : ""}"><b>${esc(s.names[p])}: ${playerScore(s, p)}</b><div class="mini">${mini}</div></div>`;
+    const sh = s.sheets[p];
+    const mini = sh.cols.map((col, c) => col.length ? `<span class="${CLS[c]}" title="${EXPEDITIONS[c]}: ${col.length} boxes">${col.length}</span>` : `<span class="empty">–</span>`).join("");
+    return `<div class="opp ${s.active === p && !s.over ? "turn" : ""}"><b>${esc(s.names[p])}: ${playerScore(s, p)}</b><div class="mini">${mini}</div>
+      <small>🏺 ${sh.artefacts} · 🎲 ${sh.dice}${exhausted(s, p) ? " · exhausted" : ""}</small></div>`;
   }).join("")}</div>`;
 }
 
-function sheet() {
-  const scores = expeditionScores(s, 0);
-  const targetE = selE !== null && myChoice() ? s.dice.e[selE] : -1;
-  const cols = EXPEDITIONS.map((name, e) => {
-    const col = s.sheets[0][e];
-    return `<div class="col ${e === targetE ? "target" : ""}" role="group" aria-label="Your ${name} expedition: ${col.length ? col.join(", ") : "empty"}, ${scores[e]} points">
-      <span class="head ${CLS[e]}">${SHAPES[e]}</span>${col.map((n) => `<span class="card ${CLS[e]}">${n}</span>`).join("")}<small>${col.length ? scores[e] : "–"}</small></div>`;
-  }).join("");
-  return `<h2>Your sheet · ${playerScore(s, 0)} points</h2><div class="sheet">${cols}</div>`;
+/** Bridge marker for column b on the human's sheet. @param {number} b */
+function bridgeMark(b) {
+  const rec = s.bridges[b];
+  if (!rec) return "⚑20";
+  return rec.winners.includes(0) ? "✔20" : "–";
 }
 
-function lastRound() {
-  if (!s.lastRound.length) return "";
-  return `<p class="muted"><b>Last round:</b> ${s.lastRound.map((l) => `${esc(l.name)} ${esc(l.text)}`).join(" · ")}</p>`;
+function sheet() {
+  const sh = me();
+  const targetC = choosing() && selC !== null ? s.dice.c[selC] : -1;
+  const cols = EXPEDITIONS.map((name, c) => {
+    const col = sh.cols[c];
+    const rows = [];
+    for (let i = BOXES - 1; i >= 0; i--) {
+      const box = SHEET.layout[c][i];
+      const filled = i < col.length;
+      const icon = box === "arrow" ? "⇧" : box === "artefact" ? "🏺" : "";
+      const bridge = i === BRIDGE_AT - 1 ? ` <i class="bridge">${bridgeMark(c)}</i>` : "";
+      rows.push(`<span class="box ${filled ? `${CLS[c]} full` : ""} ${box}">${filled ? col[i] : icon}${bridge}</span>`);
+    }
+    const circle = sh.circle[c] === "x" ? "✕2" : sh.circle[c] === "line" ? "–" : "○";
+    return `<div class="col ${c === targetC ? "target" : ""}" role="group" aria-label="${name}: ${col.length} boxes, ${expeditionScore(sh, c)} points">
+      <span class="head ${CLS[c]}">${SHAPES[c]}</span>${rows.join("")}<span class="foot" title="double circle / top artefact">${circle}${sh.top[c] ? "🏺" : ""}</span><small>${expeditionScore(sh, c)}</small></div>`;
+  }).join("");
+  /** @param {string} label @param {number} n @param {number} bridge @param {string} cls @param {number} score */
+  const side = (label, n, bridge, cls, score) => {
+    const rows = [];
+    for (let i = BOXES - 1; i >= 0; i--) {
+      rows.push(`<span class="box ${i < n ? `full ${cls}` : ""}">${i < n ? "■" : ""}${i === BRIDGE_AT - 1 ? ` <i class="bridge">${bridgeMark(bridge)}</i>` : ""}</span>`);
+    }
+    return `<div class="col side" role="group" aria-label="${label}: ${n} of ${BOXES}, ${score} points"><span class="head">${label === "artefacts" ? "🏺" : "🎲"}</span>${rows.join("")}<span class="foot">${n}</span><small>${score}</small></div>`;
+  };
+  return `<h2>Your sheet · ${playerScore(s, 0)} points</h2>
+    <div class="sheet">${cols}${side("artefacts", sh.artefacts, 6, "a", artefactScore(sh))}${side("dice symbols", sh.dice, 7, "d", diceScore(sh))}</div>
+    <p class="muted">Bonus bridges: ${bonusScore(sh)} points${exhausted(s, 0) ? " · you are exhausted: dice column scores 0" : ""}.</p>`;
+}
+
+function lastLog() {
+  const lines = s.log.slice(-8).reverse();
+  return lines.length ? `<ul class="log" aria-label="Recent moves">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : "";
 }
 
 function results() {
   if (!s.over) return "";
   const w = winners(s);
   const rows = s.names.map((name, p) => {
-    const e = expeditionScores(s, p);
-    return `<tr class="${w.includes(p) ? "winner" : ""}"><td>${esc(name)}${w.includes(p) ? " 🏆" : ""}</td>${e.map((v, c) => `<td class="n ${s.sheets[p][c].length ? "" : "muted"}">${s.sheets[p][c].length ? v : "–"}</td>`).join("")}<td class="n">${playerScore(s, p)}</td></tr>`;
+    const sh = s.sheets[p];
+    const cells = [...EXPEDITIONS.map((_, c) => expeditionScore(sh, c)), artefactScore(sh), diceScore(sh), bonusScore(sh)];
+    return `<tr class="${w.includes(p) ? "winner" : ""}"><td>${esc(name)}${w.includes(p) ? " 🏆" : ""}</td>${cells.map((v) => `<td class="n">${v}</td>`).join("")}<td class="n">${playerScore(s, p)}</td></tr>`;
   }).join("");
-  return `<section><h2>Final scores</h2><table><tr><th></th>${SHAPES.map((x, c) => `<th class="n" aria-label="${EXPEDITIONS[c]}">${x}</th>`).join("")}<th class="n">Total</th></tr>${rows}</table>
+  const heads = [...SHAPES.map((x, c) => `<th class="n" aria-label="${EXPEDITIONS[c]}">${x}</th>`), '<th class="n" aria-label="artefacts">🏺</th>', '<th class="n" aria-label="dice symbols">🎲</th>', '<th class="n" aria-label="bonus">⚑</th>'].join("");
+  return `<section><h2>Final scores</h2><table><tr><th></th>${heads}<th class="n">Total</th></tr>${rows}</table>
     <div class="row"><button class="primary" data-act="new">New game</button></div></section>`;
 }
 
@@ -182,15 +223,17 @@ function importDialog() {
 }
 
 const RULES = `<details><summary>How to play</summary>
-  <p>Each round the active player rolls three number dice (0 to 9) and three expedition dice (six expeditions, each a color and a shape: ★ yellow, ● white, ▲ blue, ◆ green, ■ red, ✚ purple). They take one number die and one expedition die. Then every other player picks one number die and one expedition die from the two of each that are left (several players may pick the same ones), or scratches. Everyone writes their number in that expedition on their own sheet.</p>
-  <p>Numbers in an expedition must keep rising: a number must be higher than the last one there, so the first number leaves the most room. If a pick does not fit, scratch instead.</p>
-  <p>Each started expedition scores its numbers added up, minus ${10}, plus 20 for eight or more numbers; an unstarted one scores 0. The game lasts ${ROUNDS} rounds, so everyone rolls four times. Works offline.</p></details>`;
+  <p>Each turn the active player rolls three number dice (0 to 9) and three colour dice. They take one of each (or refuse). Every other player then picks one number die and one colour die from the four left in the middle (or refuses); several players may pick the same dice. Everyone writes their combination on their own sheet.</p>
+  <p><b>Expeditions</b> fill from the bottom, nine boxes. The first number is at least 1; each next number must be equal or higher. A 0 reads as 10 in an expedition. A 0 can instead put an ✕ in the double circle of an expedition you haven't started: that expedition then scores double, but you can't add the ✕ later, and an ✕ on an expedition you never continue costs −100.</p>
+  <p><b>⇧ Acceleration</b> boxes let you move any expedition up one box with the same number as its top (a new expedition starts at 1); chains continue if that box is also ⇧. It can't mark a double circle. <b>🏺 Artefact</b> boxes shade an artefact. With a full expedition, a number that fits (or an acceleration) claims its 🏺 once.</p>
+  <p><b>Refusing</b> shades a 🎲 dice symbol. Nine shaded symbols make you exhausted: that column scores 0 (eight shaded scores 70). <b>Bridges</b>: the seventh box of a column, 🏺 or 🎲 passes a bridge worth 20 to the first player to pass it (everyone who passes it the same turn).</p>
+  <p>The game ends after a turn in which every player is exhausted or all eight bridges have been passed. Expeditions score by boxes filled (three or fewer is negative), doubled by ✕. Works offline.</p></details>`;
 
 function render() {
   const open = document.querySelector("details.settings")?.hasAttribute("open") ? " open" : "";
   root.innerHTML = `${banner()}
     <div id="status" role="status" aria-live="polite">${esc(status())}</div>
-    ${opponents()}${diceRow()}${actions()}${lastRound()}${sheet()}
+    ${opponents()}${diceRow()}${actions()}${sheet()}${lastLog()}
     ${results()}${history()}
     <details class="settings"${open}><summary>Settings</summary>
       <div class="row"><label>Your name <input id="name" value="${esc(settings.name)}" maxlength="20"></label>
@@ -217,23 +260,29 @@ async function drive() {
     for (;;) {
       render();
       save();
-      if (s.over) break;
+      if (s.over || s.accel[0] > 0) break;
       if (s.phase === "roll") {
         if (s.active === 0) break;
         await sleep(AI_DELAY);
         rollDice(s);
       } else if (s.phase === "active") {
-        if (s.active === 0) break;
+        if (s.active === 0 && !s.done[0]) break;
         await sleep(AI_DELAY);
-        const c = chooseActive(s, s.active);
-        submitActive(s, c.pick, c.scratch);
+        choose(s, s.active, bestChoice(s, s.active));
+        autoAccelerate(s, s.active);
       } else {
-        if (s.active !== 0 && s.picks[0] === null) break;
-        await sleep(AI_DELAY);
-        for (let p = 1; p < PLAYERS; p++) if (p !== s.active && s.picks[p] === null) submitOther(s, p, chooseOther(s, p));
-        if (allPicked(s)) {
-          resolveRound(s);
-          selN = selE = null;
+        if (s.active !== 0 && !s.done[0]) break;
+        if (!turnComplete(s)) {
+          await sleep(AI_DELAY);
+          for (let p = 1; p < PLAYERS; p++) {
+            if (!s.done[p]) choose(s, p, bestChoice(s, p));
+            autoAccelerate(s, p);
+          }
+        }
+        if (s.accel[0] > 0) continue;
+        if (turnComplete(s)) {
+          selN = selC = null;
+          endTurn(s);
         }
       }
     }
@@ -243,23 +292,6 @@ async function drive() {
   await finishIfOver();
   save();
   render();
-}
-
-/** The human's choice, once made. @param {boolean} scratch */
-function humanPick(scratch) {
-  const c = myChoice();
-  if (!c) return;
-  if (c.active) {
-    if (selN === null || selE === null || (!scratch && !selLegal())) return;
-    submitActive(s, { n: selN, e: selE }, scratch);
-  } else if (scratch) {
-    submitOther(s, 0, "scratch");
-  } else {
-    if (!selLegal()) return;
-    submitOther(s, 0, { n: /** @type {number} */ (selN), e: /** @type {number} */ (selE) });
-  }
-  selN = selE = null;
-  drive();
 }
 
 function download(text, name) {
@@ -323,19 +355,33 @@ root.addEventListener("click", (e) => {
   if (!el || el.tagName === "INPUT") return;
   const act = el.dataset.act;
   const i = Number(el.dataset.i);
-  const can = myChoice() && !busy;
-  if (act === "roll" && s.phase === "roll" && s.active === 0 && !s.over && !busy) {
+  const ready = !busy && !s.over;
+  if (act === "roll" && ready && s.phase === "roll" && s.active === 0) {
     rollDice(s);
     drive();
-  } else if (act === "dn" && can) {
+  } else if (act === "dn" && ready && choosing()) {
     selN = selN === i ? null : i;
     render();
-  } else if (act === "de" && can) {
-    selE = selE === i ? null : i;
+  } else if (act === "dc" && ready && choosing()) {
+    selC = selC === i ? null : i;
     render();
-  } else if (act === "place" && can) humanPick(false);
-  else if (act === "scratch" && can) humanPick(true);
-  else if (act === "new") {
+  } else if (act === "play" && ready && choosing() && selN !== null && selC !== null) {
+    const kind = /** @type {"write" | "double" | "top"} */ (el.dataset.kind);
+    if (!selKinds().includes(kind)) return;
+    choose(s, 0, { n: selN, c: selC, kind });
+    selN = selC = null;
+    drive();
+  } else if (act === "refuse" && ready && choosing()) {
+    choose(s, 0, "refuse");
+    selN = selC = null;
+    drive();
+  } else if (act === "accel" && ready && s.accel[0] > 0 && accelKind(s, 0, i)) {
+    accelerate(s, 0, i);
+    drive();
+  } else if (act === "skipaccel" && ready && s.accel[0] > 0) {
+    skipAccel(s, 0);
+    drive();
+  } else if (act === "new") {
     start();
     drive();
   } else if (act === "export") exportBackup();

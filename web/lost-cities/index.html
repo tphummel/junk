@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>lost cities</title>
+  <title>lost cities: roll and write</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -27,13 +27,13 @@
         --card-edge: #EEEEEE;
       }
     }
-    /* Expedition colors are fixed in both modes; each has a text color with >= 4.5:1 and a shape for color-blind players. */
+    /* Expedition colors are fixed in both modes (left to right on the sheet); each has a text color with >= 4.5:1 and a shape for color-blind players. */
     :root {
-      --c0: #F2C94C; --t0: #111111;
-      --c1: #F4F4F4; --t1: #111111;
-      --c2: #2F6FDB; --t2: #FFFFFF;
+      --c0: #C62F2F; --t0: #FFFFFF;
+      --c1: #E8801A; --t1: #111111;
+      --c2: #F2C94C; --t2: #111111;
       --c3: #1F7A45; --t3: #FFFFFF;
-      --c4: #C62F2F; --t4: #FFFFFF;
+      --c4: #2F6FDB; --t4: #FFFFFF;
       --c5: #7A2DD2; --t5: #FFFFFF;
     }
     * { box-sizing: border-box; }
@@ -58,28 +58,38 @@
     .mini span { border-radius: 3px; text-align: center; font-size: .75rem; min-height: 1.5rem; padding: .1rem 0; border: 1px solid var(--card-edge); }
     .mini span.empty { background: transparent !important; color: var(--support); border-style: dotted; border-color: var(--support); }
     .dice { display: flex; gap: .6rem; margin: .4rem 0; }
+    .dice.small { gap: .3rem; }
     .die { flex: 1; max-width: 5rem; height: 4rem; padding: 0; border: 3px solid var(--card-edge); border-radius: 12px; font-size: 1.9rem; font-weight: 700; color: var(--text); background: var(--bg); }
+    .die small { display: block; font-size: .75rem; line-height: 1; }
     .die.d6 { border-radius: 8px; }
     .die:disabled { opacity: 1; cursor: default; }
+    .die.d6:disabled { opacity: .5; }
     .die.taken { opacity: .35; border-style: dashed; }
     .die.sel { outline: 4px solid var(--accent); outline-offset: 3px; transform: translateY(-3px); }
     button.big { width: 100%; font-size: 1.3rem; padding: .8rem 1rem; }
-    .sheet { display: grid; grid-template-columns: repeat(6, 1fr); gap: .3rem; }
-    .col { display: flex; flex-direction: column; gap: 2px; min-height: 12rem; border: 1px dashed var(--support); border-radius: 6px; padding: 2px; }
+    .sheet { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+    .col { display: flex; flex-direction: column; gap: 2px; border: 1px dashed var(--support); border-radius: 6px; padding: 2px; min-width: 0; }
+    .col.side { border-style: solid; }
     .col.target { border: 3px solid var(--accent); }
-    .col .head { text-align: center; border-radius: 4px; font-weight: 700; border: 2px solid var(--card-edge); line-height: 1.8rem; }
-    .col small { text-align: center; margin-top: auto; font-size: .75rem; }
-    .card { display: block; text-align: center; border: 2px solid var(--card-edge); border-radius: 4px; font-weight: 700; line-height: 1.5rem; }
-    .y { background: var(--c0); color: var(--t0); } .w { background: var(--c1); color: var(--t1); }
-    .b { background: var(--c2); color: var(--t2); } .g { background: var(--c3); color: var(--t3); } .r { background: var(--c4); color: var(--t4); } .p { background: var(--c5); color: var(--t5); }
-    table { border-collapse: collapse; width: 100%; font-size: .9rem; }
-    th, td { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid var(--support); }
+    .col .head { text-align: center; border-radius: 4px; font-weight: 700; border: 2px solid var(--card-edge); line-height: 1.6rem; }
+    .col .foot, .col small { text-align: center; font-size: .75rem; }
+    .box { position: relative; display: block; text-align: center; border: 1px solid var(--support); border-radius: 3px; min-height: 1.7rem; line-height: 1.6rem; font-size: .85rem; font-weight: 700; overflow: hidden; }
+    .box.full { border: 2px solid var(--card-edge); }
+    .box.arrow:not(.full), .box.artefact:not(.full) { color: var(--support); }
+    .box.full.a, .box.full.d { background: var(--primary); color: var(--bg); }
+    .bridge { display: block; font-style: normal; font-size: .6rem; line-height: .7rem; font-weight: 600; color: var(--accent); margin-top: -.45rem; }
+    .box.full .bridge { color: inherit; }
+    .log { list-style: none; padding: 0; margin: .5rem 0; font-size: .85rem; max-height: 6.5rem; overflow: auto; }
+    table { border-collapse: collapse; width: 100%; font-size: .8rem; }
+    th, td { text-align: left; padding: .3rem .25rem; border-bottom: 1px solid var(--support); }
     td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
     .winner { font-weight: 700; }
     .banner { border: 2px solid var(--accent); border-radius: 8px; padding: .5rem .8rem; margin: .5rem 0; }
     dialog { background: var(--bg); color: var(--text); border: 2px solid var(--primary); border-radius: 12px; padding: 1rem; width: min(94vw, 34rem); }
     dialog::backdrop { background: rgba(0, 0, 0, .55); }
     details summary { cursor: pointer; color: var(--support); }
+    .r { background: var(--c0); color: var(--t0); } .o { background: var(--c1); color: var(--t1); } .y { background: var(--c2); color: var(--t2); }
+    .g { background: var(--c3); color: var(--t3); } .b { background: var(--c4); color: var(--t4); } .p { background: var(--c5); color: var(--t5); }
     .sr { position: absolute; left: -9999px; }
   </style>
   <meta name="theme-color" content="#111111">
@@ -90,7 +100,7 @@
 <body>
   <h1>lost cities</h1>
   <div id="app"></div>
-  <p class="muted"><small id="version">2026-12-02T05:23:24Z</small></p>
+  <p class="muted"><small id="version">2026-12-02T06:05:06Z</small></p>
   <script type="module" src="/lost-cities/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

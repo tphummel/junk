@@ -1,113 +1,186 @@
-// Tests for the dice rules, computer players and backup logic in web/lost-cities/, plus the page's service worker file list.
+// Tests for the Roll & Write rules, computer players and backup logic in web/lost-cities/, plus the page's service worker file list.
 // Run with `npm test`.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  ROUNDS, allPicked, canPlace, chooseActive, chooseOther, computersPick, isValidState, newGame, playerScore, remainingDice,
-  resolveRound, rollDice, scoreExpedition, submitActive, submitOther, winners,
+  SHEET, accelKind, accelerate, availableDice, choose, computersAct, endTurn, expeditionScore, exhausted, gameOver, isValidState,
+  kindsFor, newGame, playerScore, rollDice, sheetScore, skipAccel, turnComplete, winners,
 } from "../web/lost-cities/engine.js";
 import { backupDue, buildBackup, makeRecord, mergeGames, normalizeGame, parseBackup, WEEK_MS } from "../web/lost-cities/store.js";
 
 const names = ["You", "Ava", "Ben", "Cy"];
 
 /** A game in the "active" phase with chosen dice. */
-function rolled(n, e) {
+function rolled(n, c) {
   const s = newGame(1, names);
   rollDice(s);
-  s.dice = { n, e };
+  s.dice = { n, c };
   return s;
 }
+/** Everyone refuses, to move to the next turn. */
+function passTurn(s) {
+  rollDice(s);
+  for (const p of [s.active, ...names.map((_, i) => i).filter((i) => i !== s.active)]) choose(s, p, "refuse");
+  endTurn(s);
+}
 
-test("a roll is three d10 (0-9) and three d6 (six expeditions), and is repeatable from the seed", () => {
+test("a roll is three d10 (0-9) and three colour dice (six expeditions), repeatable from the seed", () => {
   for (let seed = 1; seed < 200; seed++) {
     const s = rollDice(newGame(seed, names));
     assert.equal(s.dice.n.length, 3);
-    assert.equal(s.dice.e.length, 3);
+    assert.equal(s.dice.c.length, 3);
     assert.ok(s.dice.n.every((v) => Number.isInteger(v) && v >= 0 && v <= 9));
-    assert.ok(s.dice.e.every((v) => Number.isInteger(v) && v >= 0 && v <= 5));
+    assert.ok(s.dice.c.every((v) => Number.isInteger(v) && v >= 0 && v <= 5));
     assert.deepEqual(rollDice(newGame(seed, names)).dice, s.dice);
   }
 });
 
-test("expedition scoring: unstarted 0, sum minus 10, bonus for eight numbers", () => {
-  assert.equal(scoreExpedition([]), 0);
-  assert.equal(scoreExpedition([0]), -10);
-  assert.equal(scoreExpedition([3, 5, 9]), 7);
-  assert.equal(scoreExpedition([0, 1, 2, 3, 4, 5, 6, 7]), 28 - 10 + 20);
-});
-
-test("numbers must rise within an expedition", () => {
-  const s = newGame(1, names);
-  s.sheets[0][2] = [4];
-  assert.equal(canPlace(s, 0, 4, 2), false);
-  assert.equal(canPlace(s, 0, 3, 2), false);
-  assert.equal(canPlace(s, 0, 5, 2), true);
-  assert.equal(canPlace(s, 0, 0, 1), true);
-});
-
-test("the active player takes one of each; the others choose from what is left, or scratch", () => {
+test("the active player takes one of each; others choose from the four in the middle; several may pick the same", () => {
   const s = rolled([7, 2, 5], [0, 3, 3]);
-  submitActive(s, { n: 0, e: 1 });
-  assert.deepEqual(remainingDice(s), { n: [1, 2], e: [0, 2] });
-  assert.throws(() => submitOther(s, 1, { n: 0, e: 0 }), /taken/);
-  assert.throws(() => submitOther(s, 1, { n: 1, e: 1 }), /taken/);
-  submitOther(s, 1, { n: 1, e: 0 });
-  submitOther(s, 2, { n: 1, e: 0 }); // several players may pick the same dice
-  assert.equal(allPicked(s), false);
-  submitOther(s, 3, "scratch");
-  assert.equal(allPicked(s), true);
-  const lines = resolveRound(s);
-  assert.equal(lines.length, 4);
-  assert.deepEqual(s.sheets[0][3], [7]);
-  assert.deepEqual(s.sheets[1][0], [2]);
-  assert.deepEqual(s.sheets[2][0], [2]);
-  assert.equal(s.sheets[3].flat().length, 0);
+  assert.deepEqual(availableDice(s, 0), { n: [0, 1, 2], c: [0, 1, 2] });
+  choose(s, 0, { n: 0, c: 1, kind: "write" });
+  assert.deepEqual(availableDice(s, 1), { n: [1, 2], c: [0, 2] });
+  assert.throws(() => choose(s, 1, { n: 0, c: 0, kind: "write" }), /taken/);
+  assert.throws(() => choose(s, 1, { n: 1, c: 1, kind: "write" }), /taken/);
+  choose(s, 1, { n: 1, c: 0, kind: "write" });
+  choose(s, 2, { n: 1, c: 0, kind: "write" });
+  choose(s, 3, "refuse");
+  assert.equal(turnComplete(s), true);
+  assert.deepEqual(s.sheets[0].cols[3], [7]);
+  assert.deepEqual(s.sheets[1].cols[0], [2]);
+  assert.deepEqual(s.sheets[2].cols[0], [2]);
+  assert.equal(s.sheets[3].dice, 1);
+  endTurn(s);
   assert.equal(s.active, 1);
-  assert.equal(s.round, 1);
   assert.equal(s.phase, "roll");
 });
 
-test("a placement that does not fit is refused, but scratching is always allowed", () => {
-  const s = rolled([1, 2, 3], [0, 0, 1]);
-  s.sheets[0][0] = [9];
-  assert.throws(() => submitActive(s, { n: 0, e: 0 }), /cannot place/);
-  submitActive(s, { n: 0, e: 0 }, true);
-  assert.equal(s.picks[0], "scratch");
+test("if the active player refuses, all six dice stay in the middle", () => {
+  const s = rolled([7, 2, 5], [0, 3, 3]);
+  choose(s, 0, "refuse");
+  assert.deepEqual(availableDice(s, 1), { n: [0, 1, 2], c: [0, 1, 2] });
+  assert.equal(s.sheets[0].dice, 1);
 });
 
-test("the game lasts 16 rounds, everyone rolls four times, and computers finish valid games", () => {
-  assert.equal(ROUNDS, 16);
-  for (let seed = 1; seed <= 25; seed++) {
+test("expeditions: smallest number is 1, numbers never decrease, 0 reads as 10", () => {
+  const s = newGame(1, names);
+  const sh = s.sheets[0];
+  assert.deepEqual(kindsFor(sh, 1, 0), ["write"]);
+  sh.cols[0] = [4];
+  assert.deepEqual(kindsFor(sh, 3, 0), []);
+  assert.deepEqual(kindsFor(sh, 4, 0), ["write"]); // equal is allowed
+  assert.deepEqual(kindsFor(sh, 0, 0), ["write"]); // a 0 is a 10 once started
+  assert.deepEqual(kindsFor(newGame(1, names).sheets[0], 0, 0), ["double", "write"]);
+});
+
+test("double circle: only a 0, only before starting; starting without it marks a line; X doubles the score", () => {
+  const s = newGame(1, names);
+  const sh = s.sheets[0];
+  sh.circle[1] = "x";
+  sh.cols[1] = [1, 2, 3, 4, 5]; // 20 points in the default table
+  assert.equal(expeditionScore(sh, 1), SHEET.expedition[5] * 2);
+  sh.circle[2] = "x"; // X with nothing written: -50 doubled
+  assert.equal(expeditionScore(sh, 2), -100);
+  const t = rolled([3, 0, 0], [0, 0, 0]);
+  choose(t, 0, { n: 0, c: 0, kind: "write" });
+  assert.equal(t.sheets[0].circle[0], "line");
+  assert.deepEqual(kindsFor(t.sheets[0], 0, 0), ["write"]);
+});
+
+test("artefact boxes shade artefacts; arrow boxes grant an acceleration that repeats the top number (1 for a new expedition)", () => {
+  const s = newGame(1, names);
+  const sh = s.sheets[0];
+  const arrow = SHEET.layout.map((l) => l.indexOf("arrow"));
+  const c = arrow.findIndex((i) => i === 0); // an expedition whose first box is an arrow
+  assert.ok(c >= 0);
+  s.phase = "active";
+  s.dice = { n: [5, 5, 5], c: [c, c, c] };
+  choose(s, 0, { n: 0, c: 0, kind: "write" });
+  assert.equal(s.accel[0], 1);
+  accelerate(s, 0, c);
+  assert.deepEqual(sh.cols[c], [5, 5]);
+  const other = (c + 1) % 6;
+  s.accel[0] = 1;
+  accelerate(s, 0, other);
+  assert.deepEqual(sh.cols[other], [1]);
+  assert.equal(sh.circle[other], "line");
+  skipAccel(s, 0);
+  assert.equal(s.accel[0], 0);
+  assert.throws(() => accelerate(s, 0, c), /no acceleration/);
+});
+
+test("a full expedition can claim its artefact once", () => {
+  const s = newGame(1, names);
+  const sh = s.sheets[0];
+  sh.cols[0] = [1, 1, 1, 1, 1, 1, 1, 1, 4];
+  assert.deepEqual(kindsFor(sh, 4, 0), ["top"]);
+  assert.deepEqual(kindsFor(sh, 3, 0), []);
+  s.phase = "active";
+  s.dice = { n: [4, 4, 4], c: [0, 0, 0] };
+  choose(s, 0, { n: 0, c: 0, kind: "top" });
+  assert.equal(sh.artefacts, 1);
+  assert.deepEqual(kindsFor(sh, 4, 0), []);
+  assert.equal(accelKind(s, 0, 0), null);
+});
+
+test("bridges: the first to pass gets 20, everyone passing the same turn gets it, later players get nothing", () => {
+  const s = newGame(1, names);
+  s.sheets[0].cols[4] = [1, 1, 1, 1, 1, 1];
+  s.sheets[1].cols[4] = [1, 1, 1, 1, 1, 1];
+  s.sheets[2].cols[4] = [1, 1, 1, 1, 1, 1];
+  s.phase = "active";
+  s.dice = { n: [2, 2, 2], c: [4, 4, 4] };
+  choose(s, 0, { n: 0, c: 0, kind: "write" });
+  choose(s, 1, { n: 1, c: 1, kind: "write" });
+  choose(s, 3, "refuse");
+  assert.equal(s.sheets[0].bonus, 1);
+  assert.equal(s.sheets[1].bonus, 1);
+  s.turn++; // a later turn
+  choose(s, 2, { n: 2, c: 2, kind: "write" });
+  assert.equal(s.sheets[2].bonus, 0);
+});
+
+test("refusing shades dice symbols; nine make a player exhausted and score 0 there, but keep the bridge bonus", () => {
+  const s = newGame(1, names);
+  for (let i = 0; i < 9; i++) passTurn(s);
+  assert.ok(s.sheets.every((sh) => sh.dice === 9));
+  assert.ok(names.every((_, p) => exhausted(s, p)));
+  assert.equal(s.over, true);
+  assert.equal(sheetScore(s.sheets[0]), 20 * 1 /* bridge */);
+  assert.equal(gameOver(s), true);
+});
+
+test("scoring tables: three or fewer boxes are negative; an expedition with no entries scores 0", () => {
+  assert.ok([1, 2, 3].every((n) => SHEET.expedition[n] < 0));
+  assert.ok([4, 5, 6, 7, 8, 9].every((n) => SHEET.expedition[n] > 0));
+  assert.equal(SHEET.expedition[0], 0);
+  assert.equal(SHEET.dice[9], 0);
+  assert.equal(SHEET.artefacts[9], 100);
+  assert.equal(SHEET.dice[8], 70);
+});
+
+test("computers finish valid games", () => {
+  for (let seed = 1; seed <= 20; seed++) {
     const s = newGame(seed, names);
-    const rolls = [0, 0, 0, 0];
     while (!s.over) {
-      rolls[s.active]++;
       rollDice(s);
-      computersPick(s, []);
-      assert.equal(allPicked(s), true);
-      resolveRound(s);
+      computersAct(s, []);
+      assert.equal(turnComplete(s), true);
+      endTurn(s);
     }
-    assert.deepEqual(rolls, [4, 4, 4, 4]);
     assert.ok(isValidState(s));
     const w = winners(s);
     assert.ok(w.every((p) => playerScore(s, p) === playerScore(s, w[0])));
   }
 });
 
-test("a computer scratches rather than start an expedition it cannot profit from", () => {
-  const s = rolled([0, 0, 0], [0, 1, 2]);
-  s.round = ROUNDS - 1;
-  assert.equal(chooseOther(s, 1), "scratch");
-  assert.equal(chooseActive(s, 0).scratch, true);
-});
-
 test("backup round trip, merge is idempotent, bad files change nothing", () => {
   const s = newGame(4, names, 1000);
   while (!s.over) {
     rollDice(s);
-    computersPick(s, []);
-    resolveRound(s);
+    computersAct(s, []);
+    endTurn(s);
   }
   const rec = makeRecord(s, 5000, -420);
   const parsed = parseBackup(JSON.stringify(buildBackup([rec], { name: "You" }, 6000)));
