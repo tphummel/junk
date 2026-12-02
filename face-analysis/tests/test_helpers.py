@@ -55,3 +55,25 @@ def test_extract_region_bounds():
     region = extract_region(image, x_center=5, y_center=5, width=4, height=4)
 
     assert region.shape == (4, 4)
+
+
+def test_get_insightface_app_builds_once(monkeypatch):
+    built = []
+
+    class FakeApp:
+        def __init__(self, **kwargs):
+            built.append(kwargs)
+
+        def prepare(self, **kwargs):
+            pass
+
+    monkeypatch.setattr(analyze_face, "_insightface_app", None)
+    monkeypatch.setattr(analyze_face, "FaceAnalysis", FakeApp)
+    monkeypatch.setattr(analyze_face, "onnx_session_options", lambda: "opts")
+
+    first = analyze_face.get_insightface_app()
+    second = analyze_face.get_insightface_app()
+
+    assert first is second
+    assert len(built) == 1
+    assert built[0]["sess_options"] == "opts"
