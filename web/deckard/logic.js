@@ -1,9 +1,10 @@
 // Pure logic for Deckard: stamps, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
+import { EMOJI } from "./emoji.js";
 import { sunTimes } from "./sky.js";
 
 export const APP = "deckard";
-export const FORMAT = 13; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints (older backups still import)
+export const FORMAT = 14; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -117,7 +118,7 @@ export const TYPES = {
  * @typedef {{ added: number, deleted: number, ms: number, lastAt?: number }} Typing characters typed and deleted, the time spent typing, and when the last typing edit was
  * @typedef {{ at: number, via: "backup" | "card", source?: keyof typeof ORIGINS }} ImportLayer one import of a card: when, from what kind of file, and what the file said its source was
  * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number>, stampId?: string, place?: Place, checkpoints?: Checkpoint[] }} Meta card metadata: bookkeeping about how the card was used, never an edit
- * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, stamp: Stamp, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
+ * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, stamp: Stamp, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta, uuid: string, starred: boolean, starredAt?: number, emoji?: string }} Day
  */
 
 /** The starting stamp: a small version of the author's Notion daily page. Every id is fixed so the default is stable. @type {Stamp} */
@@ -266,8 +267,34 @@ export const allItems = (t) => t.sections.flatMap((s) => s.items);
 
 /** A blank day made from a stamp at a moment. @param {string} key @param {Stamp} stamp @param {number} now @param {number} offset @returns {Day} */
 export function makeDay(key, stamp, now, offset) {
-  return withStamp({ id: key, date: key, createdAt: now, offset, updatedAt: now, stamp, values: {}, log: [], meta: { views: 0, interactions: {} } }, stamp);
+  return withStamp({ id: key, date: key, uuid: uid(), createdAt: now, offset, updatedAt: now, stamp, values: {}, log: [], meta: { views: 0, interactions: {} }, starred: false }, stamp);
 }
+
+/**
+ * The uuid for a card that has none (one from before uuids, or from a file that lacks them), worked out from its date and creation time instead of
+ * made up. So the same old card gets the same uuid on every device and every time it is imported, rather than a new one each time.
+ * @param {string} id the card's date @param {number} createdAt
+ */
+function legacyUuid(id, createdAt) {
+  const hex = [0, 1, 2].map((i) => hash53(`${i}|deckard|${id}|${createdAt}`).toString(16).padStart(14, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${"89ab"[parseInt(hex[16], 16) & 3]}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Is this a uuid as `crypto.randomUUID` writes it? @param {any} v */
+export const isUuid = (v) => typeof v === "string" && UUID_RE.test(v);
+
+/** Is this one emoji (a single pictograph, which may carry a skin tone or be joined)? Anything else is not taken as a card's emoji. @param {any} v */
+export const isEmoji = (v) => typeof v === "string" && v.length <= 16 && /^\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*$/u.test(v);
+
+/** The emoji a card is given: picked from the list by its uuid, which is random for a new card, so it looks random, and the same card gets the same emoji on every device. @param {string} uuid */
+export const emojiFor = (uuid) => EMOJI[hash53(uuid) % EMOJI.length];
+
+/** Give a card its emoji. It is chosen once and never changes: a card that has one, or an emoji that is not one, is left as it is. @param {Day} day @param {string} emoji @returns {Day} */
+export const withEmoji = (day, emoji) => (day.emoji || !isEmoji(emoji) ? day : { ...day, emoji });
+
+/** Star or unstar a card. Not an edit: the edit time and the log stay as they were. `starredAt` says when it was last set, so a merge can tell which copy's choice is the later one. @param {Day} day @param {boolean} on @param {number} now @returns {Day} */
+export const setStar = (day, on, now) => (on === day.starred ? day : { ...day, starred: on, starredAt: now });
 
 /** Is this value usable for the item's type? @param {Item} item @param {any} v */
 function fits(item, v) {
@@ -525,7 +552,7 @@ const mergeCheckpoints = (a = [], b = []) =>
 export const addCheckpoint = (day, checkpoint) => ({ ...day, meta: { ...day.meta, checkpoints: mergeCheckpoints(day.meta.checkpoints, [checkpoint]) } });
 
 /** Does the card hold anything the user did? @param {Day} day */
-export const hasContent = (day) => day.log.length > 0 || allItems(day.stamp).some((i) => isFilled(i, day.values[i.id]));
+export const hasContent = (day) => day.starred || day.log.length > 0 || allItems(day.stamp).some((i) => isFilled(i, day.values[i.id]));
 
 /** Swap in a new stamp for a day, keeping every stored value. @param {Day} day @param {Stamp} stamp @param {number} now @returns {Day} */
 export const restamp = (day, stamp, now) => ({ ...withStamp(day, stamp), updatedAt: now });
@@ -627,7 +654,11 @@ export function normalizeDay(d, fallbackStamp = null, source = undefined) {
     meta.typing = { added: count(ty.added), deleted: count(ty.deleted), ms: count(ty.ms) };
     if (Number.isFinite(ty.lastAt)) meta.typing.lastAt = ty.lastAt;
   }
-  const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), stamp, values, log, meta };
+  // A card's uuid never changes once it has one. A card without one gets the same one every time (see legacyUuid), so reading an old file again can never give it a different uuid.
+  const uuid = isUuid(d.uuid) ? d.uuid.toLowerCase() : legacyUuid(d.id, createdAt);
+  const out = { id: d.id, date: d.id, uuid, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), stamp, values, log, meta, starred: d.starred === true };
+  if (Number.isFinite(d.starredAt) && d.starredAt > 0) out.starredAt = d.starredAt;
+  if (isEmoji(d.emoji)) out.emoji = d.emoji;
   const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc);
   if (loc) out.loc = loc;
   return out;
@@ -659,7 +690,16 @@ export function mergeDays(current, incoming) {
     const typing = ta || tb ? { added: most(ta?.added, tb?.added), deleted: most(ta?.deleted, tb?.deleted), ms: most(ta?.ms, tb?.ms), ...(ta?.lastAt || tb?.lastAt ? { lastAt: most(ta?.lastAt, tb?.lastAt) } : {}) } : undefined;
     const place = winner.meta.place ?? (winner === d ? have : d).meta.place; // where the card's day was spent travels with the card; keep whichever copy has it
     const checkpoints = mergeCheckpoints(have.meta.checkpoints, d.meta.checkpoints); // every checkpoint from either copy
-    map.set(d.id, { ...winner, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) , ...(winner.meta.stampId ? { stampId: winner.meta.stampId } : {}) , ...(place ? { place } : {}) , ...(checkpoints.length ? { checkpoints } : {}) } });
+    // Who a card is does not depend on which copy has the later edit. The uuid and emoji come from the copy made first (the smaller one on a
+    // tie), so every device settles on the same ones; the star comes from whichever copy set it last.
+    const older = have.createdAt === d.createdAt ? null : have.createdAt < d.createdAt ? have : d;
+    const smaller = (/** @type {string} */ x, /** @type {string} */ y) => (x < y ? x : y);
+    const emoji = have.emoji && d.emoji ? older?.emoji ?? smaller(have.emoji, d.emoji) : have.emoji ?? d.emoji;
+    const [starSetHave, starSetThen] = [have.starredAt ?? 0, d.starredAt ?? 0];
+    const starred = starSetHave === starSetThen ? have.starred || d.starred : starSetHave > starSetThen ? have.starred : d.starred;
+    const starredAt = Math.max(starSetHave, starSetThen);
+    const identity = { uuid: older ? older.uuid : smaller(have.uuid, d.uuid), starred, ...(starredAt ? { starredAt } : {}), ...(emoji ? { emoji } : {}) };
+    map.set(d.id, { ...winner, ...identity, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) , ...(winner.meta.stampId ? { stampId: winner.meta.stampId } : {}) , ...(place ? { place } : {}) , ...(checkpoints.length ? { checkpoints } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }

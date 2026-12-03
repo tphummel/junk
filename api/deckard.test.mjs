@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_STAMP, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
-  makeDay, mergeDays, move, withPlace, withSun, addCheckpoint, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
+  makeDay, mergeDays, move, withPlace, withSun, addCheckpoint, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
+import { EMOJI } from "../web/deckard/emoji.js";
 import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, describeCheckpoint, distanceKm, distanceText, noonOf, placeSun, season, sunTimes, zoneFacts, zoneText } from "../web/deckard/sky.js";
 
 const T0 = Date.UTC(2027, 0, 1, 12);
@@ -171,7 +172,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.stamp, DEFAULT_STAMP);
   const out = buildExport(DEFAULT_STAMP, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 13, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 14, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the stamp and edit logs; format 1 backups still import", () => {
@@ -194,7 +195,7 @@ test("stamp-only files round-trip, and full backups can supply a stamp", () => {
   assert.deepEqual(parseStampImport(JSON.stringify(buildExport(t, [], T0))).stamp, t);
   assert.match(parseImport(JSON.stringify(file)).error, /only a stamp/);
   assert.equal(parseStampImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 14, settings: {} })).error, /newer/);
+  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 15, settings: {} })).error, /newer/);
   assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no stamp/);
   assert.equal(parseStampImport("{").ok, false);
 });
@@ -337,7 +338,7 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 13, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 14, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
@@ -825,7 +826,7 @@ test("files from an earlier version of this change, which called the stamp `sche
   assert.deepEqual(parseStampImport(only).stamp, DEFAULT_STAMP);
   assert.match(parseImport(only).error, /only a stamp/);
   // `schema` at the top of a file is still the format version, and nothing else
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 14 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 15 })).error, /newer/);
   assert.equal(parseImport(JSON.stringify({ app: "deckard", schema: "11", days: [] })).ok, false);
 });
 
@@ -1050,10 +1051,168 @@ test("checkpoints survive a backup field for field, are checked on import, and m
   for (const out of [md, txt]) assert.doesNotMatch(out, /35\.6762|40\.7128|Tokyo|checkpoint/i);
 });
 
+test("every card has a uuid, a star that starts off, and no emoji until it is edited", () => {
+  const d = day("2027-01-01"), e = day("2027-01-01");
+  assert.ok(isUuid(d.uuid) && isUuid(e.uuid));
+  assert.notEqual(d.uuid, e.uuid); // even two cards for the same date are told apart
+  assert.match(d.uuid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(d.starred, false);
+  assert.equal("emoji" in d, false);
+  assert.equal("starredAt" in d, false);
+  assert.equal(isUuid("0AF5CE9A5B2143D3AFDF1BDB1AEBBB0A"), false); // not in the usual written form
+  assert.equal(isUuid("not-a-uuid"), false);
+  assert.equal(isUuid(null), false);
+});
+
+test("a card's uuid never changes, whatever is done to the card", () => {
+  const T = Date.UTC(2027, 0, 10, 9);
+  const d0 = day("2027-01-10");
+  const steps = {
+    editValue: (d) => editValue(d, item("dream"), "hello", T, -300),
+    addEntry: (d) => addEntry(d, item("done"), "an entry", T, -300),
+    updateEntry: (d) => updateEntry(addEntry(d, item("done"), "an entry", T, -300), item("done"), getValue(addEntry(d, item("done"), "an entry", T, -300), item("done"))[0].id, "changed", T + 1, -300),
+    addRoll: (d) => addRoll(d, item("die"), 3, T, -300),
+    setChoices: (d) => setChoices(d, "tags", ["Work"], T),
+    restamp: (d) => restamp(d, normalizeStamp({ sections: [] }), T),
+    recordView: (d) => recordView(d, T),
+    bumpInteraction: (d) => bumpInteraction(d, "taps"),
+    addInputType: (d) => addInputType(d, "2027-01-10", "insertText"),
+    addAttention: (d) => addAttention(d, "2027-01-10", 5000, 100),
+    withLoc: (d) => withLoc(d, makeLoc(1, 2), T),
+    withPlace: (d) => withPlace(d, { offset: -300 }),
+    withSun: (d) => withSun(withLoc(d, makeLoc(40, -74), T)),
+    addCheckpoint: (d) => addCheckpoint(d, makeCheckpoint(T, { offset: 0 }, makeLoc(1, 2))),
+    markImported: (d) => markImported(d, T),
+    setStar: (d) => setStar(d, true, T),
+    withEmoji: (d) => withEmoji(d, "🦊"),
+    normalizeDay: (d) => normalizeDay(JSON.parse(JSON.stringify(d))),
+    parseImport: (d) => parseImport(JSON.stringify(buildExport(DEFAULT_STAMP, [d], T))).days[0],
+    mergeWithItself: (d) => mergeDays([d], [d])[0],
+    mergeWithALaterEdit: (d) => mergeDays([d], [{ ...editValue(d, item("dream"), "later", T, 0) }])[0],
+  };
+  for (const [name, step] of Object.entries(steps)) assert.equal(step(d0).uuid, d0.uuid, name);
+  // all of them in a row
+  let d = d0;
+  for (const step of Object.values(steps)) d = step(d);
+  assert.equal(d.uuid, d0.uuid);
+  assert.equal(JSON.parse(JSON.stringify(d)).uuid, d0.uuid);
+});
+
+test("a card with no uuid is given the same one every time, so reading an old file again never changes it", () => {
+  const { uuid, ...old } = day("2027-01-01");
+  const given = normalizeDay(old);
+  assert.ok(isUuid(given.uuid));
+  assert.match(given.uuid, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(normalizeDay({ ...old }).uuid, given.uuid); // the same every time
+  assert.equal(normalizeDay(JSON.parse(JSON.stringify(old))).uuid, given.uuid);
+  assert.equal(normalizeDay(given).uuid, given.uuid); // and once it is stored it is just kept
+  assert.notEqual(normalizeDay({ ...old, id: "2027-01-02", date: "2027-01-02" }).uuid, given.uuid); // another date, another card
+  assert.notEqual(normalizeDay({ ...old, createdAt: old.createdAt + 1 }).uuid, given.uuid);
+  for (const bad of ["not a uuid", 7, null, "", "0AF5CE9A5B2143D3AFDF1BDB1AEBBB0A"]) assert.equal(normalizeDay({ ...old, uuid: bad }).uuid, given.uuid, String(bad));
+  assert.equal(normalizeDay({ ...old, uuid: "0AF5CE9A-5B21-43D3-AFDF-1BDB1AEBBB0A" }).uuid, "0af5ce9a-5b21-43d3-afdf-1bdb1aebbb0a"); // written the usual way, lower case
+  // importing the same uuid-less file twice, or on two devices, leaves the card exactly as it was
+  const file = JSON.stringify({ app: "deckard", schema: 12, settings: { stamp: DEFAULT_STAMP }, days: [old] });
+  const first = parseImport(file).days[0], again = parseImport(file).days[0];
+  assert.equal(first.uuid, again.uuid);
+  assert.equal(mergeDays([first], [again])[0].uuid, first.uuid);
+  assert.equal(mergeDays([again], [first])[0].uuid, first.uuid);
+  assert.equal(emojiFor(first.uuid), emojiFor(again.uuid));
+});
+
+test("the emoji: a list of single, plain emoji; picked at random; chosen once and never changed", () => {
+  assert.ok(EMOJI.length >= 100);
+  assert.equal(new Set(EMOJI).size, EMOJI.length); // no repeats
+  const seg = new Intl.Segmenter();
+  for (const e of EMOJI) {
+    assert.ok(/^\p{Emoji_Presentation}$/u.test(e), e + " shows as an emoji on its own");
+    assert.equal([...seg.segment(e)].length, 1, e + " is one character");
+    assert.ok(isEmoji(e), e);
+  }
+  for (const star of ["⭐", "🌟", "✨"]) assert.equal(EMOJI.includes(star), false, "no stars: " + star); // they would be mistaken for the star on a card
+  // picked from the uuid: the same card always gets the same one, a random uuid gives a random-looking one, and every emoji can come up
+  const some = "0af5ce9a-5b21-43d3-afdf-1bdb1aebbb0a";
+  assert.equal(emojiFor(some), emojiFor(some));
+  assert.ok(EMOJI.includes(emojiFor(some)));
+  const picks = Array.from({ length: 6000 }, () => emojiFor(crypto.randomUUID()));
+  assert.ok(new Set(picks).size > EMOJI.length * 0.95, "nearly every emoji comes up");
+  const counts = new Map(); for (const e of picks) counts.set(e, (counts.get(e) ?? 0) + 1);
+  assert.ok(Math.max(...counts.values()) < (6000 / EMOJI.length) * 3.5, "none is picked far more than the others");
+  // chosen once
+  const base = day();
+  const d = withEmoji(base, "🦊");
+  assert.equal(d.emoji, "🦊");
+  assert.equal(withEmoji(d, "🐙"), d); // a second one is ignored
+  assert.equal(withEmoji(day(), "hello").emoji, undefined); // text is not an emoji
+  assert.equal(withEmoji(day(), "").emoji, undefined);
+  assert.deepEqual([d.updatedAt, d.log, base.emoji], [base.updatedAt, base.log, undefined]); // not an edit, and the card it was made from is untouched
+  // what counts as an emoji when read from a file
+  for (const ok of ["🦊", "🧑‍🌾", "👍🏽", "☀️"]) assert.ok(isEmoji(ok), ok);
+  for (const bad of ["a", "ab", "🦊🐙", "<b>", "🦊a", "", " ", 7, null, "🦊".repeat(10)]) assert.equal(isEmoji(bad), false, String(bad));
+  assert.equal(normalizeDay({ ...d, emoji: "<script>" }).emoji, undefined);
+  assert.equal(normalizeDay({ ...d, emoji: "🐙" }).emoji, "🐙"); // any real emoji is kept, so a longer list later does not break old files
+});
+
+test("the star: true or false, set by you, not an edit, and it counts as something worth backing up", () => {
+  const T = Date.UTC(2027, 0, 10, 9);
+  const d = day("2027-01-10");
+  const on = setStar(d, true, T);
+  assert.deepEqual([on.starred, on.starredAt], [true, T]);
+  assert.equal(on.updatedAt, d.updatedAt); // not an edit
+  assert.equal(on.log, d.log);
+  assert.equal(setStar(on, true, T + 5), on); // starring a starred card changes nothing, so the time it was set is kept
+  const off = setStar(on, false, T + 10);
+  assert.deepEqual([off.starred, off.starredAt], [false, T + 10]); // unstarring is remembered too
+  assert.equal(setStar(d, false, T), d);
+  assert.equal(hasContent(d), false);
+  assert.equal(hasContent(on), true); // a blank card with a star is still yours
+  assert.equal(hasContent(off), false);
+  // read from a file: only true counts as starred
+  const read = (v) => normalizeDay({ ...d, starred: v }).starred;
+  assert.deepEqual([true, false, "true", 1, null, undefined].map(read), [true, false, false, false, false, false]);
+  assert.equal(normalizeDay({ ...off }).starredAt, T + 10);
+  assert.equal("starredAt" in normalizeDay({ ...d, starredAt: -5 }), false);
+});
+
+test("a backup carries uuid, star and emoji exactly, and a merge settles on one answer whichever way round", () => {
+  const T = Date.UTC(2027, 0, 10, 9);
+  const d = setStar(withEmoji(editValue(day("2027-01-10"), item("dream"), "hi", T, -300), "🦊"), true, T + 1);
+  const file = JSON.parse(JSON.stringify(buildExport(DEFAULT_STAMP, [d], T)));
+  assert.deepEqual([file.days[0].uuid, file.days[0].emoji, file.days[0].starred], [d.uuid, "🦊", true]);
+  const back = parseImport(JSON.stringify(file));
+  assert.deepEqual(JSON.parse(JSON.stringify(buildExport(back.stamp, back.days, T))), file); // nothing added, nothing dropped
+  // two copies of one date made on two devices: both settle on the uuid and emoji of the copy made first
+  const mk = (createdAt, uuid, emoji, extra = {}) => ({ ...day("2027-01-10"), createdAt, uuid, ...(emoji ? { emoji } : {}), ...extra });
+  const A = mk(1000, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "🦊"), B = mk(2000, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "🐙");
+  for (const [x, y] of [[A, B], [B, A]]) {
+    const m = mergeDays([x], [y])[0];
+    assert.deepEqual([m.uuid, m.emoji], [A.uuid, "🦊"]);
+  }
+  // the same creation time (a card both devices had before uuids): the smaller one, from either side
+  const C = mk(1000, "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "🐙"), D = mk(1000, "00000000-dddd-4ddd-8ddd-dddddddddddd", "🦊");
+  assert.deepEqual([mergeDays([C], [D])[0].uuid, mergeDays([D], [C])[0].uuid], [D.uuid, D.uuid]);
+  assert.deepEqual([mergeDays([C], [D])[0].emoji, mergeDays([D], [C])[0].emoji], ["🐙" < "🦊" ? "🐙" : "🦊", "🐙" < "🦊" ? "🐙" : "🦊"]);
+  // one copy has an emoji and the other does not yet: the emoji is kept
+  assert.equal(mergeDays([mk(1000, A.uuid)], [mk(2000, B.uuid, "🐙")])[0].emoji, "🐙");
+  assert.equal(mergeDays([mk(1000, A.uuid, "🐙")], [mk(2000, B.uuid)])[0].emoji, "🐙");
+  assert.equal("emoji" in mergeDays([mk(1000, A.uuid)], [mk(2000, B.uuid)])[0], false);
+  // the star: the copy that set it last decides, even when the other copy has the later text edit
+  const starredEarly = setStar(mk(1000, A.uuid, undefined, { updatedAt: 5000 }), true, 3000);
+  const editedLater = mk(1000, A.uuid, undefined, { updatedAt: 9000, values: { dream: "later text" } });
+  for (const [x, y] of [[starredEarly, editedLater], [editedLater, starredEarly]]) {
+    const m = mergeDays([x], [y])[0];
+    assert.deepEqual([m.starred, m.values.dream], [true, "later text"]); // the star survives and so does the later edit
+  }
+  const unstarredLater = setStar(setStar(mk(1000, A.uuid), true, 3000), false, 4000);
+  assert.equal(mergeDays([starredEarly], [unstarredLater])[0].starred, false); // an unstar that came later wins
+  assert.equal(mergeDays([unstarredLater], [starredEarly])[0].starred, false);
+  assert.equal(mergeDays([setStar(mk(1000, A.uuid), true, 3000)], [setStar(mk(1000, A.uuid), true, 3000)])[0].starred, true);
+  assert.equal(mergeDays([mk(1000, A.uuid)], [mk(1000, A.uuid)])[0].starred, false);
+});
+
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 14 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 15 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);

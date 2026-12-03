@@ -2,7 +2,7 @@
 // days in IndexedDB, stamp and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
-  INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, makeCheckpoint, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
+  INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
   parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { dateFacts, dayPart, describeCheckpoint, describeFacts, distanceKm, distanceText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
@@ -221,8 +221,26 @@ function userEdit(day, now = false) {
   if (locked()) { render(); return; } // an unlock that ran out: show the card locked again (what is saved is kept)
   // The first edit notes the card's time zone and daylight saving status for its date. They come from the device, so no prompt is needed.
   const noted = day.log.length > 0 && !day.meta.place ? withPlace(day, zoneFacts(noonOf(day.id))) : day;
-  commit(noted, now);
+  // It also gets its emoji, picked at random now and never changed after.
+  commit(noted.log.length > 0 && !noted.emoji ? withEmoji(noted, emojiFor(noted.uuid)) : noted, now);
   if (day.log.length > 0 && !day.loc) locate(day.id);
+}
+
+/** Give every card that has something on it but no emoji one: cards from before emoji existed, and imported ones. Chosen once, saved, never changed. */
+function ensureEmoji() {
+  for (const d of state.days.values()) {
+    if (d.emoji || !(d.log.length > 0 || allItems(d.stamp).some((i) => isFilled(i, d.values[i.id])))) continue;
+    const next = withEmoji(d, emojiFor(d.uuid));
+    state.days.set(d.id, next);
+    queueSave(next, true);
+  }
+}
+
+/** Star or unstar the card on screen. Allowed on locked cards too: it marks the card, it does not change what is written on it. */
+function toggleStar() {
+  const d = currentDay();
+  commit(setStar(d, !d.starred, Date.now()), true);
+  render();
 }
 
 function ensureToday() {
@@ -310,6 +328,9 @@ function updateStats() {
     const s = stats(day);
     el.textContent = `Richness ${s.richness.toLocaleString()} (${plural(s.richness, "character")}) · ${plural(s.edits, "edit")}`;
   }
+  // A card's emoji is chosen at its first edit; show it in the header at once, without redrawing the page (that would take the cursor away).
+  const meta = document.querySelector(".meta");
+  if (meta && day.emoji && !meta.querySelector(".emo")) meta.prepend(h("span", { class: "emo", title: "This card's emoji, chosen at its first edit" }, day.emoji), " ");
   updateLogPanel();
 }
 
@@ -341,6 +362,7 @@ function updateLogPanel() {
     h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"}${day.meta.imports?.length ? ` · imported ${plural(day.meta.imports.length, "time")}` : ""} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
     day.meta.imports?.length && h("li", {}, h("b", {}, "Imports: "), day.meta.imports.map((l) => `${new Date(l.at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")),
     day.meta.stampId && h("li", {}, h("b", {}, "Stamp: "), sid(day.meta.stampId), day.meta.stampId === stampId(state.stamp) ? " the current stamp" : " an earlier stamp", ` · ${plural(stampGroups([...state.days.values()]).find((g) => g.id === day.meta.stampId)?.count ?? 1, "day")} use it`),
+    h("li", {}, h("b", {}, "Id: "), day.uuid),
     h("li", {}, h("b", {}, "Location: "), where),
     h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
     h("li", {}, h("b", {}, "Date: "), dateLine),
@@ -675,18 +697,23 @@ function renderDay() {
 
 /* ---------- history ---------- */
 
+/** Whether History lists only starred cards. */
+let historyStarredOnly = false;
+
 function renderHistory() {
-  const days = [...state.days.values()].sort((a, b) => (a.id < b.id ? 1 : -1));
+  const all = [...state.days.values()].sort((a, b) => (a.id < b.id ? 1 : -1));
+  const days = historyStarredOnly ? all.filter((d) => d.starred) : all;
   const pick = h("input", { type: "date", id: "goto", max: state.today, value: state.key });
   return [
     h("h2", {}, "History"),
+    h("label", { class: "check muted" }, h("input", { type: "checkbox", checked: historyStarredOnly, onchange: (/** @type {any} */ e) => { historyStarredOnly = e.target.checked; render(); } }), `★ Starred only (${all.filter((d) => d.starred).length})`),
     h("div", { class: "row" }, h("label", { for: "goto", class: "muted" }, "Go to date"), pick,
       h("button", { onclick: () => { if (isDateKey(pick.value) && pick.value <= state.today) openDay(pick.value); } }, "Open")),
     h("div", { class: "list" }, days.map((d) => {
       const s = stats(d);
-      return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, fmtDay(d.id, { weekday: "short", year: "numeric", month: "short", day: "numeric" })), h("span", { class: "muted" }, `${s.richness.toLocaleString()} · ${plural(s.edits, "edit")} `, d.meta.stampId && sid(d.meta.stampId)));
+      return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, h("span", { class: "emo" }, d.emoji ?? ""), fmtDay(d.id, { weekday: "short", year: "numeric", month: "short", day: "numeric" })), h("span", { class: "muted" }, d.starred && "★ ", `${s.richness.toLocaleString()} · ${plural(s.edits, "edit")} `, d.meta.stampId && sid(d.meta.stampId)));
     })),
-    !days.length && h("p", { class: "muted" }, "No cards yet."),
+    !days.length && h("p", { class: "muted" }, historyStarredOnly ? "No starred cards yet." : "No cards yet."),
   ];
 }
 
@@ -787,6 +814,7 @@ async function applyImport(mode, useStamp) {
   const tmpl = useStamp && p.stamp ? " and its stamp" : "; your stamp was kept";
   state.message = mode === "replace" ? `Replaced everything with ${p.days.length} days from ${p.name}${tmpl}.` : `Merged ${p.days.length} days from ${p.name}${tmpl}.`;
   state.pending = null;
+  ensureEmoji();
   ensureToday();
   askPersist();
   render();
@@ -910,6 +938,7 @@ function renderBackup() {
 const VIEWS = [["day", "Day"], ["history", "History"], ["stamp", "Stamp"], ["backup", "Backup"]];
 function render() {
   const day = state.key;
+  const cur = currentDay();
   $("head").replaceChildren(...(state.view === "day" ? [
     h("div", { class: "daynav" },
       h("button", { class: "ghost", "aria-label": "Previous day", onclick: () => openDay(addDays(day, -1)) }, "←"),
@@ -919,7 +948,11 @@ function render() {
         if (state.key === day && day < state.today) openDay(addDays(day, 1));
         else if (changed) { render(); jump(); }
       } }, "→")),
-    h("div", { class: "meta" }, h("span", { id: "stats" }), day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")]),
+    h("div", { class: "meta" },
+      cur.emoji && [h("span", { class: "emo", title: "This card's emoji, chosen at its first edit" }, cur.emoji), " "],
+      h("span", { id: "stats" }),
+      day !== state.today && [" · ", h("button", { class: "ghost small", onclick: () => openDay(state.today) }, "Back to today")],
+      " ", h("button", { class: "ghost small star", "aria-pressed": String(cur.starred), "aria-label": cur.starred ? "Unstar this card" : "Star this card", onclick: toggleStar }, cur.starred ? "★" : "☆")),
   ] : [h("h1", {}, "Deckard")]));
   $("main").replaceChildren(...[renderDay, renderHistory, renderStamp, renderBackup][VIEWS.findIndex(([v]) => v === state.view)]().flat().filter(Boolean));
   $("nav").replaceChildren(...VIEWS.map(([v, n]) => h("button", { "aria-current": v === state.view ? "page" : null, onclick: () => { state.view = v; state.message = ""; if (v === "day") checkNewDay(); render(); jump(); } }, n)));
@@ -930,8 +963,15 @@ async function init() {
   db = await openDb();
   state.dbOk = !!db;
   const rows = (await tx("readonly", (s) => s.getAll())) || [];
-  const days = /** @type {any[]} */ (rows).map((r) => normalizeDay(r)).filter(Boolean);
+  const days = [];
+  for (const r of /** @type {any[]} */ (rows)) {
+    const d = normalizeDay(r);
+    if (!d) continue;
+    days.push(d);
+    if (r.uuid !== d.uuid) queueSave(d, true); // a card from before uuids: save the one it has just been given, so it is the same next time
+  }
   state.days = new Map(days.map((d) => [d.id, d]));
+  ensureEmoji();
   state.today = state.key = todayKey();
   ensureToday();
   render();
