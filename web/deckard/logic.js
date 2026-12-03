@@ -1,11 +1,11 @@
 // Pure logic for Deckard: stamps, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
-import { cardFace, isCard, isDeck } from "./deck.js";
+import { cardFace, isCard } from "./deck.js";
 import { EMOJI } from "./emoji.js";
 import { sunTimes } from "./sky.js";
 
 export const APP = "deckard";
-export const FORMAT = 15; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a card deal deck is shuffled once and its order is kept (older backups still import)
+export const FORMAT = 14; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -387,10 +387,10 @@ export function addRoll(day, item, n, now, offset) {
   return logEdit(setValue(day, item.id, [...getValue(day, item), roll], now), item, "add", undefined, roll, now, offset);
 }
 
-/** Record a card dealt, with its time. Anything that is not one of the 52 cards is ignored. @param {Day} day @param {Item} item @param {string} card such as "7H" @param {number} now @param {number} offset @param {string[]} [deck] the shuffled order, on the deal that starts a new deck @returns {Day} */
-export function addDeal(day, item, card, now, offset, deck) {
-  if (item.type !== "deal" || !isCard(card) || (deck !== undefined && !isDeck(deck))) return day;
-  const deal = { id: uid(), at: now, offset, card, ...(deck ? { deck } : {}) };
+/** Record a card dealt, with its time. Anything that is not one of the 52 cards is ignored. @param {Day} day @param {Item} item @param {string} card such as "7H" @param {number} now @param {number} offset @returns {Day} */
+export function addDeal(day, item, card, now, offset) {
+  if (item.type !== "deal" || !isCard(card)) return day;
+  const deal = { id: uid(), at: now, offset, card };
   return logEdit(setValue(day, item.id, [...getValue(day, item), deal], now), item, "add", undefined, deal, now, offset);
 }
 
@@ -607,7 +607,7 @@ export function normalizeDay(d, fallbackStamp = null, source = undefined) {
     if (item.type === "deal" && Array.isArray(v)) {
       v = v
         .filter((e) => e && isCard(e.card) && Number.isFinite(e.at))
-        .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), card: e.card, ...(isDeck(e.deck) ? { deck: e.deck } : {}) }));
+        .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), card: e.card }));
     }
     if (fits(item, v)) values[item.id] = v;
   }

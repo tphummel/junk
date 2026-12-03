@@ -5,7 +5,7 @@ import {
   INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
   parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
-import { cardFace, cardName, cardsLeft, dealNext, isCard, isRed } from "/deckard/deck.js";
+import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { clampMonth, monthLabel, monthOf, monthWeeks, shiftMonth } from "/deckard/calendar.js";
 import { dateFacts, dayPart, describeCheckpoint, describeFacts, distanceKm, distanceText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
 
@@ -566,18 +566,16 @@ function renderDeal(item) {
   };
   const draw = () => {
     const all = deals();
-    const left = cardsLeft(all);
     card.setAttribute("aria-label", all.length ? `Deal a card. The last was the ${cardName(all[all.length - 1].card)}` : "Deal a card");
-    count.textContent = !all.length ? "a shuffled deck of 52" : left ? `${plural(all.length, "card")} dealt · ${left} left in the deck` : "that was the last card in the deck · tap to shuffle a new one";
+    count.textContent = all.length ? plural(all.length, "card") + " dealt" : "a standard 52-card deck";
     recent.replaceChildren(...all.slice(-12).reverse().map((r) => h("span", { class: "roll" }, h("b", { class: isRed(r.card) ? "red" : "" }, cardFace(r.card)), " ", h("time", {}, fmtClock(r)))));
   };
   card.addEventListener("click", () => {
-    const next = dealNext(deals(), true); // a finished deck is shuffled anew on the next tap
-    if (!next) return;
-    userEdit(addDeal(currentDay(), item, next.card, Date.now(), offsetNow(), next.deck), true); // recorded now, whatever the animation does
+    const dealt = dealCard();
+    userEdit(addDeal(currentDay(), item, dealt, Date.now(), offsetNow()), true); // recorded now, whatever the animation does
     draw();
-    show(next.card);
-    said.textContent = `Dealt the ${cardName(next.card)}. ${cardsLeft(deals()) ? `${cardsLeft(deals())} left in the deck.` : "That was the last card in the deck."}`;
+    show(dealt);
+    said.textContent = `Dealt the ${cardName(dealt)}.`;
     card.classList.remove("dealing");
     if (reduced()) return;
     void card.offsetWidth; // restart the CSS animation on a quick second tap
