@@ -1,11 +1,15 @@
 // Pure logic for Deckard: stamps, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
+import { sunTimes } from "./sky.js";
+
 export const APP = "deckard";
-export const FORMAT = 11; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id (older backups still import)
+export const FORMAT = 13; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
 export const BURST_MS = 60000;
+/** A card keeps at most this many location checkpoints (the latest ones). */
+export const MAX_CHECKPOINTS = 50;
 
 /**
  * Time on card, scroll distance and typing stats are tracked on a card's own day and this many days after it (the main editing
@@ -106,11 +110,13 @@ export const TYPES = {
  * @typedef {{ id: string, title: string, items: Item[] }} Section
  * @typedef {{ sections: Section[] }} Stamp
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
- * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove", prev?: any, value?: any }} Edit
+ * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove" | "update", prev?: any, value?: any }} Edit
  * @typedef {{ lat: number, lon: number, acc?: number }} Loc
+ * @typedef {{ offset: number, zone?: string, abbr?: string, dst?: boolean, rise?: number, set?: number, polar?: "day" | "night" }} Place where and when the card's day was spent, noted at the first edit: the time zone (IANA name, short name, UTC offset in minutes, and whether daylight saving time was in effect, left out if the zone has none) and, once there is a location, that day's sunrise and sunset in UTC milliseconds (or `polar` when the sun stays up or down all day)
+ * @typedef {{ at: number, offset: number, loc: Loc, zone?: string, abbr?: string, dst?: boolean }} Checkpoint an extra location noted on a card on request (when you land somewhere new): when, the time zone then, and where. The card's first location is never replaced.
  * @typedef {{ added: number, deleted: number, ms: number, lastAt?: number }} Typing characters typed and deleted, the time spent typing, and when the last typing edit was
  * @typedef {{ at: number, via: "backup" | "card", source?: keyof typeof ORIGINS }} ImportLayer one import of a card: when, from what kind of file, and what the file said its source was
- * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number>, stampId?: string }} Meta card metadata: bookkeeping about how the card was used, never an edit
+ * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number>, stampId?: string, place?: Place, checkpoints?: Checkpoint[] }} Meta card metadata: bookkeeping about how the card was used, never an edit
  * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, stamp: Stamp, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
  */
 
@@ -360,6 +366,22 @@ export function removeEntry(day, item, entryId, now, offset) {
   return logEdit(setValue(day, item.id, rest, now), item, "remove", gone, undefined, now, offset);
 }
 
+/**
+ * Change the text of an entry you already made. The entry keeps its place and its original time; the change is logged as an "update" with the
+ * entry before and after. Blank text, unchanged text and an unknown entry change nothing (to take an entry away, remove it).
+ * @param {Day} day @param {Item} item @param {string} entryId @param {string} text @param {number} now @param {number} offset @returns {Day}
+ */
+export function updateEntry(day, item, entryId, text, now, offset) {
+  const clean = text.trim();
+  const list = getValue(day, item);
+  const old = list.find((/** @type {Entry} */ e) => e.id === entryId);
+  if (!old || !clean || clean === old.text) return day;
+  const entry = { ...old, text: clean };
+  const next = logEdit(setValue(day, item.id, list.map((/** @type {Entry} */ e) => (e.id === entryId ? entry : e)), now), item, "update", old, entry, now, offset);
+  const delta = chars(clean) - chars(old.text);
+  return typed(next, Math.max(delta, 0), Math.max(-delta, 0), now, offset, false); // typed in the edit box, so there is no timing to count
+}
+
 const chars = (/** @type {string} */ t) => [...t].length;
 
 /** Is `today` the card's own day or one of the TRACK_DAYS after it? @param {string} id the card's day @param {string} today */
@@ -409,7 +431,8 @@ export function inputSummary(counts) {
  */
 export function addAttention(day, today, ms, px) {
   if ((!ms && !px) || !inTrackingWindow(day.id, today)) return day;
-  return { ...day, meta: { ...day.meta, timeMs: (day.meta.timeMs ?? 0) + ms, scrollPx: (day.meta.scrollPx ?? 0) + px } };
+  // Only the figures that grew are written, so a card never carries a zero that an import would drop (an export reads back exactly as written).
+  return { ...day, meta: { ...day.meta, ...(ms ? { timeMs: (day.meta.timeMs ?? 0) + ms } : {}), ...(px ? { scrollPx: (day.meta.scrollPx ?? 0) + px } : {}) } };
 }
 
 /** Characters the user has typed into this day: free text plus every entry (notes, choices and checkboxes add nothing). @param {Day} day */
@@ -453,6 +476,53 @@ export function makeLoc(lat, lon, acc) {
 
 /** Attach the first-edit location, once. @param {Day} day @param {Loc} loc @param {number} now @returns {Day} */
 export const withLoc = (day, loc, now) => (day.loc ? day : { ...day, updatedAt: now, loc });
+
+/** Note the card's time zone facts, once (they describe the card's day, so they never change). Metadata, not an edit. @param {Day} day @param {Place} zone @returns {Day} */
+export const withPlace = (day, zone) => (day.meta.place ? day : { ...day, meta: { ...day.meta, place: zone } });
+
+/**
+ * Add the card's sunrise and sunset to its place, from the location noted at its first edit and the card's own date. Without a location it
+ * changes nothing. Metadata, not an edit.
+ * @param {Day} day @returns {Day}
+ */
+export function withSun(day) {
+  if (!day.loc) return day;
+  const { rise, set, polar, ...rest } = day.meta.place ?? { offset: day.log[0]?.offset ?? day.offset };
+  const sun = sunTimes(day.id, day.loc.lat, day.loc.lon);
+  return { ...day, meta: { ...day.meta, place: { ...rest, ..."polar" in sun ? { polar: sun.polar } : { rise: sun.rise, set: sun.set } } } };
+}
+
+/** The zone part of a place or a checkpoint, checked: an offset of at most 14 hours is required; a name, short name and daylight saving flag are kept if they look right. @param {any} z @returns {{ offset: number, zone?: string, abbr?: string, dst?: boolean } | null} */
+function cleanZone(z) {
+  if (!z || typeof z !== "object" || !Number.isInteger(z.offset) || Math.abs(z.offset) > 14 * 60) return null;
+  /** @type {{ offset: number, zone?: string, abbr?: string, dst?: boolean }} */
+  const out = { offset: z.offset };
+  if (typeof z.zone === "string" && /^[A-Za-z0-9_+\-/]{1,64}$/.test(z.zone)) out.zone = z.zone;
+  if (typeof z.abbr === "string" && /^[A-Za-z0-9+\-: ]{1,16}$/.test(z.abbr)) out.abbr = z.abbr;
+  if (typeof z.dst === "boolean") out.dst = z.dst;
+  return out;
+}
+
+/** A checkpoint, checked, or null if it is not one. @param {any} c @returns {Checkpoint | null} */
+function normalizeCheckpoint(c) {
+  const zone = cleanZone(c);
+  const loc = makeLoc(c?.loc?.lat, c?.loc?.lon, c?.loc?.acc);
+  return zone && loc && Number.isFinite(c.at) ? { at: c.at, ...zone, loc } : null;
+}
+
+/** Make a checkpoint from the moment, the device's time zone then (see zoneFacts) and a location. Null when the location is not a real one. @param {number} at @param {{ offset: number, zone?: string, abbr?: string, dst?: boolean }} zone @param {Loc | null} loc */
+export const makeCheckpoint = (at, zone, loc) => normalizeCheckpoint({ at, ...zone, loc });
+
+/** Checkpoints from two copies of a card together: each once, oldest first, the latest MAX_CHECKPOINTS kept. @param {Checkpoint[] | undefined} a @param {Checkpoint[] | undefined} b @returns {Checkpoint[]} */
+const mergeCheckpoints = (a = [], b = []) =>
+  [...new Map([...a, ...b].map((c) => [`${c.at}|${c.loc.lat}|${c.loc.lon}`, c])).values()].sort((x, y) => x.at - y.at).slice(-MAX_CHECKPOINTS);
+
+/**
+ * Note an extra location on a card, in addition to its first one (which is never replaced). Metadata, not an edit: it changes neither the edit
+ * time nor the log.
+ * @param {Day} day @param {Checkpoint} checkpoint @returns {Day}
+ */
+export const addCheckpoint = (day, checkpoint) => ({ ...day, meta: { ...day.meta, checkpoints: mergeCheckpoints(day.meta.checkpoints, [checkpoint]) } });
 
 /** Does the card hold anything the user did? @param {Day} day */
 export const hasContent = (day) => day.log.length > 0 || allItems(day.stamp).some((i) => isFilled(i, day.values[i.id]));
@@ -503,7 +573,7 @@ export function normalizeDay(d, fallbackStamp = null, source = undefined) {
   /** @type {Edit[]} */
   const log = [];
   for (const e of Array.isArray(d.log) ? d.log : []) {
-    if (!e || typeof e.item !== "string" || !Number.isFinite(e.at) || !["set", "add", "remove"].includes(e.kind) || !(e.type in TYPES)) continue;
+    if (!e || typeof e.item !== "string" || !Number.isFinite(e.at) || !["set", "add", "remove", "update"].includes(e.kind) || !(e.type in TYPES)) continue;
     /** @type {Edit} */
     const out = { id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), item: e.item, label: typeof e.label === "string" ? e.label : "", type: e.type, kind: e.kind };
     if (e.prev !== undefined) out.prev = e.prev;
@@ -522,6 +592,17 @@ export function normalizeDay(d, fallbackStamp = null, source = undefined) {
   /** @type {Meta} */
   const meta = { views, interactions, stampId: stampId(stamp) }; // always worked out from the stamp itself, never trusted from the file
   if (Number.isFinite(d.meta?.lastViewedAt)) meta.lastViewedAt = d.meta.lastViewedAt;
+  const pl = d.meta?.place;
+  const zone = cleanZone(pl);
+  if (zone) {
+    /** @type {Place} */
+    const place = zone;
+    if (Number.isFinite(pl.rise) && Number.isFinite(pl.set)) { place.rise = pl.rise; place.set = pl.set; }
+    else if (pl.polar === "day" || pl.polar === "night") place.polar = pl.polar;
+    meta.place = place;
+  }
+  const checkpoints = mergeCheckpoints((Array.isArray(d.meta?.checkpoints) ? d.meta.checkpoints : []).map(normalizeCheckpoint).filter((c) => c !== null), []);
+  if (checkpoints.length) meta.checkpoints = checkpoints;
   // The card's own provenance wins, then the file's `source` (how a Notion-shaped file says where its cards came from); failing both,
   // work it out from when the first edit happened.
   const valid = (/** @type {any} */ o) => typeof o === "string" && Object.hasOwn(ORIGINS, o);
@@ -576,7 +657,9 @@ export function mergeDays(current, incoming) {
     for (const [k, n] of Object.entries(d.meta.inputTypes ?? {})) inputTypes[k] = Math.max(inputTypes[k] || 0, n);
     const [ta, tb] = [have.meta.typing, d.meta.typing];
     const typing = ta || tb ? { added: most(ta?.added, tb?.added), deleted: most(ta?.deleted, tb?.deleted), ms: most(ta?.ms, tb?.ms), ...(ta?.lastAt || tb?.lastAt ? { lastAt: most(ta?.lastAt, tb?.lastAt) } : {}) } : undefined;
-    map.set(d.id, { ...winner, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) , ...(winner.meta.stampId ? { stampId: winner.meta.stampId } : {}) } });
+    const place = winner.meta.place ?? (winner === d ? have : d).meta.place; // where the card's day was spent travels with the card; keep whichever copy has it
+    const checkpoints = mergeCheckpoints(have.meta.checkpoints, d.meta.checkpoints); // every checkpoint from either copy
+    map.set(d.id, { ...winner, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) , ...(winner.meta.stampId ? { stampId: winner.meta.stampId } : {}) , ...(place ? { place } : {}) , ...(checkpoints.length ? { checkpoints } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
