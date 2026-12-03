@@ -116,7 +116,9 @@
     .entry { display: flex; gap: .5rem; align-items: baseline; padding: .25rem 0; }
     .entry:last-child { border-bottom: 1px solid var(--line); } /* one rule under the last entry, none between them */
     .entry time { color: var(--support); font-size: .8rem; white-space: nowrap; }
-    .entry span { flex: 1; overflow-wrap: anywhere; }
+    .entry .entry-text { flex: 1; background: none; color: var(--text); border: 0; border-radius: 0; padding: 0; min-height: 2rem; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: text; }
+    .entry .entry-text:hover, .entry .entry-text:focus-visible { text-decoration: underline dotted; }
+    .entry .entry-edit { flex: 1; min-height: 2.25rem; }
     details pre { white-space: pre-wrap; font: .85rem/1.4 ui-monospace, monospace; margin: .5rem 0 0; overflow-wrap: anywhere; }
     details summary { font-weight: 600; cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; }
     .banner { background: var(--card); border: 2px solid var(--accent); border-radius: .75rem; padding: .75rem; margin: .75rem 0; }
@@ -143,7 +145,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-02T06:38:59Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-03T05:57:37Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

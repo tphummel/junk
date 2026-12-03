@@ -82,11 +82,38 @@ const clock = (ms, offset) => {
   return `${h % 12 || 12}:${two(d.getUTCMinutes())} ${h >= 12 ? "PM" : "AM"}`;
 };
 
+/** Local noon of a date in the device's time zone (ms): a moment of that day to read the zone's offset and daylight saving status at. @param {string} key */
+export const noonOf = (key) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d, 12).getTime();
+};
+
 /**
- * Everything about a date. With a location it adds the sun.
- * @param {string} key @param {{ lat: number, lon: number } | undefined} [loc]
+ * The device's time zone at a moment: its IANA name (such as America/New_York), its short name (EST), its UTC offset in minutes, and whether
+ * daylight saving time is in effect. `dst` is left out when the zone has no daylight saving time that year. Daylight saving time is the
+ * offset that is larger than the zone's smaller one of January and July.
+ * @param {number} at
+ * @returns {{ zone: string, abbr: string, offset: number, dst?: boolean }}
  */
-export function dateFacts(key, loc) {
+export function zoneFacts(at) {
+  const when = new Date(at);
+  const offset = -when.getTimezoneOffset() || 0; // `|| 0` turns -0 (a zone at UTC) into 0
+  const year = when.getFullYear();
+  const jan = -new Date(year, 0, 1).getTimezoneOffset();
+  const jul = -new Date(year, 6, 1).getTimezoneOffset();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  const abbr = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(when).find((p) => p.type === "timeZoneName")?.value || "";
+  return { zone, abbr, offset, ...(jan !== jul ? { dst: offset > Math.min(jan, jul) } : {}) };
+}
+
+/** The sunrise and sunset kept on a card's place, in the shape sunTimes gives. @param {{ rise?: number, set?: number, polar?: "day" | "night" } | undefined} place */
+export const placeSun = (place) => (place?.polar ? { polar: place.polar } : place?.rise != null && place?.set != null ? { rise: place.rise, set: place.set } : undefined);
+
+/**
+ * Everything about a date. The sun comes from the card's stored place if it has one, otherwise from the location if there is one.
+ * @param {string} key @param {{ lat: number, lon: number } | undefined} [loc] @param {{ offset: number, zone?: string, abbr?: string, dst?: boolean, rise?: number, set?: number, polar?: "day" | "night" } | undefined} [place]
+ */
+export function dateFacts(key, loc, place) {
   const { week, year } = isoWeek(key);
   const { day, of } = dayOfYear(key);
   return {
@@ -94,7 +121,8 @@ export function dateFacts(key, loc) {
     week, weekYear: year, day, daysInYear: of,
     season: season(key, loc?.lat),
     moon: moonPhase(key),
-    sun: loc ? sunTimes(key, loc.lat, loc.lon) : undefined,
+    place,
+    sun: placeSun(place) ?? (loc ? sunTimes(key, loc.lat, loc.lon) : undefined),
   };
 }
 
@@ -105,14 +133,26 @@ export function dayPart(sun, at) {
   return at < sun.rise ? "before sunrise" : at <= sun.set ? "daytime" : "after sunset";
 }
 
-/** One readable line. @param {ReturnType<typeof dateFacts>} f @param {number} offset the UTC offset to show sunrise and sunset in, in minutes */
+/** "UTC-05:00". @param {number} minutes */
+const offsetText = (minutes) => `UTC${minutes < 0 ? "-" : "+"}${two(Math.floor(Math.abs(minutes) / 60))}:${two(Math.abs(minutes) % 60)}`;
+
+/** "America/New_York (EST, standard time)", "Asia/Kolkata (GMT+5:30)", or just the offset when the name is not known. @param {{ offset: number, zone?: string, abbr?: string, dst?: boolean }} place */
+export function zoneText(place) {
+  const name = place.zone || offsetText(place.offset);
+  const bits = [place.abbr, place.dst === true ? "daylight saving time" : place.dst === false ? "standard time" : ""].filter(Boolean);
+  return bits.length ? `${name} (${bits.join(", ")})` : name;
+}
+
+/** One readable line. @param {ReturnType<typeof dateFacts>} f @param {number} offset the UTC offset to show sunrise and sunset in, in minutes; the place's own offset wins when there is one */
 export function describeFacts(f, offset) {
+  const shown = f.place?.offset ?? offset;
   const out = [f.weekday, `week ${f.week}`, `day ${f.day} of ${f.daysInYear}`, f.season, `${f.moon.name}, ${f.moon.lit}% lit`];
+  if (f.place) out.push(zoneText(f.place));
   if (f.sun) {
     if ("polar" in f.sun) out.push(f.sun.polar === "day" ? "the sun does not set" : "the sun does not rise");
     else {
       const mins = Math.round((f.sun.set - f.sun.rise) / 60000);
-      out.push(`sunrise ${clock(f.sun.rise, offset)}`, `sunset ${clock(f.sun.set, offset)}`, `${Math.floor(mins / 60)}h ${two(mins % 60)}m of daylight`);
+      out.push(`sunrise ${clock(f.sun.rise, shown)}`, `sunset ${clock(f.sun.set, shown)}`, `${Math.floor(mins / 60)}h ${two(mins % 60)}m of daylight`);
     }
   }
   return out.join(" · ");

@@ -1,11 +1,11 @@
 // Deckard UI: one blank card per day built from your stamp, made the first time the app notices the date has changed. Data stays in this browser (ADR 0011):
 // days in IndexedDB, stamp and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
-  INTERACTIONS, ORIGINS, TRACK_DAYS, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
+  cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
+  INTERACTIONS, ORIGINS, TRACK_DAYS, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
   parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
-import { dateFacts, dayPart, describeFacts } from "/deckard/sky.js";
+import { dateFacts, dayPart, describeFacts, noonOf, zoneFacts } from "/deckard/sky.js";
 
 const DAY = 86400000;
 const LEGACY_STAMP_KEYS = ["deckard:schema", "deckard:template"]; // where the stamp was saved before it got its current name
@@ -185,7 +185,7 @@ async function locate(id) {
     const loc = makeLoc(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
     const day = state.days.get(id);
     if (!loc || !day || day.loc) return;
-    const next = withLoc(day, loc, Date.now());
+    const next = withSun(withLoc(day, loc, Date.now())); // with a location, the card's sunrise and sunset can be noted too
     state.days.set(id, next);
     queueSave(next, true);
     updateLogPanel();
@@ -195,7 +195,9 @@ async function locate(id) {
 /** A user edit: store it, and on a card's first edit look up where it happened. @param {import("./logic.js").Day} day @param {boolean} [now] */
 function userEdit(day, now = false) {
   if (locked()) { render(); return; } // an unlock that ran out: show the card locked again (what is saved is kept)
-  commit(day, now);
+  // The first edit notes the card's time zone and daylight saving status for its date. They come from the device, so no prompt is needed.
+  const noted = day.log.length > 0 && !day.meta.place ? withPlace(day, zoneFacts(noonOf(day.id))) : day;
+  commit(noted, now);
   if (day.log.length > 0 && !day.loc) locate(day.id);
 }
 
@@ -267,6 +269,7 @@ const snip = (/** @type {string} */ t) => (t.length > 80 ? t.slice(0, 80) + "…
 /** One line describing a logged edit. @param {import("./logic.js").Edit} e */
 function describe(e) {
   if (e.kind === "add" && e.type === "dice") return `rolled ${e.value?.n}`;
+  if (e.kind === "update") return `changed “${snip(e.prev?.text || "")}” to “${snip(e.value?.text || "")}”`;
   if (e.kind === "add") return `added “${snip(e.value?.text || "")}”`;
   if (e.kind === "remove") return `removed “${snip(e.prev?.text || "")}”`;
   if (e.type === "checkbox") return e.value ? "checked" : "unchecked";
@@ -299,7 +302,7 @@ function updateLogPanel() {
     ty && `typed ${ty.added.toLocaleString()}, deleted ${ty.deleted.toLocaleString()}${ty.ms >= 1000 ? `, ${duration(ty.ms)} typing (about ${Math.round(ty.added / (ty.ms / 60000))} chars/min)` : ""}`,
   ].filter(Boolean);
   const first = day.log[0];
-  const facts = dateFacts(day.id, day.loc);
+  const facts = dateFacts(day.id, day.loc, day.meta.place);
   let dateLine = describeFacts(facts, first?.offset ?? day.offset);
   if (facts.sun && first && dateKey(first.at, first.offset) === day.id) dateLine += ` · first edit ${dayPart(facts.sun, first.at)}`;
   const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
@@ -513,6 +516,8 @@ function renderItem(item) {
     case "dice": return renderDice(item);
     case "entries": {
       const box = h("div", { class: "item" });
+      /** @type {string | null} the entry being edited */
+      let editing = null;
       const draw = () => {
         const input = h("input", { type: "text", placeholder: "Add an entry", "aria-label": "New entry for " + label(item) });
         const add = () => {
@@ -522,11 +527,28 @@ function renderItem(item) {
           /** @type {HTMLElement} */ (box.querySelector("input[type=text]")).focus();
         };
         input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+        /** The text of an entry: tap it to edit in place. Enter or leaving the box saves, Escape goes back, and blank text changes nothing. @param {import("./logic.js").Entry} e */
+        const text = (e) => {
+          if (editing !== e.id) return h("button", { class: "entry-text", "aria-label": "Edit entry: " + e.text, onclick: () => { editing = e.id; draw(); } }, e.text);
+          const box2 = h("input", { type: "text", class: "entry-edit", value: e.text, "aria-label": "Edit entry" });
+          let done = false;
+          const finish = (/** @type {boolean} */ save) => {
+            if (done) return;
+            done = true;
+            editing = null;
+            if (save) userEdit(updateEntry(currentDay(), item, e.id, box2.value, Date.now(), offsetNow()), true);
+            draw();
+          };
+          box2.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); finish(true); } else if (k.key === "Escape") finish(false); });
+          box2.addEventListener("blur", () => finish(true));
+          return box2;
+        };
         // The box to type in comes first, so adding an entry never means scrolling past the ones already there; the entries sit below it.
         box.replaceChildren(name.cloneNode(true),
           h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
-          h("div", { style: "margin-top:.35rem" }, ...get().map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, h("time", {}, fmtTime(e)), h("span", {}, e.text),
+          h("div", { style: "margin-top:.35rem" }, ...get().map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, h("time", {}, fmtTime(e)), text(e),
             h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, onclick: () => { userEdit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw(); } }, "✕")))));
+        if (editing) { const el = /** @type {HTMLInputElement} */ (box.querySelector(".entry-edit")); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
       };
       draw();
       return box;

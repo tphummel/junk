@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_STAMP, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
-  makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
+  DEFAULT_STAMP, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  makeDay, mergeDays, move, withPlace, withSun, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
-import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, season, sunTimes } from "../web/deckard/sky.js";
+import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, noonOf, placeSun, season, sunTimes, zoneFacts, zoneText } from "../web/deckard/sky.js";
 
 const T0 = Date.UTC(2027, 0, 1, 12);
 const SID = stampId(DEFAULT_STAMP); // what every card made from the starting stamp notes
@@ -171,7 +171,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.stamp, DEFAULT_STAMP);
   const out = buildExport(DEFAULT_STAMP, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 11, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 12, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the stamp and edit logs; format 1 backups still import", () => {
@@ -194,7 +194,7 @@ test("stamp-only files round-trip, and full backups can supply a stamp", () => {
   assert.deepEqual(parseStampImport(JSON.stringify(buildExport(t, [], T0))).stamp, t);
   assert.match(parseImport(JSON.stringify(file)).error, /only a stamp/);
   assert.equal(parseStampImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 12, settings: {} })).error, /newer/);
+  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 13, settings: {} })).error, /newer/);
   assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no stamp/);
   assert.equal(parseStampImport("{").ok, false);
 });
@@ -337,7 +337,7 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 11, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 12, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
@@ -809,14 +809,161 @@ test("files from an earlier version of this change, which called the stamp `sche
   assert.deepEqual(parseStampImport(only).stamp, DEFAULT_STAMP);
   assert.match(parseImport(only).error, /only a stamp/);
   // `schema` at the top of a file is still the format version, and nothing else
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 12 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 13 })).error, /newer/);
   assert.equal(parseImport(JSON.stringify({ app: "deckard", schema: "11", days: [] })).ok, false);
+});
+
+test("an entry can be edited in place: same place and time, logged as an update", () => {
+  const T = Date.UTC(2027, 0, 1, 9);
+  let d = addEntry(day("2027-01-01"), item("done"), "first thing", T, -300);
+  d = addEntry(d, item("done"), "second thing", T + 60000, -300);
+  const [a, b] = getValue(d, item("done"));
+  const edited = updateEntry(d, item("done"), a.id, "  first thing, finished ", T + 3600000, -300);
+  const list = getValue(edited, item("done"));
+  assert.deepEqual(list.map((e) => e.text), ["first thing, finished", "second thing"]); // same order, trimmed
+  assert.deepEqual([list[0].id, list[0].at, list[0].offset], [a.id, T, -300]); // the entry keeps its id and the time it was made
+  assert.deepEqual(list[1], b); // the other entry is untouched
+  const last = edited.log.at(-1);
+  assert.deepEqual([last.kind, last.type, last.prev.text, last.value.text, last.at], ["update", "entries", "first thing", "first thing, finished", T + 3600000]);
+  assert.equal(edited.updatedAt, T + 3600000);
+  assert.equal(edited.log.length, d.log.length + 1);
+  assert.deepEqual([richness(d), richness(edited)], [23, 33]); // 11 + 12 before; 21 + 12 after: the new text is what counts
+  // nothing happens for blank text, the same text, or an entry that does not exist
+  assert.equal(updateEntry(d, item("done"), a.id, "   ", T + 1, 0), d);
+  assert.equal(updateEntry(d, item("done"), a.id, "first thing", T + 1, 0), d);
+  assert.equal(updateEntry(d, item("done"), a.id, " first thing ", T + 1, 0), d);
+  assert.equal(updateEntry(d, item("done"), "nope", "x", T + 1, 0), d);
+  // typing stats count the change in characters, in the window only
+  const grown = updateEntry(d, item("done"), a.id, "first thing plus", T + 5, 0); // +5
+  const shrunk = updateEntry(d, item("done"), a.id, "first", T + 5, 0); // -6
+  assert.equal(grown.meta.typing.added - d.meta.typing.added, 5);
+  assert.equal(shrunk.meta.typing.deleted - (d.meta.typing.deleted ?? 0), 6);
+  assert.equal(updateEntry(d, item("done"), a.id, "later", Date.UTC(2027, 0, 5), 0).meta.typing.added, d.meta.typing.added); // two days on: not tracked
+  // a lone first edit of an entry settles the card's origin like any other edit
+  assert.equal(edited.meta.origin, "day-of");
+  // it survives a backup, and the log entry with it
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_STAMP, [edited], T))).days[0];
+  assert.deepEqual(getValue(back, item("done")).map((e) => e.text), ["first thing, finished", "second thing"]);
+  assert.equal(back.log.at(-1).kind, "update");
+  assert.deepEqual([back.log.at(-1).prev.text, back.log.at(-1).value.text], ["first thing", "first thing, finished"]);
+  // a log with an unknown kind is still dropped
+  assert.equal(normalizeDay({ ...edited, log: [{ ...last, kind: "rewrite" }] }).log.length, 0);
+});
+
+test("zone facts: the device's time zone on a date, with daylight saving only where the zone has it", () => {
+  const was = process.env.TZ;
+  try {
+    const at = (tz, key) => { process.env.TZ = tz; return zoneFacts(noonOf(key)); };
+    assert.deepEqual(at("America/New_York", "2027-01-15"), { zone: "America/New_York", abbr: "EST", offset: -300, dst: false });
+    assert.deepEqual(at("America/New_York", "2027-07-15"), { zone: "America/New_York", abbr: "EDT", offset: -240, dst: true });
+    // the days either side of spring forward (14 March 2027) and fall back (7 November 2027)
+    assert.deepEqual([at("America/New_York", "2027-03-13").dst, at("America/New_York", "2027-03-14").dst], [false, true]);
+    assert.deepEqual([at("America/New_York", "2027-11-06").dst, at("America/New_York", "2027-11-07").dst], [true, false]);
+    // the southern hemisphere has it the other way round
+    assert.deepEqual([at("Australia/Sydney", "2027-01-15").offset, at("Australia/Sydney", "2027-01-15").dst], [660, true]);
+    assert.deepEqual([at("Australia/Sydney", "2027-07-15").offset, at("Australia/Sydney", "2027-07-15").dst], [600, false]);
+    assert.deepEqual([at("Europe/London", "2027-07-15").offset, at("Europe/London", "2027-07-15").dst], [60, true]);
+    assert.deepEqual([at("Europe/London", "2027-01-15").offset, at("Europe/London", "2027-01-15").dst], [0, false]);
+    // zones with no daylight saving say nothing about it, whatever the season
+    for (const [tz, offset] of [["UTC", 0], ["Asia/Kolkata", 330], ["Asia/Tokyo", 540], ["America/Phoenix", -420]]) {
+      const f = at(tz, "2027-07-15");
+      assert.equal(f.offset, offset, tz);
+      assert.equal("dst" in f, false, tz);
+      assert.ok(f.zone.length > 0 && f.abbr.length > 0, tz);
+    }
+    assert.match(at("Asia/Kolkata", "2027-07-15").zone, /Kolkata|Calcutta/);
+    process.env.TZ = "UTC";
+    assert.equal(noonOf("2027-01-15"), Date.UTC(2027, 0, 15, 12));
+    process.env.TZ = "America/New_York";
+    assert.equal(noonOf("2027-01-15"), Date.UTC(2027, 0, 15, 17)); // local noon
+  } finally {
+    if (was === undefined) delete process.env.TZ; else process.env.TZ = was;
+  }
+});
+
+test("a card's place: the zone noted once, the sun added from its location, neither an edit", () => {
+  const zone = { zone: "America/New_York", abbr: "EST", offset: -300, dst: false };
+  const edited = editValue(day("2026-12-01"), item("dream"), "x", Date.UTC(2026, 11, 1, 14), -300);
+  assert.equal(edited.meta.place, undefined);
+  const noted = withPlace(edited, zone);
+  assert.deepEqual(noted.meta.place, zone);
+  assert.equal(noted.updatedAt, edited.updatedAt); // metadata, not an edit
+  assert.equal(noted.log, edited.log);
+  assert.equal(withPlace(noted, { ...zone, abbr: "EDT" }), noted); // noted once, and it describes the card's day, so it does not change
+  // no location, no sun
+  assert.equal(withSun(noted), noted);
+  // with a location the sun is worked out for the card's own date and added beside the zone
+  const located = withLoc(noted, makeLoc(40.7128, -74.006, 12), T0);
+  const sunny = withSun(located);
+  const sun = sunTimes("2026-12-01", 40.712800, -74.006);
+  assert.deepEqual(sunny.meta.place, { ...zone, rise: sun.rise, set: sun.set });
+  assert.equal(sunny.updatedAt, located.updatedAt);
+  assert.deepEqual(withSun(sunny), sunny); // doing it again changes nothing
+  // the location came later than the first edit: the zone is still there; with no zone yet, the sun gets the offset of the first edit
+  const alone = withSun(withLoc(edited, makeLoc(40.7128, -74.006), T0));
+  assert.deepEqual(alone.meta.place, { offset: -300, rise: sun.rise, set: sun.set });
+  // where the sun stays up or down all day
+  const north = withSun(withLoc(noted, makeLoc(69.6492, 18.9553), T0));
+  assert.deepEqual([north.meta.place.polar, "rise" in north.meta.place], ["night", false]);
+  const midsummer = withSun(withLoc({ ...noted, id: "2026-06-21", date: "2026-06-21" }, makeLoc(69.6492, 18.9553), T0));
+  assert.deepEqual([midsummer.meta.place.polar, "rise" in midsummer.meta.place], ["day", false]);
+  assert.deepEqual(placeSun(midsummer.meta.place), { polar: "day" });
+  assert.deepEqual(placeSun(sunny.meta.place), { rise: sun.rise, set: sun.set });
+  assert.equal(placeSun(noted.meta.place), undefined);
+  assert.equal(placeSun(undefined), undefined);
+  // it all survives a backup, and a merge keeps it whichever copy it was on
+  const back = parseImport(JSON.stringify(buildExport(DEFAULT_STAMP, [sunny], T0))).days[0];
+  assert.deepEqual(back.meta.place, sunny.meta.place);
+  const newer = { ...editValue(day("2026-12-01"), item("dream"), "later", Date.UTC(2026, 11, 1, 20), -300) }; // no place on this copy
+  assert.deepEqual(mergeDays([sunny], [newer])[0].meta.place, sunny.meta.place);
+  assert.deepEqual(mergeDays([newer], [sunny])[0].meta.place, sunny.meta.place);
+});
+
+test("a place from a file is checked, never trusted", () => {
+  const base = day("2026-12-01");
+  const place = (p) => normalizeDay({ ...base, meta: { ...base.meta, place: p } }).meta.place;
+  assert.deepEqual(place({ offset: -300, zone: "America/New_York", abbr: "EST", dst: false, rise: 1, set: 2 }), { offset: -300, zone: "America/New_York", abbr: "EST", dst: false, rise: 1, set: 2 });
+  assert.deepEqual(place({ offset: 330 }), { offset: 330 }); // the offset is all it needs
+  assert.equal(place({ zone: "America/New_York" }), undefined); // no offset
+  assert.equal(place({ offset: 1.5 }), undefined);
+  assert.equal(place({ offset: 900 }), undefined); // more than 14 hours
+  assert.equal(place("nope"), undefined);
+  assert.deepEqual(place({ offset: 0, zone: "<script>", abbr: "x".repeat(40), dst: "yes" }), { offset: 0 }); // bad pieces are dropped, the rest kept
+  assert.deepEqual(place({ offset: 0, rise: 5 }), { offset: 0 }); // a sunrise with no sunset is dropped
+  assert.deepEqual(place({ offset: 0, polar: "day" }), { offset: 0, polar: "day" });
+  assert.deepEqual(place({ offset: 0, polar: "sideways" }), { offset: 0 });
+  assert.deepEqual(place({ offset: 0, rise: 1, set: 2, polar: "day" }), { offset: 0, rise: 1, set: 2 }); // not both
+});
+
+test("the Date line names the zone and daylight saving, and shows the sun in the place's own zone", () => {
+  const zone = { zone: "America/New_York", abbr: "EDT", offset: -240, dst: true };
+  assert.equal(zoneText(zone), "America/New_York (EDT, daylight saving time)");
+  assert.equal(zoneText({ ...zone, abbr: "EST", dst: false, offset: -300 }), "America/New_York (EST, standard time)");
+  assert.equal(zoneText({ zone: "Asia/Kolkata", abbr: "GMT+5:30", offset: 330 }), "Asia/Kolkata (GMT+5:30)"); // no daylight saving: nothing said
+  assert.equal(zoneText({ offset: -300 }), "UTC-05:00");
+  assert.equal(zoneText({ offset: 330, dst: false }), "UTC+05:30 (standard time)");
+  assert.equal(zoneText({ offset: 0 }), "UTC+00:00");
+  // sunrise and sunset come from the place if it has them; the zone's own offset is used to show them
+  const sun = sunTimes("2026-06-21", 40.7128, -74.006);
+  const withSunTimes = { ...zone, rise: sun.rise, set: sun.set };
+  const line = describeFacts(dateFacts("2026-06-21", { lat: 40.7128, lon: -74.006 }, withSunTimes), 0); // 0 is the wrong offset on purpose
+  assert.match(line, /America\/New_York \(EDT, daylight saving time\) · sunrise 5:2\d AM · sunset 8:3\d PM · 15h \d\dm of daylight$/);
+  // the stored sun wins over the location, because it is what was noted on the day
+  const frozen = { ...zone, rise: Date.UTC(2026, 5, 21, 10, 0), set: Date.UTC(2026, 5, 21, 22, 0) };
+  assert.match(describeFacts(dateFacts("2026-06-21", { lat: 40.7128, lon: -74.006 }, frozen), 0), /sunrise 6:00 AM · sunset 6:00 PM · 12h 00m of daylight/);
+  // a zone but no sun yet: the zone shows, the sun does not
+  const zoneOnly = describeFacts(dateFacts("2026-06-21", undefined, zone), 0);
+  assert.match(zoneOnly, /America\/New_York \(EDT, daylight saving time\)$/);
+  assert.doesNotMatch(zoneOnly, /sunrise/);
+  // a card from before places existed still gets its sun from its location
+  assert.match(describeFacts(dateFacts("2026-06-21", { lat: 40.7128, lon: -74.006 }, undefined), -240), /sunrise 5:2\d AM/);
+  assert.match(describeFacts(dateFacts("2026-06-21", { lat: 69.6492, lon: 18.9553 }, { offset: 120, polar: "day" }), 0), /the sun does not set/);
 });
 
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 12 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 13 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
