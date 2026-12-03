@@ -79,6 +79,9 @@
     .logbox { margin: 1.5rem 0 0; color: var(--support); font-size: .85rem; }
     .logbox summary { cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; }
     .log { list-style: none; padding: 0; margin: .5rem 0 0; font-size: .85rem; }
+    .emo { display: inline-block; min-width: 1.75rem; text-align: center; font-size: 1.15em; }
+    button.star { font-size: 1.1rem; min-width: 2.5rem; }
+    button.star[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
     .sid {
       font: .75rem/1.4 ui-monospace, monospace; padding: .05rem .45rem; border-radius: .7rem; white-space: nowrap;
       border: 1px solid hsl(var(--h) 45% 45%); background: hsl(var(--h) 65% 50% / .16); color: var(--text);
@@ -145,7 +148,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-03T06:13:47Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-03T06:37:23Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
