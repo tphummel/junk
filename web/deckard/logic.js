@@ -1,0 +1,749 @@
+// Pure logic for Deckard: stamps, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
+
+export const APP = "deckard";
+export const FORMAT = 11; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id (older backups still import)
+export const DAY_MS = 86400000;
+export const BACKUP_EVERY_MS = 7 * DAY_MS;
+/** Text edits to one item closer together than this count as one edit in the log. */
+export const BURST_MS = 60000;
+
+/**
+ * Time on card, scroll distance and typing stats are tracked on a card's own day and this many days after it (the main editing
+ * period); after that the numbers stop changing.
+ */
+export const TRACK_DAYS = 1;
+/** Typing gaps up to this long count as typing time; a longer pause is a break. */
+export const TYPING_GAP_MS = 5000;
+/**
+ * What the browser says each input event was (`InputEvent.inputType`). Typing and deleting with the keyboard count toward typing stats;
+ * pastes, drops, autocorrect, cuts and undo do not. A type that is in neither list falls back to the size check below.
+ */
+export const INPUT_TYPED = new Set(["insertText", "insertCompositionText", "insertLineBreak", "insertParagraph", "deleteContentBackward", "deleteContentForward", "deleteWordBackward", "deleteWordForward", "deleteSoftLineBackward", "deleteSoftLineForward", "deleteHardLineBackward", "deleteHardLineForward"]);
+export const INPUT_NOT_TYPED = new Set(["insertFromPaste", "insertFromPasteAsQuotation", "insertFromDrop", "insertFromYank", "insertReplacementText", "insertTranspose", "deleteByCut", "deleteByDrag", "deleteContent", "historyUndo", "historyRedo"]);
+/** Plain names for the input types, for display; the rest show as they are. */
+export const INPUT_NAMES = /** @type {Record<string, string>} */ ({
+  insertText: "typed", insertCompositionText: "composed", insertLineBreak: "line breaks", insertParagraph: "line breaks", insertReplacementText: "autocorrect",
+  insertFromPaste: "pasted", insertFromDrop: "dropped", insertFromYank: "yanked", deleteContentBackward: "backspace", deleteContentForward: "forward delete",
+  deleteWordBackward: "word delete", deleteWordForward: "word delete", deleteByCut: "cut", historyUndo: "undo", historyRedo: "redo",
+});
+/** @param {string} type @returns {"typed" | "other" | undefined} */
+export const inputKind = (type) => (INPUT_TYPED.has(type) ? "typed" : INPUT_NOT_TYPED.has(type) ? "other" : undefined);
+
+/** An edit that changes a field by more than this many characters at once (a paste, a cut, an autofill) is not counted as typing. */
+export const TYPED_MAX_DELTA = 20;
+/** Cards older than this many days are read-only until unlocked. */
+export const LOCK_DAYS = 15;
+/**
+ * Where a card's content originally came from. It travels with the card through exports and imports.
+ * "imported" is the fallback for a card that arrives with content and no provenance at all.
+ */
+export const ORIGINS = {
+  "day-of": "organic, day of",
+  "after-the-fact": "organic, after the fact",
+  notion: "from Notion",
+  imported: "imported, source unknown",
+};
+
+/** The organic origin of an edit made at `now`: on the card's own day, or later. @param {string} id the card's day @param {number} now @param {number} offset @returns {keyof typeof ORIGINS} */
+const originOf = (id, now, offset) => (dateKey(now, offset) === id ? "day-of" : "after-the-fact");
+
+/** The layers of two import histories together, oldest first, each layer once. @param {ImportLayer[] | undefined} a @param {ImportLayer[] | undefined} b @returns {ImportLayer[]} */
+const mergeImports = (a = [], b = []) => {
+  const seen = new Map([...a, ...b].map((l) => [`${l.at}|${l.via}|${l.source ?? ""}`, l]));
+  return [...seen.values()].sort((x, y) => x.at - y.at);
+};
+
+/**
+ * Note that a card arrived through an import: add a layer to its import history. The card's own provenance is never replaced; only a
+ * card with content and no provenance at all gets "imported". Importing again adds another layer.
+ * @param {Day} day @param {number} now @param {"backup" | "card"} [via] what kind of file it came in @param {keyof typeof ORIGINS} [source] what the file said
+ * @returns {Day}
+ */
+export const markImported = (day, now, via = "backup", source = undefined) => ({
+  ...day,
+  meta: {
+    ...day.meta,
+    imports: mergeImports(day.meta.imports, [{ at: now, via, ...(source ? { source } : {}) }]),
+    ...(!day.meta.origin && hasContent(day) ? { origin: /** @type {const} */ ("imported") } : {}),
+  },
+});
+
+/** One unlock covers every old card for this long, or until the page is reloaded. */
+export const UNLOCK_MS = 15 * 60000;
+
+/** Is an unlock that ends at `until` (ms; 0 for none) still in force? @param {number | undefined} until @param {number} now */
+export const isUnlocked = (until, now) => now < until;
+export const DEFAULT_SIDES = 6;
+export const MAX_SIDES = 100;
+
+/** What is counted per card (counts only, never what was touched): times shown, taps, scroll gestures, key presses, inputs, focuses, pastes, copies. */
+export const INTERACTIONS = {
+  taps: "taps",
+  scrolls: "scrolls",
+  keys: "key presses",
+  inputs: "inputs",
+  focuses: "focuses",
+  pastes: "pastes",
+  copies: "copies",
+};
+
+/** Item types a stamp can hold. */
+export const TYPES = {
+  line: "Single line",
+  text: "Text area",
+  checkbox: "Checkbox",
+  single: "Single choice",
+  multi: "Multi select",
+  entries: "Multi entry",
+  pick: "Single select, add options as you go",
+  tags: "Multi select, add options as you go",
+  dice: "Dice roll fidget",
+  note: "Reference note",
+};
+
+/**
+ * @typedef {{ id: string, type: keyof typeof TYPES, label: string, choices?: string[], text?: string, sides?: number }} Item
+ * @typedef {{ id: string, title: string, items: Item[] }} Section
+ * @typedef {{ sections: Section[] }} Stamp
+ * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
+ * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove", prev?: any, value?: any }} Edit
+ * @typedef {{ lat: number, lon: number, acc?: number }} Loc
+ * @typedef {{ added: number, deleted: number, ms: number, lastAt?: number }} Typing characters typed and deleted, the time spent typing, and when the last typing edit was
+ * @typedef {{ at: number, via: "backup" | "card", source?: keyof typeof ORIGINS }} ImportLayer one import of a card: when, from what kind of file, and what the file said its source was
+ * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number>, stampId?: string }} Meta card metadata: bookkeeping about how the card was used, never an edit
+ * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, stamp: Stamp, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta }} Day
+ */
+
+/** The starting stamp: a small version of the author's Notion daily page. Every id is fixed so the default is stable. @type {Stamp} */
+export const DEFAULT_STAMP = {
+  sections: [
+    { id: "scratch", title: "✏️ Scratch Area", items: [{ id: "scratch-text", type: "text", label: "Scratch" }] },
+    {
+      id: "morning",
+      title: "☀️ Morning",
+      items: [
+        { id: "dream", type: "text", label: "Dream Journal" },
+        { id: "weight", type: "checkbox", label: "⚖️ Measure Weight" },
+        { id: "teeth-am", type: "checkbox", label: "🦷 Brush Teeth" },
+      ],
+    },
+    {
+      id: "evening",
+      title: "🌜 Evening",
+      items: [
+        { id: "teeth-pm", type: "checkbox", label: "🦷 Brush, Floss, Rinse 🌊" },
+        { id: "done", type: "entries", label: "✅ Done's that weren't captured anywhere else?" },
+        { id: "learn", type: "entries", label: "👨‍🎓 What Did I Learn Today?" },
+        { id: "tags", type: "tags", label: "🏷️ Tags for today", choices: [] },
+      ],
+    },
+    { id: "fidget", title: "🎲 Fidget", items: [{ id: "die", type: "dice", label: "🎲 Roll", sides: 6 }] },
+  ],
+};
+
+/** Whole days from `a` to `b` (YYYY-MM-DD keys). @param {string} a @param {string} b */
+export const daysBetween = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / DAY_MS);
+
+/** Is a card too old to edit without unlocking? The 15th day back is still open; the 16th is locked. @param {string} key @param {string} today */
+export const isLocked = (key, today) => daysBetween(key, today) > LOCK_DAYS;
+
+/** Item types that offer a list of options. @param {string} type */
+export const hasChoices = (type) => type === "single" || type === "multi" || type === "pick" || type === "tags";
+
+/** The option list with `text` added, unless it is blank or already there (ignoring case). @param {string[]} choices @param {string} text */
+export function addChoice(choices, text) {
+  const t = text.trim();
+  return !t || choices.some((c) => c.toLowerCase() === t.toLowerCase()) ? choices : [...choices, t];
+}
+
+/** The option that `text` means: the existing spelling if there is one. @param {string[]} choices @param {string} text */
+export const canonChoice = (choices, text) => choices.find((c) => c.toLowerCase() === text.trim().toLowerCase()) ?? text.trim();
+
+/** Give one item of a card a new option list, leaving the stamp and every value alone. @param {Day} day @param {string} itemId @param {string[]} choices @param {number} now @returns {Day} */
+export function setChoices(day, itemId, choices, now) {
+  const stamp = cloneStamp(day.stamp);
+  for (const it of allItems(stamp)) if (it.id === itemId) it.choices = choices;
+  return { ...withStamp(day, stamp), updatedAt: now };
+}
+
+/** @returns {string} */
+export const uid = () => globalThis.crypto.randomUUID();
+
+/** Local UTC offset in minutes, east positive, at a moment. @param {number} ms */
+export const localOffset = (ms) => -new Date(ms).getTimezoneOffset();
+
+/** Calendar day (YYYY-MM-DD) of a moment at a UTC offset. @param {number} ms @param {number} offset minutes */
+export const dateKey = (ms, offset) => new Date(ms + offset * 60000).toISOString().slice(0, 10);
+
+/** Today's key in the device's time zone. @param {number} [now] */
+export const todayKey = (now = Date.now()) => dateKey(now, localOffset(now));
+
+/** @param {string} key */
+export const isDateKey = (key) =>
+  typeof key === "string" && /^\d{4}-\d{2}-\d{2}$/.test(key) && !Number.isNaN(Date.parse(key + "T00:00:00Z")) && new Date(key + "T00:00:00Z").toISOString().slice(0, 10) === key;
+
+/** @param {string} key @param {number} n */
+export const addDays = (key, n) => new Date(Date.parse(key + "T00:00:00Z") + n * DAY_MS).toISOString().slice(0, 10);
+
+/** @param {Stamp} t @returns {Stamp} */
+export const cloneStamp = (t) => JSON.parse(JSON.stringify(t));
+
+/** A fast 53-bit string hash (cyrb53). Not for security; it only has to tell different stamps apart. @param {string} str */
+function hash53(str) {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
+/**
+ * The identifier of a stamp: 12 hex digits worked out from everything that shapes a card (each section's and item's id, title, label, type,
+ * options, reference text and die size, in order). The same stamp always gives the same id, and any change to it gives a new one, so two
+ * days with the same id have an identical stamp and two with different ids do not, with nothing to remember to update.
+ * @param {Stamp} stamp
+ */
+export function stampId(stamp) {
+  const canon = JSON.stringify(stamp.sections.map((s) => [s.id, s.title, s.items.map((i) => [i.id, i.type, i.label, i.choices ?? null, i.text ?? null, i.sides ?? null])]));
+  return hash53(canon).toString(16).padStart(14, "0").slice(-12);
+}
+
+/** Put a stamp on a day, and note its id in the day's metadata. @param {Day} day @param {Stamp} stamp @returns {Day} */
+const withStamp = (day, stamp) => ({ ...day, stamp: cloneStamp(stamp), meta: { ...day.meta, stampId: stampId(stamp) } });
+
+/** @param {any} v */
+const str = (v) => (typeof v === "string" ? v.trim() : "");
+
+/** Split a textarea into choices: one per line, blanks and repeats dropped. @param {string} text */
+export const parseChoices = (text) => [...new Set(String(text).split("\n").map((s) => s.trim()).filter(Boolean))];
+
+/**
+ * Validate and repair a stamp. Missing or duplicate ids get new ones; bad items are dropped.
+ * @param {any} t @returns {Stamp | null} null when there is nothing usable
+ */
+export function normalizeStamp(t) {
+  if (!t || typeof t !== "object" || !Array.isArray(t.sections)) return null;
+  const seen = new Set();
+  /** @param {any} id */
+  const freshId = (id) => {
+    let out = typeof id === "string" && id && !seen.has(id) ? id : uid();
+    seen.add(out);
+    return out;
+  };
+  /** @type {Section[]} */
+  const sections = [];
+  for (const s of t.sections) {
+    if (!s || typeof s !== "object") continue;
+    /** @type {Item[]} */
+    const items = [];
+    for (const it of Array.isArray(s.items) ? s.items : []) {
+      if (!it || typeof it !== "object" || !(it.type in TYPES)) continue;
+      /** @type {Item} */
+      const item = { id: freshId(it.id), type: it.type, label: str(it.label) };
+      if (hasChoices(it.type)) item.choices = parseChoices((Array.isArray(it.choices) ? it.choices : []).filter((c) => typeof c === "string").join("\n"));
+      if (it.type === "dice") item.sides = Number.isInteger(it.sides) && it.sides >= 2 && it.sides <= MAX_SIDES ? it.sides : DEFAULT_SIDES;
+      if (it.type === "note") item.text = typeof it.text === "string" ? it.text : "";
+      items.push(item);
+    }
+    sections.push({ id: freshId(s.id), title: str(s.title), items });
+  }
+  return { sections };
+}
+
+/** Every item of a stamp, in order. @param {Stamp} t */
+export const allItems = (t) => t.sections.flatMap((s) => s.items);
+
+/** A blank day made from a stamp at a moment. @param {string} key @param {Stamp} stamp @param {number} now @param {number} offset @returns {Day} */
+export function makeDay(key, stamp, now, offset) {
+  return withStamp({ id: key, date: key, createdAt: now, offset, updatedAt: now, stamp, values: {}, log: [], meta: { views: 0, interactions: {} } }, stamp);
+}
+
+/** Is this value usable for the item's type? @param {Item} item @param {any} v */
+function fits(item, v) {
+  switch (item.type) {
+    case "text": case "line": return typeof v === "string";
+    case "checkbox": return typeof v === "boolean";
+    case "single": case "pick": return typeof v === "string";
+    case "multi": case "tags": return Array.isArray(v) && v.every((x) => typeof x === "string");
+    case "entries": case "dice": return Array.isArray(v);
+    default: return false;
+  }
+}
+
+/** The stored value for an item, or its empty value (also when the item's type changed since it was stored). @param {Day} day @param {Item} item */
+export function getValue(day, item) {
+  const v = day.values[item.id];
+  if (v !== undefined && fits(item, v)) return v;
+  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "tags" || item.type === "entries" || item.type === "dice" ? [] : "";
+}
+
+/** Has the user put anything in this item? @param {Item} item @param {any} v */
+export function isFilled(item, v) {
+  if (!fits(item, v)) return false;
+  return item.type === "text" || item.type === "line" || item.type === "single" || item.type === "pick" ? v.trim() !== "" : item.type === "checkbox" ? v === true : v.length > 0;
+}
+
+/** Store a value with no log entry (use editValue for user edits). @param {Day} day @param {string} itemId @param {any} value @param {number} now @returns {Day} */
+export function setValue(day, itemId, value, now) {
+  return { ...day, updatedAt: now, values: { ...day.values, [itemId]: value } };
+}
+
+const same = (/** @type {any} */ a, /** @type {any} */ b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Append an edit to a card's log. Typing is logged as one edit per burst: a text edit on the same item within BURST_MS of the
+ * last one updates that edit's result (and time) instead of adding a new one, and a burst that ends where it started disappears.
+ * @param {Day} day @param {Item} item @param {Edit["kind"]} kind @param {any} prev @param {any} value @param {number} now @param {number} offset @returns {Day}
+ */
+function logEdit(day, item, kind, prev, value, now, offset) {
+  const log = day.log.slice();
+  const last = log[log.length - 1];
+  if ((item.type === "text" || item.type === "line") && last && last.item === item.id && last.kind === "set" && now - last.at < BURST_MS) {
+    if (same(last.prev, value)) log.pop();
+    else log[log.length - 1] = { ...last, at: now, offset, label: item.label, value };
+  } else {
+    /** @type {Edit} */
+    const e = { id: uid(), at: now, offset, item: item.id, label: item.label, type: item.type, kind };
+    if (prev !== undefined) e.prev = prev;
+    if (value !== undefined) e.value = value;
+    log.push(e);
+  }
+  // The first edit settles how the card was written (set once, and never by looking at the card).
+  return { ...day, log, meta: day.meta.origin ? day.meta : { ...day.meta, origin: originOf(day.id, now, offset) } };
+}
+
+/**
+ * A user edit: store the value and log it. No-ops (same value) are ignored. For text, `inputType` (from the input event) says whether it was
+ * typing; without it, an edit of more than TYPED_MAX_DELTA characters is taken to be a paste.
+ * @param {Day} day @param {Item} item @param {any} value @param {number} now @param {number} offset @param {string} [inputType] @returns {Day}
+ */
+export function editValue(day, item, value, now, offset, inputType = "") {
+  const prev = getValue(day, item);
+  if (same(prev, value)) return day;
+  const next = logEdit(setValue(day, item.id, value, now), item, "set", prev, value, now, offset);
+  if (item.type !== "text" && item.type !== "line") return next;
+  const delta = chars(value) - chars(prev);
+  const kind = inputKind(inputType);
+  if (kind === "other" || (kind === undefined && Math.abs(delta) > TYPED_MAX_DELTA)) return next;
+  return typed(next, Math.max(delta, 0), Math.max(-delta, 0), now, offset, true);
+}
+
+/** @param {Day} day @param {Item} item @param {string} text @param {number} now @param {number} offset @returns {Day} */
+export function addEntry(day, item, text, now, offset) {
+  const clean = text.trim();
+  if (!clean) return day;
+  const entry = { id: uid(), at: now, offset, text: clean };
+  const next = logEdit(setValue(day, item.id, [...getValue(day, item), entry], now), item, "add", undefined, entry, now, offset);
+  return typed(next, chars(clean), 0, now, offset, false); // typed into the entry box before Add, so there is no timing to count
+}
+
+/** One roll of a die with `sides` faces, 1 to sides. `rand` is injectable for tests. @param {number} sides @param {() => number} [rand] */
+export const rollDie = (sides, rand = Math.random) => 1 + Math.floor(rand() * sides);
+
+/** Record a roll with its time. Rolls outside the die's faces are ignored. @param {Day} day @param {Item} item @param {number} n @param {number} now @param {number} offset @returns {Day} */
+export function addRoll(day, item, n, now, offset) {
+  if (item.type !== "dice" || !Number.isInteger(n) || n < 1 || n > (item.sides || DEFAULT_SIDES)) return day;
+  const roll = { id: uid(), at: now, offset, n };
+  return logEdit(setValue(day, item.id, [...getValue(day, item), roll], now), item, "add", undefined, roll, now, offset);
+}
+
+/** @param {Day} day @param {Item} item @param {string} entryId @param {number} now @param {number} offset @returns {Day} */
+export function removeEntry(day, item, entryId, now, offset) {
+  const gone = getValue(day, item).find((/** @type {Entry} */ e) => e.id === entryId);
+  if (!gone) return day;
+  const rest = getValue(day, item).filter((/** @type {Entry} */ e) => e.id !== entryId);
+  return logEdit(setValue(day, item.id, rest, now), item, "remove", gone, undefined, now, offset);
+}
+
+const chars = (/** @type {string} */ t) => [...t].length;
+
+/** Is `today` the card's own day or one of the TRACK_DAYS after it? @param {string} id the card's day @param {string} today */
+export const inTrackingWindow = (id, today) => {
+  const n = daysBetween(id, today);
+  return n >= 0 && n <= TRACK_DAYS;
+};
+
+/**
+ * Count typing on a card. Metadata: `updatedAt` and the log are not touched here. Only while the card's tracking window is open on the
+ * day the typing happens. Time counts the gaps between typing edits that are no longer than TYPING_GAP_MS.
+ * @param {Day} day @param {number} added @param {number} deleted @param {number} now @param {number} offset @param {boolean} timed @returns {Day}
+ */
+function typed(day, added, deleted, now, offset, timed) {
+  if ((!added && !deleted) || !inTrackingWindow(day.id, dateKey(now, offset))) return day;
+  const t = day.meta.typing ?? { added: 0, deleted: 0, ms: 0 };
+  const gap = timed && t.lastAt !== undefined ? now - t.lastAt : 0;
+  /** @type {Typing} */
+  const next = { added: t.added + added, deleted: t.deleted + deleted, ms: t.ms + (gap > 0 && gap <= TYPING_GAP_MS ? gap : 0) };
+  if (timed) next.lastAt = now;
+  else if (t.lastAt !== undefined) next.lastAt = t.lastAt;
+  return { ...day, meta: { ...day.meta, typing: next } };
+}
+
+/**
+ * Count one input event by its type. Metadata, like the typing stats: only while the card's tracking window is open on `today`.
+ * @param {Day} day @param {string} today @param {string} type the event's `inputType` @returns {Day}
+ */
+export function addInputType(day, today, type) {
+  if (!/^[A-Za-z]{1,40}$/.test(type) || !inTrackingWindow(day.id, today)) return day;
+  const counts = day.meta.inputTypes ?? {};
+  return { ...day, meta: { ...day.meta, inputTypes: { ...counts, [type]: (counts[type] || 0) + 1 } } };
+}
+
+/** The input types as short phrases, most common first, with like names added together ("backspace" for backspace, "line breaks" for both kinds). @param {Record<string, number> | undefined} counts */
+export function inputSummary(counts) {
+  /** @type {Record<string, number>} */
+  const byName = {};
+  for (const [type, n] of Object.entries(counts ?? {})) byName[INPUT_NAMES[type] ?? type] = (byName[INPUT_NAMES[type] ?? type] ?? 0) + n;
+  return Object.entries(byName).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name, n]) => `${n} ${name}`);
+}
+
+/**
+ * Add time on the card and scroll distance. Metadata, like a view: it never touches `updatedAt`, and it only counts while the card's
+ * tracking window is open on `today`.
+ * @param {Day} day @param {string} today @param {number} ms @param {number} px @returns {Day}
+ */
+export function addAttention(day, today, ms, px) {
+  if ((!ms && !px) || !inTrackingWindow(day.id, today)) return day;
+  return { ...day, meta: { ...day.meta, timeMs: (day.meta.timeMs ?? 0) + ms, scrollPx: (day.meta.scrollPx ?? 0) + px } };
+}
+
+/** Characters the user has typed into this day: free text plus every entry (notes, choices and checkboxes add nothing). @param {Day} day */
+export function richness(day) {
+  let n = 0;
+  for (const item of allItems(day.stamp)) {
+    const v = getValue(day, item);
+    if (item.type === "text" || item.type === "line") n += chars(v);
+    else if (item.type === "entries") for (const e of v) n += chars(e.text);
+  }
+  return n;
+}
+
+/** The card's numbers: richness (characters) and edits (log length). @param {Day} day */
+export const stats = (day) => ({ richness: richness(day), edits: day.log.length });
+
+/** Count one interaction on a card. Metadata, like a view: `updatedAt` and the log stay as they were. @param {Day} day @param {keyof typeof INTERACTIONS} kind @returns {Day} */
+export const bumpInteraction = (day, kind) => ({ ...day, meta: { ...day.meta, interactions: { ...day.meta.interactions, [kind]: (day.meta.interactions[kind] || 0) + 1 } } });
+
+/**
+ * Count a view of a card. Metadata only: `updatedAt`, the log and richness stay as they were, so
+ * looking at a card (even a locked or old one) is never an edit and never changes which copy wins a merge.
+ * @param {Day} day @param {number} now @returns {Day}
+ */
+export const recordView = (day, now) => ({ ...day, meta: { ...day.meta, views: day.meta.views + 1, lastViewedAt: now } });
+
+/** All interactions on a card. @param {Day} day */
+export const interactionTotal = (day) => Object.values(day.meta.interactions).reduce((a, b) => a + b, 0);
+
+/**
+ * A location for storing (ADR 0011): decimal degrees to 6 places, accuracy in whole meters, fields omitted when unusable.
+ * @param {any} lat @param {any} lon @param {any} [acc] @returns {Loc | null} null when lat/lon are not a real position
+ */
+export function makeLoc(lat, lon, acc) {
+  if (typeof lat !== "number" || typeof lon !== "number" || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return null;
+  /** @type {Loc} */
+  const loc = { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6 };
+  if (typeof acc === "number" && Number.isFinite(acc) && acc >= 0) loc.acc = Math.round(acc);
+  return loc;
+}
+
+/** Attach the first-edit location, once. @param {Day} day @param {Loc} loc @param {number} now @returns {Day} */
+export const withLoc = (day, loc, now) => (day.loc ? day : { ...day, updatedAt: now, loc });
+
+/** Does the card hold anything the user did? @param {Day} day */
+export const hasContent = (day) => day.log.length > 0 || allItems(day.stamp).some((i) => isFilled(i, day.values[i.id]));
+
+/** Swap in a new stamp for a day, keeping every stored value. @param {Day} day @param {Stamp} stamp @param {number} now @returns {Day} */
+export const restamp = (day, stamp, now) => ({ ...withStamp(day, stamp), updatedAt: now });
+
+/** Move array item `i` by `delta`; out-of-range moves return a copy. @template T @param {T[]} arr @param {number} i @param {number} delta */
+export function move(arr, i, delta) {
+  const out = arr.slice();
+  const j = i + delta;
+  if (j < 0 || j >= out.length) return out;
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+}
+
+/**
+ * Validate and repair a day from a backup. A day with no stamp of its own uses `fallbackStamp`; a day with no provenance of its own
+ * takes `source` (a key of ORIGINS).
+ * @param {any} d @param {Stamp | null} [fallbackStamp] @param {string} [source] @returns {Day | null}
+ */
+export function normalizeDay(d, fallbackStamp = null, source = undefined) {
+  if (!d || typeof d !== "object" || !isDateKey(d.id)) return null;
+  // Older backups called the stamp `template` (and an earlier version of this change called it `schema`).
+  const stamp = normalizeStamp(d.stamp) || normalizeStamp(d.template) || normalizeStamp(d.schema) || (fallbackStamp ? cloneStamp(fallbackStamp) : null);
+  if (!stamp) return null;
+  const num = (/** @type {any} */ n, /** @type {number} */ dflt) => (Number.isFinite(n) ? n : dflt);
+  const createdAt = num(d.createdAt, Date.parse(d.id + "T00:00:00Z"));
+  /** @type {Record<string, any>} */
+  const values = {};
+  const raw = d.values && typeof d.values === "object" ? d.values : {};
+  for (const item of allItems(stamp)) {
+    let v = raw[item.id];
+    if (v === undefined) continue;
+    if (item.type === "entries" && Array.isArray(v)) {
+      v = v
+        .filter((e) => e && typeof e.text === "string" && e.text.trim() && Number.isFinite(e.at))
+        .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), text: e.text.trim() }));
+    }
+    if (item.type === "dice" && Array.isArray(v)) {
+      const sides = item.sides || DEFAULT_SIDES;
+      v = v
+        .filter((e) => e && Number.isInteger(e.n) && e.n >= 1 && e.n <= sides && Number.isFinite(e.at))
+        .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), n: e.n }));
+    }
+    if (fits(item, v)) values[item.id] = v;
+  }
+  /** @type {Edit[]} */
+  const log = [];
+  for (const e of Array.isArray(d.log) ? d.log : []) {
+    if (!e || typeof e.item !== "string" || !Number.isFinite(e.at) || !["set", "add", "remove"].includes(e.kind) || !(e.type in TYPES)) continue;
+    /** @type {Edit} */
+    const out = { id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), item: e.item, label: typeof e.label === "string" ? e.label : "", type: e.type, kind: e.kind };
+    if (e.prev !== undefined) out.prev = e.prev;
+    if (e.value !== undefined) out.value = e.value;
+    log.push(out);
+  }
+  /** @type {Record<string, number>} */
+  const interactions = {};
+  for (const k of Object.keys(INTERACTIONS)) {
+    const n = (d.meta?.interactions ?? d.interactions)?.[k]; // format 3 and 4 kept the counts on the card itself
+    if (Number.isInteger(n) && n > 0) interactions[k] = n;
+  }
+  /** @type {Day} */
+  // Format 3 counted views as an interaction called "opens"; keep that count as the first views.
+  const views = [d.meta?.views, d.interactions?.opens].find((n) => Number.isInteger(n) && n >= 0) ?? 0;
+  /** @type {Meta} */
+  const meta = { views, interactions, stampId: stampId(stamp) }; // always worked out from the stamp itself, never trusted from the file
+  if (Number.isFinite(d.meta?.lastViewedAt)) meta.lastViewedAt = d.meta.lastViewedAt;
+  // The card's own provenance wins, then the file's `source` (how a Notion-shaped file says where its cards came from); failing both,
+  // work it out from when the first edit happened.
+  const valid = (/** @type {any} */ o) => typeof o === "string" && Object.hasOwn(ORIGINS, o);
+  const origin = valid(d.meta?.origin) ? d.meta.origin : valid(source) ? source : log[0] ? originOf(d.id, log[0].at, log[0].offset) : undefined;
+  if (origin) meta.origin = origin;
+  // The import history. (Format 7 kept just the time of the latest import; that becomes its one layer.)
+  /** @type {ImportLayer[]} */
+  const layers = (Array.isArray(d.meta?.imports) ? d.meta.imports : [])
+    .filter((/** @type {any} */ l) => l && Number.isFinite(l.at) && (l.via === "backup" || l.via === "card"))
+    .map((/** @type {any} */ l) => ({ at: l.at, via: l.via, ...(valid(l.source) ? { source: l.source } : {}) }));
+  if (!layers.length && Number.isFinite(d.meta?.importedAt)) layers.push({ at: d.meta.importedAt, via: "backup" });
+  if (layers.length) meta.imports = mergeImports(layers, []);
+  const count = (/** @type {any} */ n) => (Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
+  if (count(d.meta?.timeMs)) meta.timeMs = count(d.meta.timeMs);
+  if (count(d.meta?.scrollPx)) meta.scrollPx = count(d.meta.scrollPx);
+  /** @type {Record<string, number>} */
+  const types = {};
+  for (const [k, n] of Object.entries(d.meta?.inputTypes && typeof d.meta.inputTypes === "object" ? d.meta.inputTypes : {})) if (/^[A-Za-z]{1,40}$/.test(k) && count(n)) types[k] = count(n);
+  if (Object.keys(types).length) meta.inputTypes = types;
+  const ty = d.meta?.typing;
+  if (ty && (count(ty.added) || count(ty.deleted) || count(ty.ms))) {
+    meta.typing = { added: count(ty.added), deleted: count(ty.deleted), ms: count(ty.ms) };
+    if (Number.isFinite(ty.lastAt)) meta.typing.lastAt = ty.lastAt;
+  }
+  const out = { id: d.id, date: d.id, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), stamp, values, log, meta };
+  const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc);
+  if (loc) out.loc = loc;
+  return out;
+}
+
+/** Merge two lists of days by id, keeping the later edit. Importing the same file twice changes nothing. @param {Day[]} current @param {Day[]} incoming */
+export function mergeDays(current, incoming) {
+  const map = new Map(current.map((d) => [d.id, d]));
+  for (const d of incoming) {
+    const have = map.get(d.id);
+    if (!have) { map.set(d.id, d); continue; }
+    // The later edit wins; views and interaction counts only ever go up, so keep the larger counts and latest view from both copies.
+    const winner = d.updatedAt > have.updatedAt ? d : have;
+    const last = Math.max(have.meta.lastViewedAt ?? 0, d.meta.lastViewedAt ?? 0);
+    /** @type {Record<string, number>} */
+    const interactions = { ...have.meta.interactions };
+    for (const [k, n] of Object.entries(d.meta.interactions)) interactions[k] = Math.max(interactions[k] || 0, n);
+    // Origin is where the content began, so the winner's is kept, falling back to the other copy's. The import histories of both copies are layered together.
+    const origin = winner.meta.origin ?? (winner === d ? have : d).meta.origin;
+    const imports = mergeImports(have.meta.imports, d.meta.imports);
+    // Time, scroll and typing only ever grow, so each takes the larger value from the two copies.
+    const most = (/** @type {number | undefined} */ a, /** @type {number | undefined} */ b) => Math.max(a ?? 0, b ?? 0);
+    const timeMs = most(have.meta.timeMs, d.meta.timeMs);
+    const scrollPx = most(have.meta.scrollPx, d.meta.scrollPx);
+    /** @type {Record<string, number>} */
+    const inputTypes = { ...have.meta.inputTypes };
+    for (const [k, n] of Object.entries(d.meta.inputTypes ?? {})) inputTypes[k] = Math.max(inputTypes[k] || 0, n);
+    const [ta, tb] = [have.meta.typing, d.meta.typing];
+    const typing = ta || tb ? { added: most(ta?.added, tb?.added), deleted: most(ta?.deleted, tb?.deleted), ms: most(ta?.ms, tb?.ms), ...(ta?.lastAt || tb?.lastAt ? { lastAt: most(ta?.lastAt, tb?.lastAt) } : {}) } : undefined;
+    map.set(d.id, { ...winner, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) , ...(winner.meta.stampId ? { stampId: winner.meta.stampId } : {}) } });
+  }
+  return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/**
+ * The stamps in use across days: each id, how many days have it, and the first and last of those days, the most recently used first. Days
+ * with the same id have an identical stamp.
+ * @param {Day[]} days @returns {{ id: string, count: number, first: string, last: string }[]}
+ */
+export function stampGroups(days) {
+  /** @type {Map<string, { id: string, count: number, first: string, last: string }>} */
+  const groups = new Map();
+  for (const d of days) {
+    const id = d.meta.stampId;
+    if (!id) continue;
+    const g = groups.get(id) ?? { id, count: 0, first: d.id, last: d.id };
+    g.count++;
+    if (d.id < g.first) g.first = d.id;
+    if (d.id > g.last) g.last = d.id;
+    groups.set(id, g);
+  }
+  return [...groups.values()].sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : a.id < b.id ? -1 : 1));
+}
+
+/** A hue (0 to 359) taken from digits 5 to 8 of a stamp id, so days with the same stamp share a color, and it tells apart stamps whose first four digits (the ones shown) match. @param {string} id */
+export const stampHue = (id) => parseInt(id.slice(4, 8), 16) % 360;
+
+/** The one backup file format (ADR 0011). @param {Stamp} stamp @param {Day[]} days @param {number} now */
+export function buildExport(stamp, days, now) {
+  return { app: APP, schema: FORMAT, exportedAt: new Date(now).toISOString(), settings: { stamp }, days };
+}
+
+/** @param {number} now */
+export const exportName = (now) => `${APP}-backup-${new Date(now).toISOString().slice(0, 10)}.json`;
+
+/**
+ * Check a backup file before anything is written. Days that leave out a stamp use the file's, then `currentStamp`; days with no
+ * provenance take the file's top-level `source` (for example "notion").
+ * @param {string} text @param {Stamp | null} [currentStamp]
+ * @returns {{ ok: true, stamp: Stamp | null, days: Day[], dropped: number, via: "backup" | "card", source?: keyof typeof ORIGINS } | { ok: false, error: string }}
+ */
+export function parseImport(text, currentStamp = null) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "That file is not valid JSON." };
+  }
+  if (!data || typeof data !== "object" || data.app !== APP) return { ok: false, error: `That is not a ${APP} backup.` };
+  if (data.kind === "stamp" || data.kind === "template" || data.kind === "schema") return { ok: false, error: "That file holds only a stamp. Use Import stamp." };
+  if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: "That backup has no valid format number." };
+  if (data.schema > FORMAT) return { ok: false, error: `That backup is from a newer version (format ${data.schema}); this page knows format ${FORMAT}.` };
+  const rawDays = Array.isArray(data.days) ? data.days : [];
+  const stamp = normalizeStamp(data.settings?.stamp ?? data.settings?.template ?? data.settings?.schema);
+  const source = typeof data.source === "string" && Object.hasOwn(ORIGINS, data.source) ? data.source : undefined;
+  // A day may leave out its stamp: it then uses the file's, or failing that the one in use now (so a Notion-shaped file can be just dates and values).
+  const days = rawDays.map((d) => normalizeDay(d, stamp || currentStamp, source)).filter((d) => d !== null);
+  return { ok: true, stamp, days: mergeDays([], /** @type {Day[]} */ (days)), dropped: rawDays.length - days.length, via: /** @type {"backup" | "card"} */ (data.kind === "card" ? "card" : "backup"), source };
+}
+
+/** The stamp-only file: the same envelope as a backup with `kind: "stamp"` and no days. @param {Stamp} stamp @param {number} now */
+export const buildStampExport = (stamp, now) => ({ app: APP, schema: FORMAT, kind: "stamp", exportedAt: new Date(now).toISOString(), settings: { stamp } });
+
+/** @param {number} now */
+export const stampExportName = (now) => `${APP}-stamp-${new Date(now).toISOString().slice(0, 10)}.json`;
+
+/**
+ * Read a stamp from a stamp file, or from a full backup (its stamp only). Nothing is written.
+ * @param {string} text @returns {{ ok: true, stamp: Stamp } | { ok: false, error: string }}
+ */
+export function parseStampImport(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "That file is not valid JSON." };
+  }
+  if (!data || typeof data !== "object" || data.app !== APP) return { ok: false, error: `That is not a ${APP} file.` };
+  if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: "That file has no valid format number." };
+  if (data.schema > FORMAT) return { ok: false, error: `That file is from a newer version (format ${data.schema}); this page knows format ${FORMAT}.` };
+  const stamp = normalizeStamp(data.settings?.stamp ?? data.settings?.template ?? data.settings?.schema);
+  if (!stamp) return { ok: false, error: "That file has no stamp in it." };
+  return { ok: true, stamp };
+}
+
+/* ---------- exporting one card ---------- */
+
+/** "6:12 PM" (or "6:12:24 PM") in the zone the moment was recorded in. @param {number} at @param {number} offset @param {boolean} [seconds] */
+function clock(at, offset, seconds = false) {
+  const d = new Date(at + offset * 60000);
+  const h = d.getUTCHours();
+  const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
+  return `${h % 12 || 12}:${two(d.getUTCMinutes())}${seconds ? ":" + two(d.getUTCSeconds()) : ""} ${h >= 12 ? "PM" : "AM"}`;
+}
+
+/** "Friday, January 1, 2027". @param {string} key */
+const longDate = (key) => new Date(key + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+
+/** @param {string} id @param {string} ext */
+export const cardFileName = (id, ext) => `${APP}-card-${id}.${ext}`;
+
+/** One card as a file the full import can read back: the backup envelope with `kind: "card"` and a single day. @param {Day} day @param {number} now */
+export const buildCardExport = (day, now) => ({ app: APP, schema: FORMAT, kind: "card", exportedAt: new Date(now).toISOString(), days: [day] });
+
+/** @param {Day} day @param {number} now */
+export const cardJson = (day, now) => JSON.stringify(buildCardExport(day, now), null, 2) + "\n";
+
+/**
+ * What the user wrote on a card, for reading: no location, interaction counts or reference notes.
+ * @param {Day} day
+ * @param {"md" | "txt"} fmt
+ */
+function cardReadable(day, fmt) {
+  const md = fmt === "md";
+  const date = longDate(day.id);
+  /** @type {string[]} */
+  const blocks = [md ? `# ${date}` : `${date}\n${"=".repeat(date.length)}`];
+  const none = md ? "_(nothing)_" : "  (nothing)";
+  const bold = (/** @type {string} */ l) => (md ? `**${l}**` : `${l}:`);
+  const quote = (/** @type {string} */ t) => t.split("\n").map((l) => (md ? `> ${l}` : `  ${l}`)).join("\n");
+  for (const sec of day.stamp.sections) {
+    const title = sec.title || "(untitled section)";
+    blocks.push(md ? `## ${title}` : `${title}\n${"-".repeat([...title].length)}`);
+    for (const item of sec.items) {
+      const name = item.label || "(untitled)";
+      const v = getValue(day, item);
+      switch (item.type) {
+        case "line": blocks.push(`${bold(name)} ${v.trim() || (md ? "_(nothing)_" : "(nothing)")}`); break;
+        case "text": blocks.push(`${bold(name)}\n${v.trim() ? quote(v.trimEnd()) : none}`); break;
+        case "checkbox": {
+          const line = `${md ? "- " : ""}[${v ? "x" : " "}] ${name}`;
+          if (/^(- )?\[[ x]\] /.test(blocks[blocks.length - 1])) blocks[blocks.length - 1] += "\n" + line; // keep a run of checkboxes as one list
+          else blocks.push(line);
+          break;
+        }
+        case "single": case "pick": blocks.push(`${bold(name)} ${v || (md ? "_(none)_" : "(none)")}`); break;
+        case "multi": case "tags": blocks.push(`${bold(name)} ${v.length ? v.join(", ") : md ? "_(none)_" : "(none)"}`); break;
+        case "entries":
+          blocks.push(`${bold(name)}\n${v.length ? v.map((/** @type {Entry} */ e) => `${md ? "-" : "  -"} ${clock(e.at, e.offset)}${md ? " ·" : " "} ${e.text}`).join("\n") : none}`);
+          break;
+        case "dice":
+          blocks.push(`${bold(`${name} (d${item.sides || DEFAULT_SIDES})`)}\n${v.length ? v.map((/** @type {{ at: number, offset: number, n: number }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}${md ? " ·" : " "} ${r.n}`).join("\n") : none}`);
+          break;
+        default: break; // reference notes are not card data
+      }
+    }
+  }
+  const s = stats(day);
+  blocks.push(`${md ? "---\n_" : ""}Richness ${s.richness} characters · ${s.edits} ${s.edits === 1 ? "edit" : "edits"}${md ? "_" : ""}`);
+  return blocks.join("\n\n") + "\n";
+}
+
+/** @param {Day} day */
+export const cardMarkdown = (day) => cardReadable(day, "md");
+/** @param {Day} day */
+export const cardText = (day) => cardReadable(day, "txt");
+
+/** Should the weekly backup banner show? @param {{ hasData: boolean, lastBackupAt: number | null, remindAfter: number | null, now: number }} s */
+export function backupDue({ hasData, lastBackupAt, remindAfter, now }) {
+  if (!hasData) return false;
+  if (remindAfter && now < remindAfter) return false;
+  return !lastBackupAt || now - lastBackupAt > BACKUP_EVERY_MS;
+}
+
+/** "never", "today", "3 days ago". @param {number | null} last @param {number} now */
+export function ago(last, now) {
+  if (!last) return "never";
+  const d = Math.floor((now - last) / DAY_MS);
+  return d <= 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`;
+}

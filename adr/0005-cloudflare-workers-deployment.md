@@ -1,6 +1,6 @@
 # 0005: How web/ and api/ are deployed to Cloudflare Workers
 
-- Status: Accepted
+- Status: Accepted. Item 1 (`run_worker_first` is only `/api/*`) is superseded in part by [0014](0014-worker-rendered-pages.md).
 - Date: 2026-11-14
 
 ## Context
