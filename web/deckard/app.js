@@ -5,6 +5,7 @@ import {
   INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
   parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
+import { clampMonth, monthLabel, monthOf, monthWeeks, shiftMonth } from "/deckard/calendar.js";
 import { dateFacts, dayPart, describeCheckpoint, describeFacts, distanceKm, distanceText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
 
 const DAY = 86400000;
@@ -700,6 +701,41 @@ function renderDay() {
 /** Whether History lists only starred cards. */
 let historyStarredOnly = false;
 
+/** The month the History calendar shows ("YYYY-MM"), or null to start from the month of the card on screen. */
+let calendarMonth = null;
+const CALENDAR_FIRST_MONTH = "1970-01";
+
+/**
+ * A month at a time: every day with its card's emoji (and a star if it is starred), today ringed, the card on screen marked. Tap a day to open
+ * its card. « and » move a year, ‹ and › a month; it goes back as far as you like and forward to this month, since there is nothing later.
+ */
+function renderCalendar() {
+  const last = monthOf(state.today);
+  const shown = clampMonth(calendarMonth ?? monthOf(state.key), CALENDAR_FIRST_MONTH, last);
+  const go = (/** @type {number} */ months) => { calendarMonth = clampMonth(shiftMonth(shown, months), CALENDAR_FIRST_MONTH, last); render(); };
+  const step = (/** @type {string} */ face, /** @type {string} */ name, /** @type {number} */ months, /** @type {boolean} */ off) =>
+    h("button", { class: "ghost small", "aria-label": name, disabled: off, onclick: () => go(months) }, face);
+  const cell = (/** @type {string | null} */ key) => {
+    if (!key) return h("span", { class: "cal-blank" });
+    const d = state.days.get(key);
+    const name = fmtDay(key, { weekday: "long", month: "long", day: "numeric", year: "numeric" }) + (d?.starred ? ", starred" : "") + (d?.emoji ? `, ${d.emoji}` : "");
+    return h("button", {
+      class: `cal-day${key === state.today ? " today" : ""}${key === state.key ? " here" : ""}${d ? " has" : ""}`,
+      "aria-label": name, "aria-current": key === state.today ? "date" : null, disabled: key > state.today, onclick: () => openDay(key),
+    }, h("span", { class: "n" }, String(Number(key.slice(8)))), d?.emoji && h("span", { class: "e" }, d.emoji), d?.starred && h("span", { class: "s" }, "★"));
+  };
+  return h("section", { class: "cal", "aria-label": "Calendar" },
+    h("div", { class: "cal-head" },
+      step("«", "Previous year", -12, shown <= CALENDAR_FIRST_MONTH), step("‹", "Previous month", -1, shown <= CALENDAR_FIRST_MONTH),
+      h("h3", { "aria-live": "polite" }, monthLabel(shown)),
+      step("›", "Next month", 1, shown >= last), step("»", "Next year", 12, shown >= last)),
+    shown !== last && h("div", { class: "row", style: "justify-content:center" }, h("button", { class: "ghost small", onclick: () => { calendarMonth = last; render(); } }, "Back to this month")),
+    h("div", { class: "cal-grid" },
+      ...["S", "M", "T", "W", "T", "F", "S"].map((w) => h("span", { class: "cal-dow", "aria-hidden": "true" }, w)),
+      ...monthWeeks(shown).flat().map(cell)),
+    h("p", { class: "muted cal-note" }, "Tap a day to open its card. Each card shows its own emoji, and ★ marks starred days."));
+}
+
 function renderHistory() {
   const all = [...state.days.values()].sort((a, b) => (a.id < b.id ? 1 : -1));
   const days = historyStarredOnly ? all.filter((d) => d.starred) : all;
@@ -714,6 +750,7 @@ function renderHistory() {
       return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, h("span", { class: "emo" }, d.emoji ?? ""), fmtDay(d.id, { weekday: "short", year: "numeric", month: "short", day: "numeric" })), h("span", { class: "muted" }, d.starred && "★ ", `${s.richness.toLocaleString()} · ${plural(s.edits, "edit")} `, d.meta.stampId && sid(d.meta.stampId)));
     })),
     !days.length && h("p", { class: "muted" }, historyStarredOnly ? "No starred cards yet." : "No cards yet."),
+    renderCalendar(),
   ];
 }
 
