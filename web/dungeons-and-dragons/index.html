@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Dungeons and Dragons</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #D2982D cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #996F21;
+      --support: #887450;
+      --accent:  #1C847E;
+      --bg: #FFFFFF;
+      --text: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #D2982D;
+        --support: #A1895F;
+        --accent:  #2DD2C8;
+        --bg: #111111;
+        --text: #EEEEEE;
+      }
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font: 1rem/1.5 system-ui, sans-serif;
+      max-width: 40rem;
+      margin: 0 auto;
+      padding: 1rem;
+    }
+    h1, h2, a { color: var(--primary); }
+    h2 { border-bottom: 1px solid var(--support); padding-bottom: 0.25rem; margin-top: 2rem; }
+    a:hover, a:focus-visible { color: var(--accent); }
+    ul { padding-left: 1.25rem; }
+    li { margin: 0.5rem 0; }
+    .muted { color: var(--support); }
+    .previews { display: flex; gap: 1rem; flex-wrap: wrap; }
+    .previews a { flex: 1 1 12rem; }
+    .previews img { width: 100%; height: auto; border: 1px solid var(--support); display: block; }
+    #version { display: block; margin-top: 2rem; font-size: 0.75rem; color: var(--support); }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/dungeons-and-dragons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/dungeons-and-dragons/apple-touch-icon.png">
+  <link rel="manifest" href="/dungeons-and-dragons/manifest.webmanifest">
+</head>
+<body>
+  <h1>Dungeons and Dragons</h1>
+  <p class="muted">Printable 5th edition character sheet.</p>
+
+  <h2>Character sheet</h2>
+  <ul>
+    <li><a href="dnd-character-sheet.pdf">dnd-character-sheet.pdf</a>: front and back, grayscale, white background to save toner. Print two-sided, flip on long edge.</li>
+    <li><a href="dnd-character-sheet-gray-bg.pdf">dnd-character-sheet-gray-bg.pdf</a>: same, keeping the original light gray background.</li>
+    <li><a href="character-sheet-front.png">character-sheet-front.png</a>: front page image (abilities, skills, weapons, features).</li>
+    <li><a href="character-sheet-back.png">character-sheet-back.png</a>: back page image (spells, inventory, history, coins).</li>
+  </ul>
+
+  <div class="previews">
+    <a href="character-sheet-front.png"><img src="character-sheet-front.png" alt="Front of the character sheet" width="1700" height="2200" loading="lazy"></a>
+    <a href="character-sheet-back.png"><img src="character-sheet-back.png" alt="Back of the character sheet" width="1700" height="2200" loading="lazy"></a>
+  </div>
+
+  <p class="muted">Character sheet made by u/Beaoudix, for personal, non-commercial use.</p>
+
+  <small id="version">2026-11-28T22:25:45Z</small>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/dungeons-and-dragons/sw.js', { scope: '/dungeons-and-dragons/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
