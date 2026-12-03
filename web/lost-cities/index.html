@@ -47,12 +47,15 @@
     button { font: inherit; padding: .5rem .9rem; border: 1px solid var(--primary); border-radius: 6px; background: transparent; color: var(--primary); cursor: pointer; }
     button.primary { background: var(--primary); color: var(--bg); }
     button:disabled { opacity: .45; cursor: not-allowed; }
+    button { -webkit-tap-highlight-color: transparent; }
     button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .die:focus, .die:focus-visible { outline: none; }
+    .die:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
     .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .4rem 0; }
     #status { font-weight: 600; min-height: 2.8em; margin: .4rem 0; }
     .opps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
     .opp { border: 2px solid var(--support); border-radius: 8px; padding: .3rem; font-size: .85rem; }
-    .opp.turn { border-color: var(--accent); }
+    .roller { float: right; font-style: normal; font-weight: 600; font-size: .7rem; color: var(--accent); }
     .opp b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .dice { display: flex; gap: .6rem; margin: .4rem 0; }
     .dice.small { gap: .3rem; }
@@ -62,7 +65,8 @@
     .die:disabled { opacity: 1; cursor: default; }
     .die.d6:disabled { opacity: .5; }
     .die.taken { opacity: .35; border-style: dashed; }
-    .die.sel { outline: 4px solid var(--accent); outline-offset: 3px; transform: translateY(-3px); }
+    /* a box-shadow ring, no outline or transform: those left a stale clipped ring on iOS */
+    .die.sel { box-shadow: 0 0 0 4px var(--accent); }
     button.big { width: 100%; font-size: 1.3rem; padding: .8rem 1rem; }
     /* The board mirrors the printed score sheet. */
     .board { display: grid; grid-template-columns: 2rem repeat(6, minmax(0, 1fr)) .5rem repeat(2, minmax(0, 1fr)) 2.4rem; gap: 3px; align-items: stretch; }
@@ -75,7 +79,7 @@
       background: color-mix(in srgb, var(--cc, var(--support)) 28%, var(--bg)); color: var(--text); }
     .box.full { border: 2px solid var(--card-edge); background: var(--cc, var(--primary)); color: var(--tc, var(--bg)); }
     .box.next { border: 2px dashed var(--accent); }
-    .box.target { outline: 3px solid var(--accent); outline-offset: 0; }
+    .box.target { box-shadow: inset 0 0 0 3px var(--accent); }
     .box .mark { font-style: normal; font-size: 1.05rem; line-height: 1; opacity: .75; }
     .box.arrow .mark { font-weight: 700; opacity: .9; }
     .box.full .mark { position: absolute; right: 1px; top: 0; font-size: .6rem; opacity: 1; }
@@ -87,7 +91,7 @@
     .box.pot.full .mark { position: static; font-size: .95rem; }
     .tot { text-align: center; border: 1px solid var(--support); border-radius: 4px; font-size: .8rem; font-weight: 700; line-height: 1.5rem; min-height: 1.6rem; position: relative; white-space: nowrap; }
     .tot i { font-style: normal; font-size: .5rem; font-weight: 600; color: var(--accent); position: absolute; right: 1px; top: -1px; line-height: .6rem; }
-    .tot.target { outline: 3px solid var(--accent); }
+    .tot.target { box-shadow: 0 0 0 3px var(--accent); }
     .tag { text-align: center; font-size: .65rem; font-weight: 700; line-height: 1.1rem; border-radius: 4px; border: 1px solid var(--accent); color: var(--text); }
     .tag.won { background: var(--accent); color: var(--bg); }
     .tag.closed { border-style: dotted; border-color: var(--support); color: var(--support); font-weight: 400; }
@@ -126,7 +130,7 @@
 <body>
   <h1>Lost Cities: Roll and Write</h1>
   <div id="app"></div>
-  <p class="muted"><small id="version">2026-12-02T06:19:22Z</small></p>
+  <p class="muted"><small id="version">2026-12-03T05:15:23Z</small></p>
   <script type="module" src="/lost-cities/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

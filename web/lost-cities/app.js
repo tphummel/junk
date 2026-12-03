@@ -133,7 +133,7 @@ function opponents() {
     const p = i + 1;
     const sh = s.sheets[p];
     const mini = sh.cols.map((col, c) => `<span class="mini-box c${c} ${col.length ? "full" : ""}" title="${EXPEDITIONS[c]}: ${col.length} of ${BOXES} boxes${sh.circle[c] === "x" ? ", doubled" : ""}">${col.length || "–"}${sh.circle[c] === "x" ? "<i>×2</i>" : ""}</span>`).join("");
-    return `<div class="opp ${s.active === p && !s.over ? "turn" : ""}"><b>${esc(s.names[p])}: ${playerScore(s, p)}</b><div class="mini">${mini}</div>
+    return `<div class="opp"><b>${esc(s.names[p])}: ${playerScore(s, p)}${s.active === p && !s.over ? ' <em class="roller">🎲 rolls</em>' : ""}</b><div class="mini">${mini}</div>
       <small>Pots ${sh.artefacts} · Scratches ${sh.dice}${exhausted(s, p) ? " · exhausted" : ""}</small></div>`;
   }).join("")}</div>`;
 }
@@ -263,9 +263,9 @@ function history() {
 }
 
 function banner() {
-  if (!backupDue({ hasData: games.length > 0, lastBackupAt: lsGet("lastBackupAt"), remindAfter: lsGet("remindAfter"), now: now() })) return "";
+  if (!backupDue({ hasData: games.length > 0, lastBackupAt: lsGet("lastBackupAt"), remindAfter: null, now: now() })) return "";
   return `<div class="banner" role="alert">Last backup: ${ago(lsGet("lastBackupAt"), now())}. Export now.
-    <div class="row"><button class="primary" data-act="export">Export</button><button data-act="remind">Remind me tomorrow</button></div></div>`;
+    <div class="row"><button class="primary" data-act="export">Export</button><button data-act="new">Play a new game</button></div></div>`;
 }
 
 function importDialog() {
@@ -441,10 +441,7 @@ root.addEventListener("click", (e) => {
     start();
     drive();
   } else if (act === "export") exportBackup();
-  else if (act === "remind") {
-    lsSet("remindAfter", new Date(now() + 24 * 3600 * 1000).toISOString());
-    render();
-  } else if (act === "merge") applyImport(false);
+  else if (act === "merge") applyImport(false);
   else if (act === "replace") applyImport(true);
   else if (act === "cancel-import") {
     pendingImport = null;
