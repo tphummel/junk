@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_STAMP, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
-  makeDay, mergeDays, move, withPlace, withSun, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
+  makeDay, mergeDays, move, withPlace, withSun, addCheckpoint, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
-import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, noonOf, placeSun, season, sunTimes, zoneFacts, zoneText } from "../web/deckard/sky.js";
+import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, describeCheckpoint, distanceKm, distanceText, noonOf, placeSun, season, sunTimes, zoneFacts, zoneText } from "../web/deckard/sky.js";
 
 const T0 = Date.UTC(2027, 0, 1, 12);
 const SID = stampId(DEFAULT_STAMP); // what every card made from the starting stamp notes
@@ -171,7 +171,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.stamp, DEFAULT_STAMP);
   const out = buildExport(DEFAULT_STAMP, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 12, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 13, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the stamp and edit logs; format 1 backups still import", () => {
@@ -194,7 +194,7 @@ test("stamp-only files round-trip, and full backups can supply a stamp", () => {
   assert.deepEqual(parseStampImport(JSON.stringify(buildExport(t, [], T0))).stamp, t);
   assert.match(parseImport(JSON.stringify(file)).error, /only a stamp/);
   assert.equal(parseStampImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 13, settings: {} })).error, /newer/);
+  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 14, settings: {} })).error, /newer/);
   assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no stamp/);
   assert.equal(parseStampImport("{").ok, false);
 });
@@ -337,7 +337,7 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 12, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 13, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
@@ -825,7 +825,7 @@ test("files from an earlier version of this change, which called the stamp `sche
   assert.deepEqual(parseStampImport(only).stamp, DEFAULT_STAMP);
   assert.match(parseImport(only).error, /only a stamp/);
   // `schema` at the top of a file is still the format version, and nothing else
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 13 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 14 })).error, /newer/);
   assert.equal(parseImport(JSON.stringify({ app: "deckard", schema: "11", days: [] })).ok, false);
 });
 
@@ -976,10 +976,84 @@ test("the Date line names the zone and daylight saving, and shows the sun in the
   assert.match(describeFacts(dateFacts("2026-06-21", { lat: 69.6492, lon: 18.9553 }, { offset: 120, polar: "day" }), 0), /the sun does not set/);
 });
 
+test("distance between two places", () => {
+  const nyc = { lat: 40.7128, lon: -74.006 }, tokyo = { lat: 35.6762, lon: 139.6503 }, london = { lat: 51.5074, lon: -0.1278 }, paris = { lat: 48.8566, lon: 2.3522 };
+  assert.equal(distanceKm(nyc, nyc), 0);
+  assert.ok(Math.abs(distanceKm(nyc, tokyo) - 10838) < 30, "New York to Tokyo");
+  assert.ok(Math.abs(distanceKm(london, paris) - 344) < 5, "London to Paris");
+  assert.equal(distanceKm(nyc, tokyo), distanceKm(tokyo, nyc)); // the same either way
+  assert.ok(Math.abs(distanceKm({ lat: 0, lon: 0 }, { lat: 0, lon: 180 }) - 20015) < 5, "half way round the world");
+  assert.ok(Math.abs(distanceKm({ lat: 89.9, lon: 0 }, { lat: 89.9, lon: 180 }) - 22) < 2, "across the pole");
+  assert.deepEqual([0.2, 4.24, 10.4, 10838.4, 20015].map(distanceText), ["under 1 km", "4.2 km", "10 km", "10,838 km", "20,015 km"]);
+});
+
+test("location checkpoints: extra locations on a card, in order, never replacing the first, and not edits", () => {
+  const T = Date.UTC(2027, 0, 10, 9);
+  const first = withLoc(editValue(day("2027-01-10"), item("dream"), "hi", T, -300), makeLoc(40.7128, -74.006, 12), T);
+  const ny = { zone: "America/New_York", abbr: "EST", offset: -300, dst: false };
+  const tokyo = { zone: "Asia/Tokyo", abbr: "GMT+9", offset: 540 };
+  const land = makeCheckpoint(T + 14 * 3600000, tokyo, makeLoc(35.6762, 139.6503, 30));
+  assert.deepEqual(land, { at: T + 14 * 3600000, offset: 540, zone: "Asia/Tokyo", abbr: "GMT+9", loc: { lat: 35.6762, lon: 139.6503, acc: 30 } });
+  const one = addCheckpoint(first, land);
+  assert.deepEqual(one.loc, first.loc); // the first location is untouched
+  assert.deepEqual(one.meta.checkpoints, [land]);
+  assert.equal(one.updatedAt, first.updatedAt); // not an edit
+  assert.equal(one.log, first.log);
+  assert.equal(first.meta.checkpoints, undefined); // the card it was made from is untouched
+  // more of them: kept oldest first whatever order they arrive in, and the same one twice is one
+  const earlier = makeCheckpoint(T + 3600000, ny, makeLoc(40.65, -73.78));
+  const two = addCheckpoint(one, earlier);
+  assert.deepEqual(two.meta.checkpoints.map((c) => c.at), [T + 3600000, T + 14 * 3600000]);
+  assert.equal(addCheckpoint(two, land).meta.checkpoints.length, 2);
+  // a card with no location of its own can still have checkpoints
+  assert.equal(addCheckpoint(day("2027-01-10"), land).loc, undefined);
+  // only the latest MAX_CHECKPOINTS are kept
+  let many = day("2027-01-10");
+  for (let i = 0; i < MAX_CHECKPOINTS + 5; i++) many = addCheckpoint(many, makeCheckpoint(T + i * 60000, ny, makeLoc(40 + i / 1000, -74)));
+  assert.equal(many.meta.checkpoints.length, MAX_CHECKPOINTS);
+  assert.equal(many.meta.checkpoints[0].at, T + 5 * 60000);
+  // a location that is not real makes no checkpoint
+  assert.equal(makeCheckpoint(T, ny, null), null);
+  assert.equal(makeCheckpoint(T, ny, { lat: 95, lon: 0 }), null);
+  assert.equal(makeCheckpoint(NaN, ny, makeLoc(1, 1)), null);
+  assert.equal(makeCheckpoint(T, { offset: 2000 }, makeLoc(1, 1)), null);
+  // it reads as one line, with the distance from the first location
+  assert.equal(describeCheckpoint(land, first.loc), "Asia/Tokyo (GMT+9) · 35.6762, 139.6503 (±30 m) · " + distanceText(distanceKm(first.loc, land.loc)) + " from the first edit");
+  assert.match(describeCheckpoint(land, first.loc), /10,8\d\d km from the first edit$/);
+  assert.equal(describeCheckpoint(land, undefined), "Asia/Tokyo (GMT+9) · 35.6762, 139.6503 (±30 m)");
+  assert.equal(describeCheckpoint({ offset: -300, loc: { lat: 1, lon: 2 } }, undefined), "UTC-05:00 · 1, 2");
+});
+
+test("checkpoints survive a backup field for field, are checked on import, and merge from both copies", () => {
+  const T = Date.UTC(2027, 0, 10, 9);
+  const a = makeCheckpoint(T, { zone: "America/New_York", abbr: "EST", offset: -300, dst: false }, makeLoc(40.7128, -74.006, 12));
+  const b = makeCheckpoint(T + 50000000, { zone: "Asia/Tokyo", abbr: "GMT+9", offset: 540 }, makeLoc(35.6762, 139.6503));
+  const d = addCheckpoint(addCheckpoint(day("2027-01-10"), b), a);
+  const file = JSON.parse(JSON.stringify(buildExport(DEFAULT_STAMP, [d], T)));
+  assert.deepEqual(file.days[0].meta.checkpoints, [a, b]);
+  const back = parseImport(JSON.stringify(file));
+  assert.deepEqual(JSON.parse(JSON.stringify(buildExport(back.stamp, back.days, T))), file); // nothing added, nothing dropped
+  // bad ones are dropped, good ones kept, and the order is put right
+  const messy = [b, { ...a, loc: { lat: 200, lon: 0 } }, { ...a, at: "x" }, { ...a, offset: 9999 }, "nope", null, { ...a, at: T + 1, zone: "<b>" }, a, a]; // the last two are the same checkpoint twice
+  const cleaned = normalizeDay({ ...d, meta: { ...d.meta, checkpoints: messy } }).meta.checkpoints;
+  assert.deepEqual(cleaned.map((c) => [c.at, c.zone]), [[T, "America/New_York"], [T + 1, undefined], [T + 50000000, "Asia/Tokyo"]]); // a bad name is dropped, the checkpoint kept; a repeat is one
+  assert.equal(normalizeDay({ ...d, meta: { ...d.meta, checkpoints: "nope" } }).meta.checkpoints, undefined);
+  assert.equal(normalizeDay({ ...d, meta: { ...d.meta, checkpoints: [] } }).meta.checkpoints, undefined);
+  // two copies of a card, each with a checkpoint the other lacks: the merge has both, whichever copy wins
+  const left = addCheckpoint(editValue(day("2027-01-10"), item("dream"), "mine", T + 10, 0), a);
+  const right = addCheckpoint(editValue(day("2027-01-10"), item("dream"), "theirs", T + 20, 0), b);
+  assert.deepEqual(mergeDays([left], [right])[0].meta.checkpoints, [a, b]);
+  assert.deepEqual(mergeDays([right], [left])[0].meta.checkpoints, [a, b]);
+  assert.equal(mergeDays([left], [right])[0].values.dream, "theirs"); // the later edit still wins
+  // the readable exports leave the places out, like the first location
+  const md = cardMarkdown(d), txt = cardText(d);
+  for (const out of [md, txt]) assert.doesNotMatch(out, /35\.6762|40\.7128|Tokyo|checkpoint/i);
+});
+
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 13 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 14 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);

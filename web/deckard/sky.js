@@ -157,3 +157,25 @@ export function describeFacts(f, offset) {
   }
   return out.join(" · ");
 }
+
+/** Great-circle distance in kilometers between two places (haversine). @param {{ lat: number, lon: number }} a @param {{ lat: number, lon: number }} b */
+export function distanceKm(a, b) {
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** "under 1 km", "4.2 km", "10,838 km". @param {number} km */
+export const distanceText = (km) => (km < 1 ? "under 1 km" : km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km).toLocaleString("en-US")} km`);
+
+/**
+ * A checkpoint as one line: the zone it was taken in, where, and how far that is from the card's first location (when it has one).
+ * @param {{ offset: number, zone?: string, abbr?: string, dst?: boolean, loc: { lat: number, lon: number, acc?: number } }} cp
+ * @param {{ lat: number, lon: number } | undefined} from
+ */
+export function describeCheckpoint(cp, from) {
+  const bits = [zoneText(cp), `${cp.loc.lat}, ${cp.loc.lon}${cp.loc.acc != null ? ` (±${cp.loc.acc} m)` : ""}`];
+  if (from) bits.push(`${distanceText(distanceKm(from, cp.loc))} from the first edit`);
+  return bits.join(" · ");
+}

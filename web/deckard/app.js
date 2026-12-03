@@ -2,10 +2,10 @@
 // days in IndexedDB, stamp and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
-  INTERACTIONS, ORIGINS, TRACK_DAYS, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
+  INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, makeCheckpoint, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
   parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
-import { dateFacts, dayPart, describeFacts, noonOf, zoneFacts } from "/deckard/sky.js";
+import { dateFacts, dayPart, describeCheckpoint, describeFacts, distanceKm, distanceText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
 
 const DAY = 86400000;
 const LEGACY_STAMP_KEYS = ["deckard:schema", "deckard:template"]; // where the stamp was saved before it got its current name
@@ -192,6 +192,30 @@ async function locate(id) {
   }, () => {}, { timeout: 8000, maximumAge: 60000 });
 }
 
+/**
+ * The location checkpoint button: note where you are now as a second location on the card on screen, in addition to the first one (which is
+ * never replaced). It is a button press, so it asks for a fresh fix, says what happened either way, and keeps nothing if there is no location.
+ */
+async function checkpoint() {
+  const id = state.key;
+  const say = (/** @type {string} */ t) => { const el = document.getElementById("cpmsg"); if (el) el.textContent = t; };
+  say("Getting your location…"); // first, so the last message is never left standing while this one works
+  if (!("geolocation" in navigator)) return say("This browser cannot share a location.");
+  const perm = await navigator.permissions?.query({ name: "geolocation" }).catch(() => null);
+  if (perm?.state === "denied") return say("Location is turned off for this site. Allow it in the browser's settings for this site, then try again.");
+  navigator.geolocation.getCurrentPosition((pos) => {
+    const now = Date.now();
+    const cp = makeCheckpoint(now, zoneFacts(now), makeLoc(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy));
+    const day = state.days.get(id);
+    if (!cp || !day) return say("Could not read a location. Try again.");
+    const next = addCheckpoint(day, cp);
+    state.days.set(id, next);
+    queueSave(next, true);
+    updateLogPanel();
+    say(`Checkpoint saved: ${zoneText(cp)}${day.loc ? `, ${distanceText(distanceKm(day.loc, cp.loc))} from the first edit` : ""}.`);
+  }, (err) => say(err.code === 1 ? "Location was declined. Nothing was saved." : "Could not get a location. Try again with a clearer view of the sky or a better signal."), { timeout: 20000, maximumAge: 0 });
+}
+
 /** A user edit: store it, and on a card's first edit look up where it happened. @param {import("./logic.js").Day} day @param {boolean} [now] */
 function userEdit(day, now = false) {
   if (locked()) { render(); return; } // an unlock that ran out: show the card locked again (what is saved is kept)
@@ -306,7 +330,13 @@ function updateLogPanel() {
   let dateLine = describeFacts(facts, first?.offset ?? day.offset);
   if (facts.sun && first && dateKey(first.at, first.offset) === day.id) dateLine += ` · first edit ${dayPart(facts.sun, first.at)}`;
   const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
-  const shown = day.log.slice(-200).reverse();
+  const clockOf = (/** @type {number} */ at, /** @type {number} */ offset) => new Date(at + offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " ";
+  // Edits and location checkpoints in one list, newest first, so a checkpoint sits where it happened among the edits around it.
+  const rows = [
+    ...day.log.map((e) => ({ at: e.at, li: h("li", {}, h("time", { class: "muted" }, clockOf(e.at, e.offset)), h("b", {}, (e.label || "(untitled)") + ": "), describe(e)) })),
+    ...(day.meta.checkpoints ?? []).map((c) => ({ at: c.at, li: h("li", {}, h("time", { class: "muted" }, clockOf(c.at, c.offset)), h("b", {}, "📍 Checkpoint: "), describeCheckpoint(c, day.loc)) })),
+  ].sort((x, y) => y.at - x.at);
+  const shown = rows.slice(0, 200);
   fill(log,
     h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"}${day.meta.imports?.length ? ` · imported ${plural(day.meta.imports.length, "time")}` : ""} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
     day.meta.imports?.length && h("li", {}, h("b", {}, "Imports: "), day.meta.imports.map((l) => `${new Date(l.at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")),
@@ -316,8 +346,8 @@ function updateLogPanel() {
     h("li", {}, h("b", {}, "Date: "), dateLine),
     h("li", {}, h("b", {}, "Input: "), inputSummary(day.meta.inputTypes).join(" · ") || "none yet"),
     h("li", {}, h("b", {}, "Attention: "), `${attention.length ? attention.join(" · ") : "none yet"} (${inTrackingWindow(day.id, state.today) ? `tracked until the end of ${fmtDay(addDays(day.id, TRACK_DAYS), { month: "short", day: "numeric" })}` : "tracking closed"})`),
-    ...shown.map((e) => h("li", {}, h("time", { class: "muted" }, new Date(e.at + e.offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " "), h("b", {}, (e.label || "(untitled)") + ": "), describe(e))),
-    day.log.length > shown.length && h("li", { class: "muted" }, `Showing the latest ${shown.length} of ${day.log.length} edits.`),
+    ...shown.map((r) => r.li),
+    rows.length > shown.length && h("li", { class: "muted" }, `Showing the latest ${shown.length} of ${rows.length} entries.`),
     !shown.length && h("li", { class: "muted" }, "No edits yet."));
 }
 
@@ -583,6 +613,15 @@ function lockFooter() {
     } }, "Unlock to edit"));
 }
 
+/** The checkpoint button, at the bottom of today's card. It describes the present moment, so other days do not have it. */
+function checkpointRow() {
+  if (state.key !== state.today) return null;
+  return h("div", { class: "cardexport" },
+    h("div", { class: "row" }, h("button", { class: "ghost small", onclick: checkpoint }, "📍 Location checkpoint")),
+    h("div", { class: "muted" }, "Press when you land somewhere new. It adds a second location to this card and keeps the first one."),
+    h("div", { id: "cpmsg", class: "muted", role: "status" }));
+}
+
 /** Copy text to the clipboard; falls back to a hidden textarea where the async API is unavailable. @param {string} text */
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
@@ -630,6 +669,7 @@ function renderDay() {
     h("details", { class: "logbox", ontoggle: updateLogPanel }, h("summary", {}, "Edit log"), h("ul", { id: "log", class: "log" })),
     lockFooter(),
     exportRow(),
+    checkpointRow(),
   ];
 }
 
