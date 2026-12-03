@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_STAMP, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
-  makeDay, mergeDays, move, withPlace, withSun, addCheckpoint, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
+  makeDay, mergeDays, move, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
+import { DECK, RANKS, SUITS, cardFace, cardName, dealCard, isCard, isRed } from "../web/deckard/deck.js";
 import { clampMonth, monthDays, monthLabel, monthOf, monthWeeks, shiftMonth } from "../web/deckard/calendar.js";
 import { EMOJI } from "../web/deckard/emoji.js";
 import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, describeCheckpoint, distanceKm, distanceText, noonOf, placeSun, season, sunTimes, zoneFacts, zoneText } from "../web/deckard/sky.js";
@@ -1262,6 +1263,70 @@ test("calendar: a day lands on its own date whatever the device's time zone", ()
   } finally {
     if (was === undefined) delete process.env.TZ; else process.env.TZ = was;
   }
+});
+
+test("the deck: 52 distinct cards, each with a face and a name", () => {
+  assert.equal(DECK.length, 52);
+  assert.equal(new Set(DECK).size, 52);
+  assert.deepEqual([RANKS.length, SUITS.length], [13, 4]);
+  for (const suit of SUITS) assert.equal(DECK.filter((c) => c.endsWith(suit)).length, 13, suit);
+  for (const rank of RANKS) assert.equal(DECK.filter((c) => c === rank + c.slice(-1)).length, 4, rank);
+  assert.deepEqual([DECK[0], DECK[12], DECK[13], DECK.at(-1)], ["AS", "KS", "AH", "KC"]);
+  assert.ok(DECK.every(isCard));
+  for (const bad of ["1S", "11H", "AX", "as", "10h", "", "ASS", "BH", "0C", null, undefined, 7, ["AS"], { card: "AS" }]) assert.equal(isCard(bad), false, String(bad));
+  assert.deepEqual(["AS", "10H", "QD", "2C", "JH"].map(cardFace), ["A♠", "10♥", "Q♦", "2♣", "J♥"]);
+  assert.deepEqual(["AS", "10H", "QD", "2C", "KC", "JH"].map(cardName), ["ace of spades", "10 of hearts", "queen of diamonds", "2 of clubs", "king of clubs", "jack of hearts"]);
+  assert.deepEqual(["AH", "KD", "2S", "QC"].map(isRed), [true, true, false, false]);
+  assert.equal(new Set(DECK.map(cardName)).size, 52); // every name is different
+});
+
+test("dealing: any of the 52 cards, at random, with fixed random numbers giving fixed cards", () => {
+  assert.equal(dealCard(() => 0), "AS");
+  assert.equal(dealCard(() => 0.999999), "KC");
+  assert.equal(dealCard(() => 1), "KC"); // never off the end
+  assert.equal(dealCard(() => 13 / 52), "AH");
+  const seen = new Map();
+  for (let i = 0; i < 5200; i++) { const c = dealCard(); assert.ok(isCard(c)); seen.set(c, (seen.get(c) ?? 0) + 1); }
+  assert.equal(seen.size, 52); // every card can come up
+  assert.ok(Math.max(...seen.values()) < 200, "none comes up far more than the others");
+});
+
+test("a card deal item: every deal recorded with its time, logged, checked, and read back from a backup", () => {
+  const T = Date.UTC(2027, 0, 10, 9);
+  const t = normalizeStamp({ sections: [{ id: "s", title: "Fidget", items: [{ id: "deal", type: "deal", label: "Deal" }, { id: "die", type: "dice", label: "Die", sides: 6 }, { id: "tx", type: "text", label: "Text" }] }] });
+  const [deal, die, tx] = t.sections[0].items;
+  assert.equal(deal.type, "deal");
+  const d0 = makeDay("2027-01-10", t, T, -300);
+  assert.deepEqual(getValue(d0, deal), []);
+  assert.equal(hasContent(d0), false);
+  const deck = ["7H", "AS"];
+  let d = addDeal(d0, deal, deck[0], T + 1000, -300);
+  d = addDeal(d, deal, deck[1], T + 2000, -300);
+  assert.deepEqual(getValue(d, deal).map((r) => [r.card, r.at, r.offset]), [[deck[0], T + 1000, -300], [deck[1], T + 2000, -300]]);
+  assert.ok(getValue(d, deal).every((r) => typeof r.id === "string" && r.id));
+  assert.deepEqual(d.log.map((e) => [e.kind, e.type, e.value.card]), [["add", "deal", deck[0]], ["add", "deal", deck[1]]]);
+  assert.equal(d.updatedAt, T + 2000);
+  assert.equal(d.meta.origin, "day-of"); // the first deal is the first edit
+  assert.equal(richness(d), 0); // dealing is not writing
+  assert.equal(hasContent(d), true);
+  assert.equal(d.meta.typing, undefined);
+  // anything that is not one of the 52 cards, or not a card deal item, changes nothing
+  for (const bad of ["1S", "11H", "", "as", null, 7, "7h"]) assert.equal(addDeal(d, deal, bad, T + 3000, 0), d, String(bad));
+  assert.equal(addDeal(d, die, "7H", T + 3000, 0), d);
+  assert.equal(addDeal(d, tx, "7H", T + 3000, 0), d);
+  assert.equal(addDeal(d0, deal, "7H", T, 0).values.die, undefined);
+  // read from a backup: only real cards with a real time survive, in order; the rest of the card is untouched
+  const file = JSON.parse(JSON.stringify(buildExport(t, [d], T)));
+  const back = parseImport(JSON.stringify(file));
+  assert.deepEqual(JSON.parse(JSON.stringify(buildExport(back.stamp, back.days, T))), file); // exact
+  const forged = normalizeDay({ ...d, values: { deal: [{ card: "7H", at: T }, { card: "ZZ", at: T }, { card: "AS" }, { card: "KD", at: T + 5, id: "mine", offset: 60 }, null, "x", { at: T }] } });
+  assert.deepEqual(forged.values.deal.map((r) => [r.card, r.id === "mine" ? "mine" : "new", r.offset]), [["7H", "new", 0], ["KD", "mine", 60]]);
+  assert.equal(normalizeDay({ ...d, values: { deal: "7H" } }).values.deal, undefined); // not a list: dropped
+  // the readable exports show the cards as faces
+  const [f0, f1] = [cardFace(deck[0]), cardFace(deck[1])];
+  assert.match(cardMarkdown(d), new RegExp(`\\*\\*Deal \\(52-card deck\\)\\*\\*\\n- \\d+:\\d\\d:\\d\\d [AP]M · ${f0}\\n- \\d+:\\d\\d:\\d\\d [AP]M · ${f1}\\n`));
+  assert.match(cardText(d), new RegExp(`Deal \\(52-card deck\\):\\n {2}- \\d+:\\d\\d:\\d\\d [AP]M {2}${f0}\\n {2}- \\d+:\\d\\d:\\d\\d [AP]M {2}${f1}`));
+  assert.match(cardMarkdown(d0), /\*\*Deal \(52-card deck\)\*\*\n_\(nothing\)_/);
 });
 
 test("parseImport rejects bad files and drops bad days", () => {

@@ -1,5 +1,6 @@
 // Pure logic for Deckard: stamps, days, edit logs, richness, backup files. No DOM, no storage (tested in api/deckard.test.mjs).
 
+import { cardFace, isCard } from "./deck.js";
 import { EMOJI } from "./emoji.js";
 import { sunTimes } from "./sky.js";
 
@@ -103,6 +104,7 @@ export const TYPES = {
   pick: "Single select, add options as you go",
   tags: "Multi select, add options as you go",
   dice: "Dice roll fidget",
+  deal: "Card deal fidget",
   note: "Reference note",
 };
 
@@ -303,7 +305,7 @@ function fits(item, v) {
     case "checkbox": return typeof v === "boolean";
     case "single": case "pick": return typeof v === "string";
     case "multi": case "tags": return Array.isArray(v) && v.every((x) => typeof x === "string");
-    case "entries": case "dice": return Array.isArray(v);
+    case "entries": case "dice": case "deal": return Array.isArray(v);
     default: return false;
   }
 }
@@ -312,7 +314,7 @@ function fits(item, v) {
 export function getValue(day, item) {
   const v = day.values[item.id];
   if (v !== undefined && fits(item, v)) return v;
-  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "tags" || item.type === "entries" || item.type === "dice" ? [] : "";
+  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "tags" || item.type === "entries" || item.type === "dice" || item.type === "deal" ? [] : "";
 }
 
 /** Has the user put anything in this item? @param {Item} item @param {any} v */
@@ -383,6 +385,13 @@ export function addRoll(day, item, n, now, offset) {
   if (item.type !== "dice" || !Number.isInteger(n) || n < 1 || n > (item.sides || DEFAULT_SIDES)) return day;
   const roll = { id: uid(), at: now, offset, n };
   return logEdit(setValue(day, item.id, [...getValue(day, item), roll], now), item, "add", undefined, roll, now, offset);
+}
+
+/** Record a card dealt, with its time. Anything that is not one of the 52 cards is ignored. @param {Day} day @param {Item} item @param {string} card such as "7H" @param {number} now @param {number} offset @returns {Day} */
+export function addDeal(day, item, card, now, offset) {
+  if (item.type !== "deal" || !isCard(card)) return day;
+  const deal = { id: uid(), at: now, offset, card };
+  return logEdit(setValue(day, item.id, [...getValue(day, item), deal], now), item, "add", undefined, deal, now, offset);
 }
 
 /** @param {Day} day @param {Item} item @param {string} entryId @param {number} now @param {number} offset @returns {Day} */
@@ -594,6 +603,11 @@ export function normalizeDay(d, fallbackStamp = null, source = undefined) {
       v = v
         .filter((e) => e && Number.isInteger(e.n) && e.n >= 1 && e.n <= sides && Number.isFinite(e.at))
         .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), n: e.n }));
+    }
+    if (item.type === "deal" && Array.isArray(v)) {
+      v = v
+        .filter((e) => e && isCard(e.card) && Number.isFinite(e.at))
+        .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), card: e.card }));
     }
     if (fits(item, v)) values[item.id] = v;
   }
@@ -842,6 +856,9 @@ function cardReadable(day, fmt) {
           break;
         case "dice":
           blocks.push(`${bold(`${name} (d${item.sides || DEFAULT_SIDES})`)}\n${v.length ? v.map((/** @type {{ at: number, offset: number, n: number }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}${md ? " ·" : " "} ${r.n}`).join("\n") : none}`);
+          break;
+        case "deal":
+          blocks.push(`${bold(`${name} (52-card deck)`)}\n${v.length ? v.map((/** @type {{ at: number, offset: number, card: string }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}${md ? " ·" : " "} ${cardFace(r.card)}`).join("\n") : none}`);
           break;
         default: break; // reference notes are not card data
       }
