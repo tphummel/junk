@@ -133,7 +133,7 @@ function opponents() {
     const p = i + 1;
     const sh = s.sheets[p];
     const mini = sh.cols.map((col, c) => `<span class="mini-box c${c} ${col.length ? "full" : ""}" title="${EXPEDITIONS[c]}: ${col.length} of ${BOXES} boxes${sh.circle[c] === "x" ? ", doubled" : ""}">${col.length || "–"}${sh.circle[c] === "x" ? "<i>×2</i>" : ""}</span>`).join("");
-    return `<div class="opp ${s.active === p && !s.over ? "turn" : ""}"><b>${esc(s.names[p])}: ${playerScore(s, p)}</b><div class="mini">${mini}</div>
+    return `<div class="opp"><b>${esc(s.names[p])}: ${playerScore(s, p)}${s.active === p && !s.over ? ' <em class="roller">🎲 rolls</em>' : ""}</b><div class="mini">${mini}</div>
       <small>Pots ${sh.artefacts} · Scratches ${sh.dice}${exhausted(s, p) ? " · exhausted" : ""}</small></div>`;
   }).join("")}</div>`;
 }
