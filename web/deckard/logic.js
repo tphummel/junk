@@ -428,7 +428,8 @@ export function inputSummary(counts) {
  */
 export function addAttention(day, today, ms, px) {
   if ((!ms && !px) || !inTrackingWindow(day.id, today)) return day;
-  return { ...day, meta: { ...day.meta, timeMs: (day.meta.timeMs ?? 0) + ms, scrollPx: (day.meta.scrollPx ?? 0) + px } };
+  // Only the figures that grew are written, so a card never carries a zero that an import would drop (an export reads back exactly as written).
+  return { ...day, meta: { ...day.meta, ...(ms ? { timeMs: (day.meta.timeMs ?? 0) + ms } : {}), ...(px ? { scrollPx: (day.meta.scrollPx ?? 0) + px } : {}) } };
 }
 
 /** Characters the user has typed into this day: free text plus every entry (notes, choices and checkboxes add nothing). @param {Day} day */

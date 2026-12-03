@@ -533,6 +533,22 @@ test("time on card and scroll distance accumulate in the window and never count 
   assert.equal(normalizeDay({ ...a, meta: { ...a.meta, timeMs: -5, scrollPx: "x" } }).meta.timeMs, undefined);
 });
 
+test("a card only carries the figures that have a value, so an export reads back exactly as written", () => {
+  const base = day("2027-01-10");
+  const scrolledOnly = addAttention(base, "2027-01-10", 0, 300);
+  const timedOnly = addAttention(base, "2027-01-10", 4000, 0);
+  assert.deepEqual([scrolledOnly.meta.scrollPx, "timeMs" in scrolledOnly.meta], [300, false]);
+  assert.deepEqual([timedOnly.meta.timeMs, "scrollPx" in timedOnly.meta], [4000, false]);
+  // a card that has been through every kind of metadata comes back from a backup exactly the same, field for field
+  let d = editValue(addEntry(base, item("done"), "an entry", Date.UTC(2027, 0, 10, 9), -300), item("dream"), "hello", Date.UTC(2027, 0, 10, 9, 1), -300);
+  d = addAttention(addAttention(d, "2027-01-10", 0, 120), "2027-01-10", 5000, 0);
+  d = withSun(withLoc(withPlace(d, { zone: "America/New_York", abbr: "EST", offset: -300, dst: false }), makeLoc(40.7128, -74.006, 12), T0));
+  d = recordView(bumpInteraction(addInputType(d, "2027-01-10", "insertText"), "taps"), T0);
+  const file = JSON.parse(JSON.stringify(buildExport(DEFAULT_STAMP, [d], T0)));
+  const back = parseImport(JSON.stringify(file));
+  assert.deepEqual(JSON.parse(JSON.stringify(buildExport(back.stamp, back.days, T0))), file); // nothing added, nothing dropped
+});
+
 test("typing stats: characters typed and deleted, time between keystrokes, and only in the window", () => {
   const dream = item("dream");
   const at = (h, m = 0, s = 0) => Date.UTC(2027, 0, 1, h, m, s); // all on the card's own day
