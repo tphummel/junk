@@ -1,0 +1,14 @@
+{
+  "name": "NES journal",
+  "short_name": "NES journal",
+  "description": "A journal of the Nintendo Entertainment System catalog: do you know each game, and what do you remember",
+  "start_url": "/nes-journal/",
+  "scope": "/nes-journal/",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
