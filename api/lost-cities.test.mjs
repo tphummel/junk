@@ -194,6 +194,20 @@ test("computers finish valid games", () => {
   }
 });
 
+test("a JSON snapshot of the game (used by undo) restores to an identical, valid state", () => {
+  const s = rolled([3, 4, 7], [0, 1, 2]);
+  const snap = JSON.stringify(s);
+  choose(s, 0, { n: 0, c: 0, kind: "write" });
+  computersAct(s, [0]);
+  const back = JSON.parse(snap);
+  assert.ok(isValidState(back));
+  assert.deepEqual(back.sheets[0].cols[0], []);
+  assert.equal(back.done[0], false);
+  assert.deepEqual(back.dice, { n: [3, 4, 7], c: [0, 1, 2] });
+  // the dice are repeatable, so replaying from the snapshot offers the same choice
+  assert.deepEqual(availableDice(back, 0), { n: [0, 1, 2], c: [0, 1, 2] });
+});
+
 test("backup round trip, merge is idempotent, bad files change nothing", () => {
   const s = newGame(4, names, 1000);
   while (!s.over) {

@@ -24,6 +24,11 @@ let selN = null;
 /** @type {number | null} */
 let selC = null;
 let busy = false;
+/** Bumped to cancel a computer turn already in progress (undo, new game). */
+let runId = 0;
+/** JSON snapshots of the game taken just before each of the human's choices, newest last. @type {string[]} */
+let undoStack = [];
+const UNDO_LIMIT = 30;
 let recorded = false;
 let notice = "";
 /** @type {{ games: import("./store.js").GameRecord[], settings: any, name: string } | null} */
@@ -37,13 +42,22 @@ const me = () => s.sheets[0];
 
 function save() {
   s.log = s.log.slice(-40);
-  lsSet("current", JSON.stringify({ s, recorded }));
+  lsSet("current", JSON.stringify({ s, recorded, undo: undoStack }));
+}
+
+/** Remember the game as it is now, so the next choice can be undone. */
+function snapshot() {
+  undoStack.push(JSON.stringify(s));
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
 }
 
 function start() {
   s = newGame(Math.floor(Math.random() * 2 ** 31), [settings.name, ...OPPONENTS]);
   selN = selC = null;
   recorded = false;
+  undoStack = [];
+  runId++;
+  busy = false;
   save();
 }
 
@@ -54,6 +68,7 @@ function restore() {
       s = saved.s;
       s.log = Array.isArray(s.log) ? s.log : [];
       recorded = !!saved.recorded;
+      undoStack = Array.isArray(saved.undo) ? saved.undo.filter((x) => typeof x === "string").slice(-UNDO_LIMIT) : [];
       s.names[0] = settings.name;
       return true;
     }
@@ -287,9 +302,11 @@ const RULES = `<details><summary>How to play</summary>
 function render() {
   const open = document.querySelector("details.settings")?.hasAttribute("open") ? " open" : "";
   root.innerHTML = `${banner()}
-    <div class="row"><div id="status" role="status" aria-live="polite">${esc(status())}</div></div>
+    <div class="row"><div id="status" role="status" aria-live="polite">${esc(status())}</div>${s.over
+    ? '<button class="primary" data-act="new">New game</button>'
+    : undoStack.length ? '<button data-act="undo" title="Take back your last choice (and what the computers did after it)">↶ Undo turn</button>' : ""}</div>
     ${opponents()}${diceRow()}${actions()}${sheet()}${lastLog()}
-    ${bridgesPanel()}${results()}<div class="row"><button ${s.over ? 'class="primary" ' : ''}data-act="new">New game</button></div>${history()}
+    ${bridgesPanel()}${results()}${history()}
     <details class="settings"${open}><summary>Settings</summary>
       <div class="row"><label>Your name <input id="name" value="${esc(settings.name)}" maxlength="20"></label>
       <button data-act="new">Abandon and start a new game</button></div></details>
@@ -311,6 +328,7 @@ async function finishIfOver() {
 async function drive() {
   if (busy) return;
   busy = true;
+  const id = runId;
   try {
     for (;;) {
       render();
@@ -319,16 +337,19 @@ async function drive() {
       if (s.phase === "roll") {
         if (s.active === 0) break;
         await sleep(AI_DELAY);
+        if (id !== runId) return;
         rollDice(s);
       } else if (s.phase === "active") {
         if (s.active === 0 && !s.done[0]) break;
         await sleep(AI_DELAY);
+        if (id !== runId) return;
         choose(s, s.active, bestChoice(s, s.active));
         autoAccelerate(s, s.active);
       } else {
         if (s.active !== 0 && !s.done[0]) break;
         if (!turnComplete(s)) {
           await sleep(AI_DELAY);
+          if (id !== runId) return;
           for (let p = 1; p < PLAYERS; p++) {
             if (!s.done[p]) choose(s, p, bestChoice(s, p));
             autoAccelerate(s, p);
@@ -342,7 +363,7 @@ async function drive() {
       }
     }
   } finally {
-    busy = false;
+    if (id === runId) busy = false;
   }
   await finishIfOver();
   save();
@@ -410,6 +431,22 @@ root.addEventListener("click", (e) => {
   if (!el || el.tagName === "INPUT") return;
   const act = el.dataset.act;
   const i = Number(el.dataset.i);
+  if (act === "undo") {
+    if (s.over || !undoStack.length) return;
+    try {
+      const prev = JSON.parse(/** @type {string} */ (undoStack.pop()));
+      if (!isValidState(prev)) return;
+      runId++; // cancel any computer turn in progress
+      busy = false;
+      s = prev;
+      s.names[0] = settings.name;
+      selN = selC = null;
+      drive();
+    } catch {
+      /* a bad snapshot is dropped */
+    }
+    return;
+  }
   const ready = !busy && !s.over;
   if (act === "roll" && ready && s.phase === "roll" && s.active === 0) {
     rollDice(s);
@@ -423,17 +460,21 @@ root.addEventListener("click", (e) => {
   } else if (act === "play" && ready && choosing() && selN !== null && selC !== null) {
     const kind = /** @type {"write" | "double" | "top"} */ (el.dataset.kind);
     if (!selKinds().includes(kind)) return;
+    snapshot();
     choose(s, 0, { n: selN, c: selC, kind });
     selN = selC = null;
     drive();
   } else if (act === "refuse" && ready && choosing()) {
+    snapshot();
     choose(s, 0, "refuse");
     selN = selC = null;
     drive();
   } else if (act === "accel" && ready && s.accel[0] > 0 && accelKind(s, 0, i)) {
+    snapshot();
     accelerate(s, 0, i);
     drive();
   } else if (act === "skipaccel" && ready && s.accel[0] > 0) {
+    snapshot();
     skipAccel(s, 0);
     drive();
   } else if (act === "new") {
