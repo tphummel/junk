@@ -89,7 +89,7 @@ async function onSave(ev) {
   const choice = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="known"]:checked'));
   if (!choice) return;
   const title = GAMES[Number($("game").dataset.ix)][0];
-  const entry = makeEntry(title, choice.value === "true", $("story").value, Date.now(), -new Date().getTimezoneOffset());
+  const entry = makeEntry(title, choice.value === "yes", $("story").value, Date.now(), -new Date().getTimezoneOffset());
   state.entries = mergeEntries(state.entries, [entry]);
   await saveEntries([entry]);
   persist();
