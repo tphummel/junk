@@ -263,9 +263,9 @@ function history() {
 }
 
 function banner() {
-  if (!backupDue({ hasData: games.length > 0, lastBackupAt: lsGet("lastBackupAt"), remindAfter: null, now: now() })) return "";
+  if (!backupDue({ hasData: games.length > 0, lastBackupAt: lsGet("lastBackupAt"), remindAfter: lsGet("remindAfter"), now: now() })) return "";
   return `<div class="banner" role="alert">Last backup: ${ago(lsGet("lastBackupAt"), now())}. Export now.
-    <div class="row"><button class="primary" data-act="export">Export</button><button data-act="new">Play a new game</button></div></div>`;
+    <div class="row"><button class="primary" data-act="export">Export</button><button data-act="remind">Remind me tomorrow</button></div></div>`;
 }
 
 function importDialog() {
@@ -441,7 +441,10 @@ root.addEventListener("click", (e) => {
     start();
     drive();
   } else if (act === "export") exportBackup();
-  else if (act === "merge") applyImport(false);
+  else if (act === "remind") {
+    lsSet("remindAfter", new Date(now() + 24 * 3600 * 1000).toISOString());
+    render();
+  } else if (act === "merge") applyImport(false);
   else if (act === "replace") applyImport(true);
   else if (act === "cancel-import") {
     pendingImport = null;
