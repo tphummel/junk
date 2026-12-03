@@ -6,6 +6,7 @@ import {
   makeDay, mergeDays, move, withPlace, withSun, addCheckpoint, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
+import { clampMonth, monthDays, monthLabel, monthOf, monthWeeks, shiftMonth } from "../web/deckard/calendar.js";
 import { EMOJI } from "../web/deckard/emoji.js";
 import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, describeCheckpoint, distanceKm, distanceText, noonOf, placeSun, season, sunTimes, zoneFacts, zoneText } from "../web/deckard/sky.js";
 
@@ -1207,6 +1208,60 @@ test("a backup carries uuid, star and emoji exactly, and a merge settles on one 
   assert.equal(mergeDays([unstarredLater], [starredEarly])[0].starred, false);
   assert.equal(mergeDays([setStar(mk(1000, A.uuid), true, 3000)], [setStar(mk(1000, A.uuid), true, 3000)])[0].starred, true);
   assert.equal(mergeDays([mk(1000, A.uuid)], [mk(1000, A.uuid)])[0].starred, false);
+});
+
+test("calendar: months move across year boundaries, in both directions and by years, and can be held in range", () => {
+  assert.equal(monthOf("2026-12-03"), "2026-12");
+  assert.deepEqual([["2026-12", 1], ["2027-01", -1], ["2026-12", -12], ["2026-12", 12], ["2026-01", -1], ["2026-03", 25], ["2026-03", -15], ["2026-06", 0], ["2026-01", 11], ["2026-12", 13]].map(([m, n]) => shiftMonth(m, n)),
+    ["2027-01", "2026-12", "2025-12", "2027-12", "2025-12", "2028-04", "2024-12", "2026-06", "2026-12", "2028-01"]);
+  // stepping a month at a time visits every month once, and stepping back undoes it
+  let m = "2024-11"; const seen = [];
+  for (let i = 0; i < 40; i++) { seen.push(m); m = shiftMonth(m, 1); }
+  assert.equal(new Set(seen).size, 40);
+  assert.deepEqual(seen.slice(0, 4), ["2024-11", "2024-12", "2025-01", "2025-02"]);
+  for (let i = 0; i < 40; i++) m = shiftMonth(m, -1);
+  assert.equal(m, "2024-11");
+  assert.deepEqual([clampMonth("2026-05", "2026-01", "2026-12"), clampMonth("2025-05", "2026-01", "2026-12"), clampMonth("2027-05", "2026-01", "2026-12")], ["2026-05", "2026-01", "2026-12"]);
+  assert.deepEqual(["2026-12", "2027-01", "2026-09"].map((x) => monthLabel(x)), ["December 2026", "January 2027", "September 2026"]);
+});
+
+test("calendar: a month's weeks, Sunday first, with blanks only before the 1st and after the last day", () => {
+  const dayCount = { "01": 31, "03": 31, "04": 30, "05": 31, "06": 30, "07": 31, "08": 31, "09": 30, "10": 31, "11": 30, "12": 31 };
+  assert.deepEqual([monthDays("2027-02"), monthDays("2028-02"), monthDays("2100-02"), monthDays("2000-02"), monthDays("2026-04"), monthDays("2026-12")], [28, 29, 28, 29, 30, 31]);
+  // every month for six years: the right days, in order, in the right columns, with no empty rows
+  for (let y = 2025; y <= 2030; y++) for (let mo = 1; mo <= 12; mo++) {
+    const ym = `${y}-${String(mo).padStart(2, "0")}`;
+    const weeks = monthWeeks(ym), flat = weeks.flat();
+    const n = monthDays(ym);
+    assert.ok(weeks.length >= 4 && weeks.length <= 6, ym);
+    assert.ok(weeks.every((w) => w.length === 7 && w.some((c) => c !== null)), ym + " rows are full and none is empty");
+    const days = flat.filter((c) => c !== null);
+    assert.deepEqual(days, Array.from({ length: n }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`), ym);
+    const first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay();
+    assert.equal(flat.indexOf(days[0]), first, ym + " starts in the column of its weekday");
+    assert.ok(flat.slice(0, first).every((c) => c === null) && flat.slice(first + n).every((c) => c === null), ym + " blanks only at the ends");
+    for (const [i, c] of flat.entries()) if (c) assert.equal(new Date(c + "T00:00:00Z").getUTCDay(), i % 7, c + " is under its own weekday");
+  }
+  // known months
+  assert.deepEqual(monthWeeks("2026-12")[0], [null, null, "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]); // 1 December 2026 is a Tuesday
+  assert.equal(monthWeeks("2026-12").length, 5);
+  assert.deepEqual([monthWeeks("2026-02").length, monthWeeks("2026-02").flat().includes(null)], [4, false]); // starts on a Sunday, 28 days: four full rows
+  assert.equal(monthWeeks("2027-01")[0].filter((c) => c === null).length, 5); // starts on a Friday
+  assert.equal(monthWeeks("2027-01").length, 6);
+  assert.equal(monthWeeks("2028-02").flat().filter(Boolean).length, 29);
+});
+
+test("calendar: a day lands on its own date whatever the device's time zone", () => {
+  const was = process.env.TZ;
+  try {
+    const answers = ["UTC", "America/Los_Angeles", "Pacific/Kiritimati", "Asia/Kolkata", "Pacific/Pago_Pago"].map((tz) => {
+      process.env.TZ = tz;
+      return JSON.stringify([monthWeeks("2026-12"), monthLabel("2026-12"), shiftMonth("2026-12", 1), monthDays("2028-02")]);
+    });
+    assert.equal(new Set(answers).size, 1);
+  } finally {
+    if (was === undefined) delete process.env.TZ; else process.env.TZ = was;
+  }
 });
 
 test("parseImport rejects bad files and drops bad days", () => {
