@@ -1,121 +1,108 @@
-// NES journal page: one game at a time from the catalog, "do you know it?" and what you remember. Data stays in
-// this browser (ADR 0011); logic and storage live in store.js.
+// NES journal page: one game at a time from the catalog, "do you know it?" and what you remember. Data stays in this
+// browser (ADR 0011). Logic is in logic.js, browser storage in storage.js, markup in index.html.
 import GAMES from "./games.js";
-import {
-  ago, backupDue, backupFileName, buildBackup, clearEntries, indexOfGame, loadEntries, lsGet, lsSet, makeEntry, mergeEntries,
-  nextIndex, parseBackup, persist, saveEntries, stats,
-} from "./store.js";
+import { TITLES, ago, backupDue, backupFileName, buildBackup, makeEntry, mergeEntries, nextIndex, parseBackup, stats } from "./logic.js";
+import { clearEntries, loadEntries, lsGet, lsSet, persist, saveEntries } from "./storage.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const now = () => Date.now();
 const pct = (n) => `${(Math.round(n * 10) / 10).toLocaleString()}%`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** Show or hide an element, and set its text if given. */
+const show = (id, on, text) => {
+  $(id).hidden = !on;
+  if (text !== undefined) $(id).textContent = text;
+};
 
-/** @type {import("./store.js").Entry[]} */
-let entries = [];
-/** @type {{ entries: import("./store.js").Entry[], settings: { start?: number }, name: string } | null} */
-let pendingImport = null;
-let notice = "";
+// Where to start in the catalog before anything is logged: chosen once at random, and kept in the backup settings.
+const saved = Number(lsGet("start") || NaN);
+const start = Number.isInteger(saved) && saved >= 0 && saved < GAMES.length ? saved : Math.floor(Math.random() * GAMES.length);
+lsSet("start", String(start));
 
-// Where to start in the catalog before anything is logged; chosen once, at random, and kept in the backup settings.
-const saved = lsGet("start");
-let start = saved === null || saved === "" ? NaN : Number(saved);
-if (!Number.isInteger(start) || start < 0 || start >= GAMES.length) {
-  start = Math.floor(Math.random() * GAMES.length);
-  lsSet("start", String(start));
-}
-
-function renderGame() {
-  const ix = nextIndex(GAMES, entries, start);
-  const box = $("game");
-  if (ix === null) {
-    box.innerHTML = `<p><strong>You have logged all ${GAMES.length} games.</strong></p>`;
-    $("log-form").hidden = true;
-    return;
-  }
-  $("log-form").hidden = false;
-  const g = GAMES[ix];
-  box.dataset.ix = String(ix);
-  box.innerHTML = `
-    <div class="title">${esc(g[0])}</div>
-    <dl>
-      <dt>Developer</dt><dd>${esc(g[1])}</dd>
-      <dt>Publisher</dt><dd>${esc(g[2])}</dd>
-      <dt>Release date</dt><dd>${esc(g[4])}</dd>
-    </dl>`;
-}
-
-function renderSummary() {
-  const s = stats(entries, GAMES.length);
-  $("summary").innerHTML = `
-    <div class="stat"><b>${pct(s.progress)}</b><span>progress (${s.logged} / ${s.total})</span></div>
-    <div class="stat"><b>${s.known}</b><span>known${s.logged ? ` (${pct(s.knownPct)})` : ""}</span></div>
-    <div class="stat"><b>${s.unknown}</b><span>unknown${s.logged ? ` (${pct(s.unknownPct)})` : ""}</span></div>
-    <div class="stat"><b>${s.notes}</b><span>notes written</span></div>
-    <div class="stat"><b>${s.noteChars.toLocaleString()}</b><span>note characters</span></div>`;
-}
-
-function renderHistory() {
-  const rows = [...entries].reverse();
-  $("history").innerHTML = rows.length
-    ? `<table><thead><tr><th>#</th><th>Title</th><th>Released</th><th>Known</th></tr></thead><tbody>${rows
-        .map((e, i) => `<tr><td>${entries.length - i}</td><td>${esc(e.title)}${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ""}</td><td>${esc(e.released)}</td><td>${e.known ? "yes" : "no"}</td></tr>`)
-        .join("")}</tbody></table>`
-    : `<p class="muted">Nothing logged yet.</p>`;
-}
-
-function renderBackup() {
-  const last = lsGet("lastBackupAt");
-  $("backup-status").textContent = `Last backup: ${last ? `${new Date(last).toLocaleString()} (${ago(last, now())})` : "never"}.`;
-  const due = backupDue({ hasData: entries.length > 0, lastBackupAt: last, remindAfter: lsGet("remindAfter"), now: now() });
-  $("reminder").hidden = !due;
-  if (due) $("reminder-text").textContent = `Last backup: ${ago(last, now())}. Export now.`;
-  $("export").disabled = !entries.length;
-  $("delete-all").disabled = !entries.length;
-
-  const imp = $("import-panel");
-  imp.hidden = !pendingImport;
-  if (pendingImport) {
-    const n = pendingImport.entries.length;
-    $("import-text").textContent = `${n} game${n === 1 ? "" : "s"} in ${pendingImport.name}. You have ${entries.length} here. Merge adds games you have not logged and is safe to repeat. Replace deletes your ${entries.length} current game${entries.length === 1 ? "" : "s"} first.`;
-  }
-  const note = $("notice");
-  note.textContent = notice;
-  note.hidden = !notice;
+/** The page's whole state. Handlers change it through `act`, which then redraws. */
+const state = {
+  /** @type {import("./logic.js").Entry[]} */ entries: [],
+  /** @type {{ entries: import("./logic.js").Entry[], start: number | null, name: string } | null} */ pending: null,
+  notice: "",
+  start,
+};
+/** Run a handler, then redraw. The notice lasts until the next action. @param {() => unknown} fn */
+async function act(fn) {
+  state.notice = "";
+  await fn();
+  render();
 }
 
 function render() {
-  renderGame();
-  renderSummary();
-  renderHistory();
-  renderBackup();
+  const { entries } = state;
+
+  const ix = nextIndex(entries, state.start);
+  show("game", ix !== null);
+  show("log-form", ix !== null);
+  show("all-done", ix === null, `You have logged all ${GAMES.length} games.`);
+  if (ix !== null) {
+    const g = GAMES[ix];
+    $("game").dataset.ix = String(ix);
+    $("g-title").textContent = g[0];
+    $("g-developer").textContent = g[1];
+    $("g-publisher").textContent = g[2];
+    $("g-released").textContent = g[4];
+  }
+
+  const s = stats(entries);
+  const of = (n, p) => (s.logged ? `${n} (${pct(p)})` : String(n));
+  $("s-progress").textContent = pct(s.progress);
+  $("s-progress-label").textContent = `progress (${s.logged} / ${GAMES.length})`;
+  $("s-known").textContent = of(s.known, s.knownPct);
+  $("s-unknown").textContent = of(s.unknown, s.unknownPct);
+  $("s-notes").textContent = String(s.notes);
+  $("s-chars").textContent = s.noteChars.toLocaleString();
+
+  const rows = [...entries].reverse().map((e, i) => {
+    const g = GAMES[/** @type {number} */ (TITLES.get(e.id))];
+    return `<tr><td>${entries.length - i}</td><td>${esc(e.id)}${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ""}</td><td>${esc(g[4])}</td><td>${e.known ? "yes" : "no"}</td></tr>`;
+  });
+  show("history-table", rows.length);
+  show("history-empty", !rows.length);
+  $("history-rows").innerHTML = rows.join("");
+
+  const last = lsGet("lastBackupAt");
+  const due = backupDue({ hasData: entries.length > 0, lastBackupAt: last, remindAfter: lsGet("remindAfter"), now: Date.now() });
+  show("reminder", due);
+  $("reminder-text").textContent = `Last backup: ${ago(last, Date.now())}. Export now.`;
+  show("backup-status", true, `Last backup: ${last ? `${new Date(last).toLocaleString()} (${ago(last, Date.now())})` : "never"}.`);
+  $("export").disabled = $("delete-all").disabled = !entries.length;
+
+  show("import-panel", !!state.pending);
+  if (state.pending) {
+    const n = plural(state.pending.entries.length, "game");
+    const have = plural(entries.length, "game");
+    $("import-text").textContent = `${n} in ${state.pending.name}. You have ${have} here. Merge adds games you have not logged and is safe to repeat. Replace deletes your ${have} first.`;
+  }
+  show("notice", !!state.notice, state.notice);
 }
+
+// ---- logging a game ----
 
 async function onSave(ev) {
   ev.preventDefault();
-  const ix = Number($("game").dataset.ix);
   const choice = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="known"]:checked'));
-  if (!GAMES[ix] || !choice) {
-    $("form-status").textContent = "Choose true or false first.";
-    return;
-  }
-  const entry = makeEntry(GAMES[ix], choice.value === "true", $("story").value, now(), -new Date().getTimezoneOffset());
-  entries = mergeEntries(entries, [entry]);
+  if (!choice) return;
+  const title = GAMES[Number($("game").dataset.ix)][0];
+  const entry = makeEntry(title, choice.value === "true", $("story").value, Date.now(), -new Date().getTimezoneOffset());
+  state.entries = mergeEntries(state.entries, [entry]);
   await saveEntries([entry]);
   persist();
   $("story").value = "";
   choice.checked = false;
-  $("form-status").textContent = `Saved ${entry.title}.`;
-  render();
+  $("form-status").textContent = `Saved ${title}.`;
 }
 
 // ---- backup ----
 
 function download(text, name) {
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.append(a);
   a.click();
   a.remove();
@@ -123,15 +110,15 @@ function download(text, name) {
 }
 
 async function exportBackup() {
-  const text = JSON.stringify(buildBackup(entries, { start }, now()), null, 2);
-  const name = backupFileName(now());
+  const text = JSON.stringify(buildBackup(state.entries, { start: state.start }, Date.now()), null, 2);
+  const name = backupFileName(Date.now());
   try {
     const file = new File([text], name, { type: "application/json" });
     if (navigator.canShare?.({ files: [file] })) {
       await navigator.share({ files: [file], title: name });
       lsSet("lastBackupAt", new Date().toISOString());
-      notice = "Shared.";
-      return render();
+      state.notice = "Shared.";
+      return;
     }
   } catch (e) {
     if (e?.name === "AbortError") return;
@@ -139,87 +126,69 @@ async function exportBackup() {
   }
   download(text, name);
   lsSet("lastBackupAt", new Date().toISOString());
-  notice = `Saved ${name}.`;
-  render();
+  state.notice = `Saved ${name}.`;
 }
 
 async function readImport(file) {
   const parsed = parseBackup(await file.text());
-  if (!parsed.ok) {
-    notice = parsed.error;
-    pendingImport = null;
-    return render();
-  }
-  pendingImport = { entries: parsed.entries, settings: parsed.settings, name: file.name };
-  notice = parsed.dropped ? `${parsed.dropped} malformed entr${parsed.dropped === 1 ? "y" : "ies"} in the file will be skipped.` : "";
-  render();
+  state.pending = parsed.ok ? { entries: parsed.entries, start: parsed.start, name: file.name } : null;
+  if (!parsed.ok) state.notice = parsed.error;
+  else if (parsed.dropped) state.notice = `${plural(parsed.dropped, "entry")} in the file will be skipped.`;
 }
 
 async function applyImport(replace) {
-  if (!pendingImport) return;
+  const imp = state.pending;
+  if (!imp) return;
   if (replace) {
-    if (!confirm(`Delete your ${entries.length} current game${entries.length === 1 ? "" : "s"} and use this file instead? Export first if you want a copy.`)) return;
+    if (!confirm(`Delete your ${plural(state.entries.length, "game")} and use this file instead? Export first if you want a copy.`)) return;
     await clearEntries();
-    entries = [];
-    // The imported starting point wins on replace; a merge keeps this device's.
-    if (pendingImport.settings.start !== undefined && pendingImport.settings.start < GAMES.length) {
-      start = pendingImport.settings.start;
-      lsSet("start", String(start));
-    }
+    state.entries = [];
+    // The file's starting point wins on replace; a merge keeps this device's.
+    if (imp.start !== null) lsSet("start", String((state.start = imp.start)));
+    lsSet("lastBackupAt", new Date().toISOString());
   }
-  // Entries for titles not in this catalog cannot be shown, so they are skipped.
-  const incoming = pendingImport.entries.filter((e) => indexOfGame(GAMES, e.id) >= 0);
-  await saveEntries(incoming);
-  entries = mergeEntries(entries, incoming);
-  if (replace) lsSet("lastBackupAt", new Date().toISOString());
-  notice = `Imported ${incoming.length} game${incoming.length === 1 ? "" : "s"}.`;
-  pendingImport = null;
+  await saveEntries(imp.entries);
+  state.entries = mergeEntries(state.entries, imp.entries);
+  state.notice = `Imported ${plural(imp.entries.length, "game")}.`;
+  state.pending = null;
   persist();
-  render();
 }
 
 async function deleteAll() {
-  if (!confirm(`Delete all ${entries.length} logged games from this browser? This cannot be undone. Export first if you want a copy.`)) return;
+  if (!confirm(`Delete all ${plural(state.entries.length, "logged game")} from this browser? This cannot be undone. Export first if you want a copy.`)) return;
   await clearEntries();
-  entries = [];
-  notice = "All data deleted.";
-  render();
+  state.entries = [];
+  state.notice = "All data deleted.";
 }
 
 // ---- wire up ----
 
-$("log-form").addEventListener("submit", onSave);
-$("export").addEventListener("click", exportBackup);
-$("reminder-export").addEventListener("click", exportBackup);
-$("reminder-later").addEventListener("click", () => {
-  lsSet("remindAfter", new Date(now() + 24 * 3600 * 1000).toISOString());
-  render();
-});
+const on = (id, type, fn) => $(id).addEventListener(type, (e) => act(() => fn(e)));
+on("log-form", "submit", onSave);
+on("export", "click", exportBackup);
+on("reminder-export", "click", exportBackup);
+on("reminder-later", "click", () => lsSet("remindAfter", new Date(Date.now() + 24 * 3600 * 1000).toISOString()));
+on("merge", "click", () => applyImport(false));
+on("replace", "click", () => applyImport(true));
+on("import-cancel", "click", () => (state.pending = null));
+on("delete-all", "click", deleteAll);
 $("import").addEventListener("click", () => $("import-file").click());
-$("import-file").addEventListener("change", (e) => {
+on("import-file", "change", (e) => {
   const input = /** @type {HTMLInputElement} */ (e.target);
-  const f = input.files?.[0];
-  if (f) readImport(f);
+  const file = input.files?.[0];
   input.value = "";
+  if (file) return readImport(file);
 });
-$("merge").addEventListener("click", () => applyImport(false));
-$("replace").addEventListener("click", () => applyImport(true));
-$("import-cancel").addEventListener("click", () => {
-  pendingImport = null;
-  render();
+document.body.addEventListener("dragover", (e) => e.preventDefault());
+document.body.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer?.files?.[0];
+  if (file) act(() => readImport(file));
 });
-$("delete-all").addEventListener("click", deleteAll);
-for (const t of ["dragover", "drop"]) {
-  document.body.addEventListener(t, (e) => {
-    e.preventDefault();
-    const f = t === "drop" ? /** @type {DragEvent} */ (e).dataTransfer?.files?.[0] : null;
-    if (f) readImport(f);
-  });
-}
 
 // Render once the saved entries are loaded, so the first game shown is the right one.
 loadEntries().then((all) => {
-  entries = all;
-  if (entries.length) persist();
+  state.entries = all;
+  if (all.length) persist();
   render();
 });

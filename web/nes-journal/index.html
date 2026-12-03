@@ -77,7 +77,15 @@
 
   <section>
     <h2>Next game</h2>
-    <div id="game"></div>
+    <div id="game">
+      <div class="title" id="g-title"></div>
+      <dl>
+        <dt>Developer</dt><dd id="g-developer"></dd>
+        <dt>Publisher</dt><dd id="g-publisher"></dd>
+        <dt>Release date</dt><dd id="g-released"></dd>
+      </dl>
+    </div>
+    <p id="all-done" hidden></p>
     <form id="log-form">
       <fieldset>
         <legend><abbr title="Define this however you want to. Example: did you play it, and can you picture the game or box art?">Do you know this game?</abbr></legend>
@@ -95,7 +103,13 @@
 
   <section>
     <h2>Summary</h2>
-    <div id="summary" class="stats"></div>
+    <div class="stats">
+      <div class="stat"><b id="s-progress"></b><span id="s-progress-label"></span></div>
+      <div class="stat"><b id="s-known"></b><span>known</span></div>
+      <div class="stat"><b id="s-unknown"></b><span>unknown</span></div>
+      <div class="stat"><b id="s-notes"></b><span>notes written</span></div>
+      <div class="stat"><b id="s-chars"></b><span>note characters</span></div>
+    </div>
   </section>
 
   <section>
@@ -116,10 +130,14 @@
 
   <section>
     <h2>All data</h2>
-    <div id="history"></div>
+    <p id="history-empty" class="muted">Nothing logged yet.</p>
+    <table id="history-table" hidden>
+      <thead><tr><th>#</th><th>Title</th><th>Released</th><th>Known</th></tr></thead>
+      <tbody id="history-rows"></tbody>
+    </table>
   </section>
 
-  <small id="version" class="muted">2026-12-03T07:07:03Z</small>
+  <small id="version" class="muted">2026-12-03T07:17:21Z</small>
   <script type="module" src="/nes-journal/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
