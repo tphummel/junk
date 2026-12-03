@@ -639,10 +639,10 @@ function renderItem(item) {
           box2.addEventListener("blur", () => finish(true));
           return box2;
         };
-        // The box to type in comes first, so adding an entry never means scrolling past the ones already there; the entries sit below it.
+        // The box to type in comes first, so adding an entry never means scrolling past the ones already there; the entries sit below it, newest first.
         box.replaceChildren(name.cloneNode(true),
           h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
-          h("div", { style: "margin-top:.35rem" }, ...get().map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, h("time", {}, fmtTime(e)), text(e),
+          h("div", { style: "margin-top:.35rem" }, ...[...get()].sort((/** @type {import("./logic.js").Entry} */ a, /** @type {import("./logic.js").Entry} */ b) => b.at - a.at).map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, h("time", {}, fmtTime(e)), text(e),
             h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, onclick: () => { userEdit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw(); } }, "✕")))));
         if (editing) { const el = /** @type {HTMLInputElement} */ (box.querySelector(".entry-edit")); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
       };
