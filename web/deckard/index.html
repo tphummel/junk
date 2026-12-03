@@ -17,6 +17,7 @@
       --text: #111111;
       --on-primary: #FFFFFF;
       --card: #FBF6E3;
+      --red: #B3261E;
       --line: #E6DCB0;
     }
     @media (prefers-color-scheme: dark) {
@@ -28,6 +29,7 @@
         --text: #EEEEEE;
         --on-primary: #111111;
         --card: #1D1A10;
+        --red: #FF8A80;
         --line: #3F3818;
       }
     }
@@ -72,6 +74,21 @@
     }
     @keyframes land { 0% { transform: scale(1.2); box-shadow: 0 0 0 .5rem var(--accent); } 100% { transform: scale(1); box-shadow: 0 .2rem 0 var(--support); } }
     @media (prefers-reduced-motion: reduce) { .die.rolling, .die.landed { animation: none; } }
+    .deal-card {
+      position: relative; width: 3.4rem; height: 4.8rem; min-height: 0; padding: 0; flex: none; display: grid; place-items: center;
+      background: #fffdf6; color: #111; border: 1px solid #cfc8b4; border-radius: .5rem; box-shadow: 0 .2rem 0 var(--support); touch-action: manipulation; user-select: none;
+    }
+    .deal-card.red { color: #b3261e; }
+    .deal-card .r { position: absolute; top: .25rem; left: .35rem; font-size: .85rem; font-weight: 700; line-height: 1; }
+    .deal-card .big { font-size: 1.9rem; line-height: 1; }
+    .deal-card.back { background: repeating-linear-gradient(45deg, var(--primary) 0 .3rem, var(--bg) .3rem .6rem); border-color: var(--primary); }
+    .deal-card:active { transform: translateY(.1rem); box-shadow: 0 .1rem 0 var(--support); }
+    .deal-card.dealing { animation: deal .38s ease-out; }
+    @keyframes deal { 0% { transform: translateX(-1.6rem) rotate(-12deg) rotateY(80deg); opacity: .25; } 65% { transform: translateX(.2rem) rotate(2deg); opacity: 1; } 100% { transform: none; } }
+    @media (prefers-reduced-motion: reduce) { .deal-card.dealing { animation: none; } }
+    fieldset.card:disabled .deal-card { color: #111; opacity: .75; }
+    fieldset.card:disabled .deal-card.red { color: #b3261e; }
+    .roll b.red { color: var(--red); }
     .rolls { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
     .roll { border: 1px solid var(--line); border-radius: .5rem; padding: .1rem .5rem; font-size: .8rem; background: var(--bg); }
     .roll time { color: var(--support); }
@@ -167,7 +184,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-03T06:45:48Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-03T06:55:53Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

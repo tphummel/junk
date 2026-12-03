@@ -8,6 +8,7 @@ const PRECACHE = [
   '/deckard/app.js',
   '/deckard/logic.js',
   '/deckard/calendar.js',
+  '/deckard/deck.js',
   '/deckard/emoji.js',
   '/deckard/sky.js',
   '/deckard/manifest.webmanifest',

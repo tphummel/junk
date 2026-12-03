@@ -2,9 +2,10 @@
 // days in IndexedDB, stamp and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
-  INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
+  INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
   parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
+import { DECK, cardFace, cardName, cardsLeft, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { clampMonth, monthLabel, monthOf, monthWeeks, shiftMonth } from "/deckard/calendar.js";
 import { dateFacts, dayPart, describeCheckpoint, describeFacts, distanceKm, distanceText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
 
@@ -312,6 +313,7 @@ const snip = (/** @type {string} */ t) => (t.length > 80 ? t.slice(0, 80) + "…
 /** One line describing a logged edit. @param {import("./logic.js").Edit} e */
 function describe(e) {
   if (e.kind === "add" && e.type === "dice") return `rolled ${e.value?.n}`;
+  if (e.kind === "add" && e.type === "deal") return isCard(e.value?.card) ? `dealt the ${cardName(e.value.card)} (${cardFace(e.value.card)})` : "dealt a card";
   if (e.kind === "update") return `changed “${snip(e.prev?.text || "")}” to “${snip(e.value?.text || "")}”`;
   if (e.kind === "add") return `added “${snip(e.value?.text || "")}”`;
   if (e.kind === "remove") return `removed “${snip(e.prev?.text || "")}”`;
@@ -545,6 +547,47 @@ function renderDice(item) {
   return h("div", { class: "item" }, h("div", { class: "label" }, label(item)), h("div", { class: "row dice" }, die, count), said, recent);
 }
 
+/**
+ * A deck to deal from. Each tap records the next card, one not yet dealt from the deck in play (after all 52, a fresh deck), with its time at
+ * once; the slide-in is only decoration and a new tap restarts it. What has been dealt is the only state, so nothing else is stored.
+ * @param {import("./logic.js").Item} item
+ */
+function renderDeal(item) {
+  const card = h("button", { class: "deal-card back", type: "button" });
+  const said = h("span", { class: "sr", role: "status" });
+  const count = h("span", { class: "muted" });
+  const recent = h("div", { class: "rolls" });
+  const deals = () => getValue(currentDay(), item);
+  /** Show a card face, or the back of the deck when there is none. @param {string | null} c */
+  const show = (c) => {
+    card.classList.toggle("back", !c);
+    card.classList.toggle("red", !!c && isRed(c));
+    card.replaceChildren(...(c ? [h("span", { class: "r" }, cardFace(c)), h("span", { class: "big" }, cardFace(c).slice(-1))] : []));
+  };
+  const draw = () => {
+    const all = deals();
+    const left = cardsLeft(all);
+    card.setAttribute("aria-label", all.length ? `Deal a card. The last was the ${cardName(all[all.length - 1].card)}` : "Deal a card");
+    count.textContent = all.length ? `${plural(all.length, "card")} dealt · ${left === DECK.length ? "that finished the deck; the next deal starts a new one" : `${left} left in the deck`}` : "a fresh deck of 52";
+    recent.replaceChildren(...all.slice(-12).reverse().map((r) => h("span", { class: "roll" }, h("b", { class: isRed(r.card) ? "red" : "" }, cardFace(r.card)), " ", h("time", {}, fmtClock(r)))));
+  };
+  card.addEventListener("click", () => {
+    const dealt = dealCard(deals());
+    userEdit(addDeal(currentDay(), item, dealt, Date.now(), offsetNow()), true); // recorded now, whatever the animation does
+    draw();
+    show(dealt);
+    said.textContent = `Dealt the ${cardName(dealt)}. ${cardsLeft(deals()) === DECK.length ? "That finished the deck." : `${cardsLeft(deals())} left in the deck.`}`;
+    card.classList.remove("dealing");
+    if (reduced()) return;
+    void card.offsetWidth; // restart the CSS animation on a quick second tap
+    card.classList.add("dealing");
+  });
+  const all = deals();
+  show(all.length ? all[all.length - 1].card : null);
+  draw();
+  return h("div", { class: "item" }, h("div", { class: "label" }, label(item)), h("div", { class: "row dice" }, card, count), said, recent);
+}
+
 /** @param {import("./logic.js").Item} item */
 function renderItem(item) {
   const get = () => getValue(currentDay(), item);
@@ -567,6 +610,7 @@ function renderItem(item) {
     case "single": case "pick": return renderSelect(item);
     case "multi": case "tags": return renderMulti(item);
     case "dice": return renderDice(item);
+    case "deal": return renderDeal(item);
     case "entries": {
       const box = h("div", { class: "item" });
       /** @type {string | null} the entry being edited */
