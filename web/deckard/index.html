@@ -85,7 +85,7 @@
     .deal-card:active { transform: translateY(.1rem); box-shadow: 0 .1rem 0 var(--support); }
     .deal-card.dealing { animation: deal .38s ease-out; }
     @keyframes deal { 0% { transform: translateX(-1.6rem) rotate(-12deg) rotateY(80deg); opacity: .25; } 65% { transform: translateX(.2rem) rotate(2deg); opacity: 1; } 100% { transform: none; } }
-    @media (prefers-reduced-motion: reduce) { .deal-card.dealing { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .deal-card.dealing { animation: none; } .logbox summary::before { transition: none; } }
     fieldset.card:disabled .deal-card { color: #111; opacity: .75; }
     fieldset.card:disabled .deal-card.red { color: #b3261e; }
     .roll b.red { color: var(--red); }
@@ -94,7 +94,12 @@
     .roll time { color: var(--support); }
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .logbox { margin: 1.5rem 0 0; color: var(--support); font-size: .85rem; }
-    .logbox summary { cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; }
+    .logbox summary { cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; gap: .4rem; list-style: none; }
+    .logbox summary::-webkit-details-marker { display: none; }
+    .logbox summary::before { content: "\25B8"; display: inline-block; transition: transform .15s; }
+    .logbox[open] summary::before { transform: rotate(90deg); }
+    .meta { margin-top: 1.5rem; color: var(--support); text-align: left; }
+    .meta + .logbox { margin-top: 0; }
     .log { list-style: none; padding: 0; margin: .5rem 0 0; font-size: .85rem; }
     .emo { display: inline-block; min-width: 1.75rem; text-align: center; font-size: 1.15em; }
     button.star { font-size: 1.1rem; min-width: 2.5rem; }
@@ -184,7 +189,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-03T07:20:39Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-04T20:14:16Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

@@ -337,11 +337,8 @@ function updateStats() {
   updateLogPanel();
 }
 
-/** The expander's contents: where the first edit was, interaction counts, and the edit log. Built only while it is open. */
-function updateLogPanel() {
-  const log = document.getElementById("log");
-  if (!log || !log.parentElement?.hasAttribute("open")) return;
-  const day = currentDay();
+/** The card's metadata as list items, headings in alphabetical order with the id last. @param {import("./logic.js").Day} day */
+function metaItems(day) {
   const activity = Object.entries(INTERACTIONS).filter(([k]) => day.meta.interactions[k]).map(([k, name]) => `${day.meta.interactions[k].toLocaleString()} ${name}`);
   const ty = day.meta.typing;
   const attention = [
@@ -354,6 +351,26 @@ function updateLogPanel() {
   let dateLine = describeFacts(facts, first?.offset ?? day.offset);
   if (facts.sun && first && dateKey(first.at, first.offset) === day.id) dateLine += ` · first edit ${dayPart(facts.sun, first.at)}`;
   const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
+  return [
+    h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
+    h("li", {}, h("b", {}, "Attention: "), `${attention.length ? attention.join(" · ") : "none yet"} (${inTrackingWindow(day.id, state.today) ? `tracked until the end of ${fmtDay(addDays(day.id, TRACK_DAYS), { month: "short", day: "numeric" })}` : "tracking closed"})`),
+    h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"}${day.meta.imports?.length ? ` · imported ${plural(day.meta.imports.length, "time")}` : ""} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
+    h("li", {}, h("b", {}, "Date: "), dateLine),
+    day.meta.imports?.length && h("li", {}, h("b", {}, "Imports: "), day.meta.imports.map((l) => `${new Date(l.at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")),
+    h("li", {}, h("b", {}, "Input: "), inputSummary(day.meta.inputTypes).join(" · ") || "none yet"),
+    h("li", {}, h("b", {}, "Location: "), where),
+    day.meta.stampId && h("li", {}, h("b", {}, "Stamp: "), sid(day.meta.stampId), day.meta.stampId === stampId(state.stamp) ? " the current stamp" : " an earlier stamp", ` · ${plural(stampGroups([...state.days.values()]).find((g) => g.id === day.meta.stampId)?.count ?? 1, "day")} use it`),
+    h("li", {}, h("b", {}, "Id: "), day.uuid),
+  ];
+}
+
+/** Refresh the metadata, which is always on the page, and the edit log inside the expander, which is built only while it is open. */
+function updateLogPanel() {
+  const day = currentDay();
+  const meta = document.getElementById("meta");
+  if (meta) fill(meta, ...metaItems(day));
+  const log = document.getElementById("log");
+  if (!log || !log.parentElement?.hasAttribute("open")) return;
   const clockOf = (/** @type {number} */ at, /** @type {number} */ offset) => new Date(at + offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " ";
   // Edits and location checkpoints in one list, newest first, so a checkpoint sits where it happened among the edits around it.
   const rows = [
@@ -362,15 +379,6 @@ function updateLogPanel() {
   ].sort((x, y) => y.at - x.at);
   const shown = rows.slice(0, 200);
   fill(log,
-    h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"}${day.meta.imports?.length ? ` · imported ${plural(day.meta.imports.length, "time")}` : ""} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
-    day.meta.imports?.length && h("li", {}, h("b", {}, "Imports: "), day.meta.imports.map((l) => `${new Date(l.at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")),
-    day.meta.stampId && h("li", {}, h("b", {}, "Stamp: "), sid(day.meta.stampId), day.meta.stampId === stampId(state.stamp) ? " the current stamp" : " an earlier stamp", ` · ${plural(stampGroups([...state.days.values()]).find((g) => g.id === day.meta.stampId)?.count ?? 1, "day")} use it`),
-    h("li", {}, h("b", {}, "Id: "), day.uuid),
-    h("li", {}, h("b", {}, "Location: "), where),
-    h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
-    h("li", {}, h("b", {}, "Date: "), dateLine),
-    h("li", {}, h("b", {}, "Input: "), inputSummary(day.meta.inputTypes).join(" · ") || "none yet"),
-    h("li", {}, h("b", {}, "Attention: "), `${attention.length ? attention.join(" · ") : "none yet"} (${inTrackingWindow(day.id, state.today) ? `tracked until the end of ${fmtDay(addDays(day.id, TRACK_DAYS), { month: "short", day: "numeric" })}` : "tracking closed"})`),
     ...shown.map((r) => r.li),
     rows.length > shown.length && h("li", { class: "muted" }, `Showing the latest ${shown.length} of ${rows.length} entries.`),
     !shown.length && h("li", { class: "muted" }, "No edits yet."));
@@ -732,6 +740,7 @@ function renderDay() {
     h("fieldset", { class: "card", disabled: locked() },
       day.stamp.sections.map((s) => h("section", { class: "section" }, s.title && h("h2", {}, s.title), s.items.map(renderItem))),
       !allItems(day.stamp).length && h("p", { class: "muted" }, "This stamp is empty. Add sections and items under Stamp.")),
+    h("ul", { id: "meta", class: "log meta" }, ...metaItems(day)),
     h("details", { class: "logbox", ontoggle: updateLogPanel }, h("summary", {}, "Edit log"), h("ul", { id: "log", class: "log" })),
     lockFooter(),
     exportRow(),
