@@ -486,19 +486,26 @@ export function addAttention(day, today, ms, px) {
   return { ...day, meta: { ...day.meta, ...(ms ? { timeMs: (day.meta.timeMs ?? 0) + ms } : {}), ...(px ? { scrollPx: (day.meta.scrollPx ?? 0) + px } : {}) } };
 }
 
-/** Characters the user has typed into this day: free text plus every entry (notes, choices and checkboxes add nothing). @param {Day} day */
-export function richness(day) {
-  let n = 0;
+/** The text the user has typed into this day: free text plus every entry (notes, choices and checkboxes add nothing). @param {Day} day @returns {string[]} */
+function typedTexts(day) {
+  /** @type {string[]} */
+  const out = [];
   for (const item of allItems(day.stamp)) {
     const v = getValue(day, item);
-    if (item.type === "text" || item.type === "line") n += chars(v);
-    else if (item.type === "entries") for (const e of v) n += chars(e.text);
+    if (item.type === "text" || item.type === "line") out.push(v);
+    else if (item.type === "entries") for (const e of v) out.push(e.text);
   }
-  return n;
+  return out;
 }
 
-/** The card's numbers: richness (characters) and edits (log length). @param {Day} day */
-export const stats = (day) => ({ richness: richness(day), edits: day.log.length });
+/** Characters the user has typed into this day: free text plus every entry (notes, choices and checkboxes add nothing). @param {Day} day */
+export const richness = (day) => typedTexts(day).reduce((n, t) => n + chars(t), 0);
+
+/** Words the user has typed into this day, counted over the same text as richness. @param {Day} day */
+export const wordCount = (day) => typedTexts(day).reduce((n, t) => n + (t.match(/\S+/g)?.length ?? 0), 0);
+
+/** The card's numbers: richness (characters), words and edits (log length). @param {Day} day */
+export const stats = (day) => ({ richness: richness(day), words: wordCount(day), edits: day.log.length });
 
 /** Count one interaction on a card. Metadata, like a view: `updatedAt` and the log stay as they were. @param {Day} day @param {keyof typeof INTERACTIONS} kind @returns {Day} */
 export const bumpInteraction = (day, kind) => ({ ...day, meta: { ...day.meta, interactions: { ...day.meta.interactions, [kind]: (day.meta.interactions[kind] || 0) + 1 } } });
