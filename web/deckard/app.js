@@ -340,16 +340,15 @@ function describe(e) {
   return e.value ? `${[...(e.prev || "")].length} → ${plural([...e.value].length, "character")}: “${snip(e.value)}”` : "cleared";
 }
 
-/** The header line: what the card holds (characters, words, edits) and, once there is any, the time spent on it and when in the day it was edited. @param {import("./logic.js").Day} day @param {ReturnType<typeof stats>} s */
+/** The header line: the card's activity, with each count shown once it is above zero (edits always). @param {import("./logic.js").Day} day @param {ReturnType<typeof stats>} s */
 function headline(day, s) {
-  const first = day.log[0], last = day.log[day.log.length - 1];
-  const span = first && (fmtTime(first) === fmtTime(last) ? fmtTime(first) : `${fmtTime(first)}–${fmtTime(last)}`);
+  const { taps, scrolls } = day.meta.interactions;
   return [
-    plural(s.richness, "character"),
-    plural(s.words, "word"),
     plural(s.edits, "edit"),
+    day.meta.views > 0 && plural(day.meta.views, "view"),
+    taps > 0 && plural(taps, "tap"),
+    scrolls > 0 && plural(scrolls, "scroll"),
     day.meta.timeMs && `${duration(day.meta.timeMs)} on card`,
-    span && `edited ${span}`,
   ].filter(Boolean).join(" · ");
 }
 
@@ -400,7 +399,7 @@ function updateLogPanel() {
   const day = currentDay();
   const meta = document.getElementById("meta");
   const head = document.getElementById("stats");
-  if (head) head.textContent = headline(day, stats(day)); // time on card and typing pace grow between edits
+  if (head) head.textContent = headline(day, stats(day)); // views, taps, scrolls and time grow between edits
   if (meta) fill(meta, ...metaItems(day));
   const log = document.getElementById("log");
   if (!log || !log.parentElement?.hasAttribute("open")) return;
