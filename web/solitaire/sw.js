@@ -1,4 +1,4 @@
-const CACHE_NAME = 'solitaire-v8';
+const CACHE_NAME = 'solitaire-v9';
 
 const PRECACHE = [
   '/solitaire/',
