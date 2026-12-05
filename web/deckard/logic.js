@@ -5,7 +5,7 @@ import { EMOJI } from "./emoji.js";
 import { sunTimes } from "./sky.js";
 
 export const APP = "deckard";
-export const FORMAT = 15; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on (older backups still import)
+export const FORMAT = 16; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on; 16: counter items (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -105,6 +105,7 @@ export const TYPES = {
   tags: "Multi select, add options as you go",
   dice: "Dice roll fidget",
   deal: "Card deal fidget",
+  counter: "Counter (tap to count)",
   note: "Reference note",
 };
 
@@ -306,7 +307,7 @@ function fits(item, v) {
     case "checkbox": return typeof v === "boolean";
     case "single": case "pick": return typeof v === "string";
     case "multi": case "tags": return Array.isArray(v) && v.every((x) => typeof x === "string");
-    case "entries": case "dice": case "deal": return Array.isArray(v);
+    case "entries": case "dice": case "deal": case "counter": return Array.isArray(v);
     default: return false;
   }
 }
@@ -315,7 +316,7 @@ function fits(item, v) {
 export function getValue(day, item) {
   const v = day.values[item.id];
   if (v !== undefined && fits(item, v)) return v;
-  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "tags" || item.type === "entries" || item.type === "dice" || item.type === "deal" ? [] : "";
+  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "tags" || item.type === "entries" || item.type === "dice" || item.type === "deal" || item.type === "counter" ? [] : "";
 }
 
 /** Has the user put anything in this item? @param {Item} item @param {any} v */
@@ -393,6 +394,19 @@ export function addDeal(day, item, card, now, offset) {
   if (item.type !== "deal" || !isCard(card)) return day;
   const deal = { id: uid(), at: now, offset, card };
   return logEdit(setValue(day, item.id, [...getValue(day, item), deal], now), item, "add", undefined, deal, now, offset);
+}
+
+/** Count one more on a counter, with its time. @param {Day} day @param {Item} item @param {number} now @param {number} offset @returns {Day} */
+export function addTally(day, item, now, offset) {
+  if (item.type !== "counter") return day;
+  const tally = { id: uid(), at: now, offset };
+  return logEdit(setValue(day, item.id, [...getValue(day, item), tally], now), item, "add", undefined, tally, now, offset);
+}
+
+/** Take back the latest count (a mis-tap). It is logged as a removal, so the log still shows what happened. Nothing to take back changes nothing. @param {Day} day @param {Item} item @param {number} now @param {number} offset @returns {Day} */
+export function undoLast(day, item, now, offset) {
+  const last = getValue(day, item).at(-1);
+  return item.type === "counter" ? (last ? removeEntry(day, item, last.id, now, offset) : day) : day;
 }
 
 /** @param {Day} day @param {Item} item @param {string} entryId @param {number} now @param {number} offset @returns {Day} */
@@ -632,6 +646,11 @@ export function normalizeDay(d, fallbackStamp = null, source = undefined) {
       v = v
         .filter((e) => e && Number.isInteger(e.n) && e.n >= 1 && e.n <= sides && Number.isFinite(e.at))
         .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), n: e.n }));
+    }
+    if (item.type === "counter" && Array.isArray(v)) {
+      v = v
+        .filter((e) => e && Number.isFinite(e.at))
+        .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0) }));
     }
     if (item.type === "deal" && Array.isArray(v)) {
       v = v
@@ -888,6 +907,9 @@ function cardReadable(day, fmt) {
           break;
         case "dice":
           blocks.push(`${bold(`${name} (d${item.sides || DEFAULT_SIDES})`)}\n${v.length ? v.map((/** @type {{ at: number, offset: number, n: number }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}${md ? " ·" : " "} ${r.n}`).join("\n") : none}`);
+          break;
+        case "counter":
+          blocks.push(`${bold(`${name}: ${v.length}`)}${v.length ? "\n" + v.map((/** @type {{ at: number, offset: number }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}`).join("\n") : ""}`);
           break;
         case "deal":
           blocks.push(`${bold(`${name} (52-card deck)`)}\n${v.length ? v.map((/** @type {{ at: number, offset: number, card: string }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}${md ? " ·" : " "} ${cardFace(r.card)}`).join("\n") : none}`);

@@ -1,7 +1,7 @@
 // Deckard UI: one blank card per day built from your stamp, made the first time the app notices the date has changed. Data stays in this browser (ADR 0011):
 // days in IndexedDB, stamp and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
+  cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
   INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
   parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
@@ -328,6 +328,8 @@ const snip = (/** @type {string} */ t) => (t.length > 80 ? t.slice(0, 80) + "…
 /** One line describing a logged edit. @param {import("./logic.js").Edit} e */
 function describe(e) {
   if (e.kind === "add" && e.type === "dice") return `rolled ${e.value?.n}`;
+  if (e.kind === "add" && e.type === "counter") return "counted one";
+  if (e.kind === "remove" && e.type === "counter") return "took back the last count";
   if (e.kind === "add" && e.type === "deal") return isCard(e.value?.card) ? `dealt the ${cardName(e.value.card)} (${cardFace(e.value.card)})` : "dealt a card";
   if (e.kind === "update") return `changed “${snip(e.prev?.text || "")}” to “${snip(e.value?.text || "")}”`;
   if (e.kind === "add") return `added “${snip(e.value?.text || "")}”`;
@@ -611,6 +613,29 @@ function renderDeal(item) {
   return h("div", { class: "item" }, h("div", { class: "label" }, label(item)), h("div", { class: "row dice" }, card, count), said, recent);
 }
 
+/** A counter: each tap counts one, with its time. The minus takes back the latest tap. @param {import("./logic.js").Item} item */
+function renderCounter(item) {
+  const said = h("span", { class: "sr", role: "status" });
+  const box = h("div", { class: "item" });
+  const draw = () => {
+    const all = getValue(currentDay(), item);
+    const last = all.at(-1);
+    const count = (/** @type {boolean} */ up) => {
+      userEdit(up ? addTally(currentDay(), item, Date.now(), offsetNow()) : undoLast(currentDay(), item, Date.now(), offsetNow()), true);
+      said.textContent = `${getValue(currentDay(), item).length} counted`;
+      draw();
+    };
+    box.replaceChildren(h("div", { class: "label" }, label(item)),
+      h("div", { class: "row counter" },
+        h("button", { class: "ghost", type: "button", "aria-label": "Take back the last count", disabled: !last, onclick: () => count(false) }, "−"),
+        h("output", { class: "tally", "aria-label": `${label(item)} count` }, String(all.length)),
+        h("button", { type: "button", "aria-label": "Count one more", onclick: () => count(true) }, "+")),
+      h("span", { class: "muted" }, last ? `last at ${fmtClock(last)}` : "nothing counted yet"), said);
+  };
+  draw();
+  return box;
+}
+
 /** @param {import("./logic.js").Item} item */
 function renderItem(item) {
   const get = () => getValue(currentDay(), item);
@@ -634,6 +659,7 @@ function renderItem(item) {
     case "multi": case "tags": return renderMulti(item);
     case "dice": return renderDice(item);
     case "deal": return renderDeal(item);
+    case "counter": return renderCounter(item);
     case "entries": {
       const box = h("div", { class: "item" });
       /** @type {string | null} the entry being edited */
