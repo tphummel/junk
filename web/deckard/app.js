@@ -31,7 +31,7 @@ const state = {
   /** @type {import("./logic.js").Day | null} */ draft: null,
   /** when the current unlock ends (ms); 0 = locked. Forgotten on reload */ unlockedUntil: 0,
   view: "day",
-  /** how the Day tab shows the card: "edit", "timeline" or "card"; chosen again each time a day is opened */ mode: "edit",
+  /** how the Day tab shows the card: "edit", "card" or "timeline"; chosen again each time a day is opened */ mode: "edit",
   today: todayKey(),
   key: todayKey(),
   dbOk: false,
@@ -113,10 +113,10 @@ function commit(day, now = false) {
 
 /** Old cards are read-only until unlocked (one unlock covers every old card for UNLOCK_MS, or until reload). */
 const locked = () => isLocked(state.key, state.today) && !isUnlocked(state.unlockedUntil, Date.now());
-/** Today and yesterday open to edit; older days open to the timeline. @param {string} key */
-const startMode = (key) => (key === state.today || key === addDays(state.today, -1) ? "edit" : "timeline");
+/** Today and yesterday open to edit; older days open to the card. @param {string} key */
+const startMode = (key) => (key === state.today || key === addDays(state.today, -1) ? "edit" : "card");
 /** The mode on screen: a locked day has no edit mode (unlocking is how to edit it). */
-const shownMode = () => (state.mode === "edit" && locked() ? "timeline" : state.mode);
+const shownMode = () => (state.mode === "edit" && locked() ? "card" : state.mode);
 
 /* ---------- interaction counts and first-edit location ---------- */
 
@@ -781,7 +781,7 @@ function exportRow() {
     h("div", { id: "cardmsg", class: "muted", role: "status" }));
 }
 
-/** The tabs across the top of the day: Edit (not for a locked day), Timeline and Card. */
+/** The tabs across the top of the day: Edit (not for a locked day), Card and Timeline. */
 function modeBar() {
   return h("div", { class: "modes", role: "group", "aria-label": "How to show this card" }, MODES.filter(([id]) => id !== "edit" || !locked()).map(([id, name]) =>
     h("button", { type: "button", class: "ghost small", "aria-pressed": String(id === shownMode()), onclick: () => { state.mode = id; render(); } }, name)));

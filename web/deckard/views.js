@@ -4,8 +4,8 @@ import { ORIGINS, getValue, isFilled, stats } from "./logic.js";
 import { cardFace, isRed } from "./deck.js";
 import { dateFacts, deviceText, locText, zoneText } from "./sky.js";
 
-/** The modes across the top of the day: edit, the timeline, and the card. */
-export const MODES = [["edit", "Edit"], ["timeline", "Timeline"], ["card", "Card"]];
+/** The modes across the top of the day: edit, the card, and the timeline. */
+export const MODES = [["edit", "Edit"], ["card", "Card"], ["timeline", "Timeline"]];
 
 const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
 /** @param {number} n @param {string} w */

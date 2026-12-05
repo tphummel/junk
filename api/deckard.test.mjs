@@ -297,15 +297,17 @@ test("tags: options can be added on the fly, are stored per card, and picked val
   assert.deepEqual(getValue(day(), tags), []);
 });
 
-test("cards older than 15 days are locked; the 15th day back is still open", () => {
-  assert.equal(LOCK_DAYS, 15);
-  assert.equal(daysBetween("2027-01-01", "2027-01-16"), 15);
+test("cards older than 3 days are locked; the 3rd day back is still open", () => {
+  assert.equal(LOCK_DAYS, 3);
+  assert.equal(daysBetween("2027-01-01", "2027-01-04"), 3);
   assert.equal(isLocked("2027-01-01", "2027-01-01"), false);
-  assert.equal(isLocked("2027-01-01", "2027-01-16"), false); // 15 days ago
-  assert.equal(isLocked("2027-01-01", "2027-01-17"), true); // 16 days ago
+  assert.equal(isLocked("2027-01-01", "2027-01-02"), false); // yesterday
+  assert.equal(isLocked("2027-01-01", "2027-01-04"), false); // 3 days ago
+  assert.equal(isLocked("2027-01-01", "2027-01-05"), true); // 4 days ago
   assert.equal(isLocked("2026-12-15", "2027-01-20"), true); // across a year boundary
   assert.equal(isLocked("2027-03-01", "2027-03-31"), true);
-  assert.equal(isLocked("2027-02-28", "2027-03-15"), false); // 15 days across a short month
+  assert.equal(isLocked("2027-02-28", "2027-03-03"), false); // 3 days across a short month
+  assert.equal(isLocked("2027-02-28", "2027-03-04"), true);
 });
 
 const exportDay = () => {
@@ -1452,7 +1454,7 @@ test("counter items: each tap counted with its time, logged, undoable, checked, 
 });
 
 test("read views: edit, then the timeline and the card, which show everything on the card and say so when it is empty", () => {
-  assert.deepEqual(MODES.map(([id, name]) => [id, name]), [["edit", "Edit"], ["timeline", "Timeline"], ["card", "Card"]]);
+  assert.deepEqual(MODES.map(([id, name]) => [id, name]), [["edit", "Edit"], ["card", "Card"], ["timeline", "Timeline"]]);
   // a tiny element builder: text of everything below an element
   const h = (tag, props = {}, ...kids) => ({ tag, props, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
   const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));

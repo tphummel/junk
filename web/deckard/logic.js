@@ -38,7 +38,7 @@ export const inputKind = (type) => (INPUT_TYPED.has(type) ? "typed" : INPUT_NOT_
 /** An edit that changes a field by more than this many characters at once (a paste, a cut, an autofill) is not counted as typing. */
 export const TYPED_MAX_DELTA = 20;
 /** Cards older than this many days are read-only until unlocked. */
-export const LOCK_DAYS = 15;
+export const LOCK_DAYS = 3;
 /**
  * Where a card's content originally came from. It travels with the card through exports and imports.
  * "imported" is the fallback for a card that arrives with content and no provenance at all.
@@ -155,7 +155,7 @@ export const DEFAULT_STAMP = {
 /** Whole days from `a` to `b` (YYYY-MM-DD keys). @param {string} a @param {string} b */
 export const daysBetween = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / DAY_MS);
 
-/** Is a card too old to edit without unlocking? The 15th day back is still open; the 16th is locked. @param {string} key @param {string} today */
+/** Is a card too old to edit without unlocking? The 3rd day back is still open; the 4th is locked. @param {string} key @param {string} today */
 export const isLocked = (key, today) => daysBetween(key, today) > LOCK_DAYS;
 
 /** Item types that offer a list of options. @param {string} type */
