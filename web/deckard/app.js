@@ -6,12 +6,13 @@ import {
   parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
+import { MODES, renderView } from "/deckard/views.js";
 import { clampMonth, monthLabel, monthOf, monthWeeks, shiftMonth } from "/deckard/calendar.js";
 import { dateFacts, dayPart, describeCheckpoint, describeFacts, deviceText, distanceKm, distanceText, locText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
 
 const DAY = 86400000;
 const LEGACY_STAMP_KEYS = ["deckard:schema", "deckard:template"]; // where the stamp was saved before it got its current name
-const KEY = { device: "deckard:deviceName", stamp: "deckard:stamp", last: "deckard:lastBackupAt", remind: "deckard:remindAfter" };
+const KEY = { mode: "deckard:mode", device: "deckard:deviceName", stamp: "deckard:stamp", last: "deckard:lastBackupAt", remind: "deckard:remindAfter" };
 
 /** @param {() => any} fn @param {any} [dflt] */
 const safe = (fn, dflt = null) => { try { return fn(); } catch { return dflt; } };
@@ -30,6 +31,7 @@ const state = {
   /** @type {import("./logic.js").Day | null} */ draft: null,
   /** when the current unlock ends (ms); 0 = locked. Forgotten on reload */ unlockedUntil: 0,
   view: "day",
+  /** how the Day tab shows the card: "edit", or one of the read views */ mode: MODES.some(([m]) => m === lsGet(KEY.mode)) ? /** @type {string} */ (lsGet(KEY.mode)) : "edit",
   today: todayKey(),
   key: todayKey(),
   dbOk: false,
@@ -308,7 +310,7 @@ function h(tag, props = {}, ...kids) {
     else if (v === true) e.setAttribute(k, "");
     else if (v !== false && v != null) e.setAttribute(k, v);
   }
-  for (const c of kids.flat()) if (c != null && c !== false) e.append(c);
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) e.append(c);
   return e;
 }
 /** Replace a node's children, skipping `false`, `null` and `undefined` (replaceChildren would print them as text). @param {Element} parent @param {...any} kids */
@@ -774,9 +776,17 @@ function exportRow() {
     h("div", { id: "cardmsg", class: "muted", role: "status" }));
 }
 
+/** The ten ways to see a day across its top: edit, then nine read views. */
+function modeBar() {
+  return h("div", { class: "modes", role: "group", "aria-label": "How to show this card" }, MODES.map(([id, name]) =>
+    h("button", { type: "button", class: "ghost small", "aria-pressed": String(id === state.mode), onclick: () => { state.mode = id; lsSet(KEY.mode, id); render(); } }, name)));
+}
+
 function renderDay() {
   const day = currentDay();
+  if (state.mode !== "edit") return [modeBar(), renderView(state.mode, day, h), h("p", { class: "modefoot" }, h("button", { class: "ghost small", onclick: () => { state.mode = "edit"; lsSet(KEY.mode, "edit"); render(); } }, "Edit this day"))];
   return [
+    modeBar(),
     !state.dbOk && h("div", { class: "banner" }, "Browser storage is blocked, so cards will not be saved after you close this page."),
     backupBanner(),
     h("fieldset", { class: "card", disabled: locked() },

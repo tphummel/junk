@@ -6,6 +6,7 @@ import {
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
+import { MODES, renderView } from "../web/deckard/views.js";
 import { DECK, RANKS, SUITS, cardFace, cardName, dealCard, isCard, isRed } from "../web/deckard/deck.js";
 import { clampMonth, monthDays, monthLabel, monthOf, monthWeeks, shiftMonth } from "../web/deckard/calendar.js";
 import { EMOJI } from "../web/deckard/emoji.js";
@@ -1448,4 +1449,45 @@ test("counter items: each tap counted with its time, logged, undoable, checked, 
   assert.match(cardMarkdown(d), /\*\*Water: 1\*\*\n- \d+:\d\d:\d\d [AP]M\n/);
   assert.match(cardText(d), /Water: 1:\n {2}- \d+:\d\d:\d\d [AP]M/);
   assert.match(cardMarkdown(d0), /\*\*Water: 0\*\*/);
+});
+
+test("read views: ten modes with edit first, nine views that show what is on the card and say so when it is empty", () => {
+  assert.deepEqual(MODES.map(([id]) => id), ["edit", "journal", "timeline", "glance", "postcard", "outline", "receipt", "arc", "magazine", "notes"]);
+  assert.equal(new Set(MODES.map(([, name]) => name)).size, 10);
+  // a tiny element builder: text of everything below an element
+  const h = (tag, props = {}, ...kids) => ({ tag, props, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
+  const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));
+  const svgBits = [];
+  globalThis.document = { createElementNS: (_, tag) => { const e = { tag, kids: [], attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, append(k) { this.kids.push(k); } }; svgBits.push(e); return e; } };
+  const T = Date.UTC(2027, 0, 10, 9);
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "Day", items: [
+    { id: "a", type: "line", label: "Song" }, { id: "b", type: "text", label: "Scratch" }, { id: "c", type: "entries", label: "Done" },
+    { id: "d", type: "checkbox", label: "Drink" }, { id: "e", type: "dice", label: "Roll", sides: 6 }, { id: "f", type: "deal", label: "Deal" }, { id: "g", type: "counter", label: "Water" }, { id: "n", type: "note", label: "Note", text: "reference" }] }] });
+  const [song, scratch, done, drink, die, deal, water] = stamp.sections[0].items;
+  let d = makeDay("2027-01-10", stamp, T, -300);
+  const empty = d;
+  d = editValue(d, song, "Fade into you", T + 1000, -300);
+  d = editValue(d, scratch, "A long scribbled thought", T + 2000, -300);
+  d = addEntry(d, done, "Shipped the thing", T + 3000, -300);
+  d = editValue(d, drink, true, T + 4000, -300);
+  d = addRoll(d, die, 4, T + 5000, -300);
+  d = addDeal(d, deal, "7H", T + 6000, -300);
+  d = addTally(d, water, T + 7000, -300);
+  for (const [mode] of MODES.slice(1)) {
+    const view = renderView(mode, d, h);
+    assert.ok(view, mode);
+    const said = text(view);
+    if (mode !== "postcard" && mode !== "arc") assert.ok(said.includes("Fade into you"), `${mode} shows a line`);
+    if (!["postcard", "arc", "glance"].includes(mode)) assert.ok(said.includes("Shipped the thing"), `${mode} shows an entry`); // the glance only counts entries
+    assert.ok(!said.includes("[object"), mode);
+    assert.ok(!said.includes("reference"), `${mode} leaves out reference notes`);
+    const none = renderView(mode, empty, h);
+    assert.ok(mode === "outline" ? text(none).includes("0 of 7 items filled") : text(none).includes("Nothing recorded"), `${mode} on an empty day`);
+  }
+  assert.equal(renderView("edit", d, h), null);
+  assert.equal(renderView("nope", d, h), null);
+  assert.ok(text(renderView("postcard", d, h)).includes("A long scribbled thought")); // the longest writing makes the message
+  assert.ok(text(renderView("receipt", d, h)).includes("THANK YOU FOR LIVING"));
+  assert.ok(svgBits.some((e) => e.tag === "circle"), "the sun arc plots the day's events");
+  delete globalThis.document;
 });
