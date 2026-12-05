@@ -181,6 +181,45 @@
     nav button { flex: 1; max-width: 10rem; background: transparent; color: var(--text); }
     nav button[aria-current=page] { background: var(--primary); color: var(--on-primary); }
     #version { display: block; text-align: center; color: var(--support); margin-top: 2rem; }
+
+    /* ---- read views for a day (views.js) ---- */
+    .modes { display: flex; gap: .4rem; overflow-x: auto; padding: .1rem 0 .75rem; margin: 0 -.1rem; scrollbar-width: none; }
+    .modes::-webkit-scrollbar { display: none; }
+    .modes button { flex: none; min-height: 2.5rem; }
+    .modes button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
+    .view { text-align: left; }
+    .view time { color: var(--support); font-variant-numeric: tabular-nums; }
+    .view b.red { color: var(--red); }
+    .view .chip { display: inline-block; border: 1px solid var(--line); border-radius: 1rem; padding: 0 .55rem; margin: 0 .25rem .25rem 0; background: var(--card); font-size: .9rem; }
+    .view .ents { list-style: none; padding: 0; margin: .15rem 0; }
+    .view .ents li { padding: .1rem 0; }
+    /* 2 timeline */
+    .v-timeline { list-style: none; margin: 0; padding: 0 0 0 1.1rem; border-left: 2px solid var(--line); }
+    .tl-hour { position: relative; margin: 0 0 1rem; }
+    .tl-hour::before { content: ""; position: absolute; left: -1.62rem; top: .35rem; width: .75rem; height: .75rem; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px var(--bg); }
+    .tl-h { font-weight: 700; color: var(--primary); }
+    .tl-hour ul { list-style: none; margin: .25rem 0 0; padding: 0; }
+    .tl-ev { padding: .15rem 0 .15rem .6rem; border-left: 3px solid var(--line); margin: .2rem 0; }
+    .tl-ev.k-list { border-color: var(--accent); }
+    .tl-ev.k-rolls, .tl-ev.k-cards, .tl-ev.k-count { border-color: var(--primary); }
+    .tl-ev.k-sun { border-color: #E8A33D; color: var(--support); font-style: italic; }
+    /* card: one dense, themed card for the day */
+    .v-card { background: var(--card); border: 1px solid var(--line); border-radius: .7rem; overflow: hidden; font-size: .88rem; line-height: 1.4; }
+    .cd-h { background: var(--primary); color: var(--on-primary); padding: .45rem .75rem; }
+    .cd-h h2 { margin: 0; font-size: 1.05rem; line-height: 1.25; color: inherit; }
+    .cd-h div { font-size: .74rem; opacity: .92; }
+    .cd-emo { float: right; font-size: 2rem; line-height: 1; margin: .1rem 0 0 .5rem; }
+    .cd-b { padding: .35rem .75rem; }
+    .cs { margin: .4rem 0; }
+    .cs.blank { color: var(--support); font-size: .8rem; }
+    .st { text-transform: uppercase; font-size: .66rem; letter-spacing: .12em; color: var(--primary); margin-right: .45rem; }
+    .c i { font-style: normal; font-weight: 700; margin-right: .2rem; }
+    .c + .c::before { content: " · "; color: var(--support); }
+    .e time { color: var(--support); font-size: .76rem; }
+    .e + .e::before { content: " · "; color: var(--support); }
+    .cd-f { border-top: 1px dashed var(--line); padding: .4rem .75rem .5rem; color: var(--support); font-size: .72rem; overflow-wrap: anywhere; }
+    .cd-f i { font-style: normal; font-weight: 700; }
+    .cd-bars { float: right; display: flex; gap: 1px; height: 1.5rem; margin: 0 0 0 .5rem; } .cd-bars i { background: var(--support); display: block; }
   </style>
   <meta name="theme-color" content="#111111">
   <link rel="icon" href="/deckard/icon.svg" type="image/svg+xml">
@@ -192,7 +231,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-05T13:35:51Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-05T20:48:18Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

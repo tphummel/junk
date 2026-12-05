@@ -5,7 +5,7 @@ import { EMOJI } from "./emoji.js";
 import { sunTimes } from "./sky.js";
 
 export const APP = "deckard";
-export const FORMAT = 16; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on; 16: counter items (older backups still import)
+export const FORMAT = 17; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on; 16: counter items; 17: a card notes the format it was made under (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -38,7 +38,7 @@ export const inputKind = (type) => (INPUT_TYPED.has(type) ? "typed" : INPUT_NOT_
 /** An edit that changes a field by more than this many characters at once (a paste, a cut, an autofill) is not counted as typing. */
 export const TYPED_MAX_DELTA = 20;
 /** Cards older than this many days are read-only until unlocked. */
-export const LOCK_DAYS = 15;
+export const LOCK_DAYS = 3;
 /**
  * Where a card's content originally came from. It travels with the card through exports and imports.
  * "imported" is the fallback for a card that arrives with content and no provenance at all.
@@ -121,7 +121,7 @@ export const TYPES = {
  * @typedef {{ at: number, offset: number, loc: Loc, zone?: string, abbr?: string, dst?: boolean }} Checkpoint an extra location noted on a card on request (when you land somewhere new): when, the time zone then, and where. The card's first location is never replaced.
  * @typedef {{ added: number, deleted: number, ms: number, lastAt?: number }} Typing characters typed and deleted, the time spent typing, and when the last typing edit was
  * @typedef {{ at: number, via: "backup" | "card", source?: keyof typeof ORIGINS }} ImportLayer one import of a card: when, from what kind of file, and what the file said its source was
- * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number>, stampId?: string, place?: Place, device?: Device, checkpoints?: Checkpoint[] }} Meta card metadata: bookkeeping about how the card was used, never an edit
+ * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number>, stampId?: string, place?: Place, device?: Device, checkpoints?: Checkpoint[], format?: number }} Meta card metadata: bookkeeping about how the card was used, never an edit
  * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, stamp: Stamp, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta, uuid: string, starred: boolean, starredAt?: number, emoji?: string }} Day
  */
 
@@ -155,7 +155,7 @@ export const DEFAULT_STAMP = {
 /** Whole days from `a` to `b` (YYYY-MM-DD keys). @param {string} a @param {string} b */
 export const daysBetween = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / DAY_MS);
 
-/** Is a card too old to edit without unlocking? The 15th day back is still open; the 16th is locked. @param {string} key @param {string} today */
+/** Is a card too old to edit without unlocking? The 3rd day back is still open; the 4th is locked. @param {string} key @param {string} today */
 export const isLocked = (key, today) => daysBetween(key, today) > LOCK_DAYS;
 
 /** Item types that offer a list of options. @param {string} type */
@@ -271,7 +271,7 @@ export const allItems = (t) => t.sections.flatMap((s) => s.items);
 
 /** A blank day made from a stamp at a moment. @param {string} key @param {Stamp} stamp @param {number} now @param {number} offset @returns {Day} */
 export function makeDay(key, stamp, now, offset) {
-  return withStamp({ id: key, date: key, uuid: uid(), createdAt: now, offset, updatedAt: now, stamp, values: {}, log: [], meta: { views: 0, interactions: {} }, starred: false }, stamp);
+  return withStamp({ id: key, date: key, uuid: uid(), createdAt: now, offset, updatedAt: now, stamp, values: {}, log: [], meta: { views: 0, interactions: {}, format: FORMAT }, starred: false }, stamp);
 }
 
 /**
@@ -699,6 +699,7 @@ export function normalizeDay(d, fallbackStamp = null, source = undefined) {
   }
   const device = makeDevice(d.meta?.device);
   if (device) meta.device = device;
+  if (Number.isInteger(d.meta?.format) && d.meta.format >= 1 && d.meta.format <= FORMAT) meta.format = d.meta.format; // never made up for a card that did not say
   const checkpoints = mergeCheckpoints((Array.isArray(d.meta?.checkpoints) ? d.meta.checkpoints : []).map(normalizeCheckpoint).filter((c) => c !== null), []);
   if (checkpoints.length) meta.checkpoints = checkpoints;
   // The card's own provenance wins, then the file's `source` (how a Notion-shaped file says where its cards came from); failing both,
@@ -761,6 +762,7 @@ export function mergeDays(current, incoming) {
     const typing = ta || tb ? { added: most(ta?.added, tb?.added), deleted: most(ta?.deleted, tb?.deleted), ms: most(ta?.ms, tb?.ms), ...(ta?.lastAt || tb?.lastAt ? { lastAt: most(ta?.lastAt, tb?.lastAt) } : {}) } : undefined;
     const place = winner.meta.place ?? (winner === d ? have : d).meta.place; // where the card's day was spent travels with the card; keep whichever copy has it
     const device = winner.meta.device ?? (winner === d ? have : d).meta.device; // like the place: the device the card was first edited on travels with it
+    const format = Math.min(...[have.meta.format, d.meta.format].filter((n) => n !== undefined)); // the oldest format either copy was made under
     const checkpoints = mergeCheckpoints(have.meta.checkpoints, d.meta.checkpoints); // every checkpoint from either copy
     // Who a card is does not depend on which copy has the later edit. The uuid and emoji come from the copy made first (the smaller one on a
     // tie), so every device settles on the same ones; the star comes from whichever copy set it last.
@@ -771,7 +773,7 @@ export function mergeDays(current, incoming) {
     const starred = starSetHave === starSetThen ? have.starred || d.starred : starSetHave > starSetThen ? have.starred : d.starred;
     const starredAt = Math.max(starSetHave, starSetThen);
     const identity = { uuid: older ? older.uuid : smaller(have.uuid, d.uuid), starred, ...(starredAt ? { starredAt } : {}), ...(emoji ? { emoji } : {}) };
-    map.set(d.id, { ...winner, ...identity, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) , ...(winner.meta.stampId ? { stampId: winner.meta.stampId } : {}) , ...(place ? { place } : {}) , ...(device ? { device } : {}) , ...(checkpoints.length ? { checkpoints } : {}) } });
+    map.set(d.id, { ...winner, ...identity, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) , ...(winner.meta.stampId ? { stampId: winner.meta.stampId } : {}) , ...(place ? { place } : {}) , ...(device ? { device } : {}) , ...(Number.isFinite(format) ? { format } : {}) , ...(checkpoints.length ? { checkpoints } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
