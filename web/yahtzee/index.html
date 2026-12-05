@@ -12,10 +12,10 @@
   <link rel="apple-touch-icon" href="/yahtzee/apple-touch-icon.png">
   <style>
     :root { --bg:#fafafa; --fg:#222; --muted:#777; --line:#ccc; --accent:#2a6; --card:#fff;
-      --die-fg:#000; --die-edge:#222; --die-empty:#999; --accent-edge:#14452b; }
+      --die-face:#f1c744; --die-edge:#a8872a; --die-pip:#000; --die-empty:#999; }
     @media (prefers-color-scheme: dark) {
       :root { --bg:#161616; --fg:#e8e8e8; --muted:#999; --line:#444; --accent:#4c8; --card:#202020;
-        --die-fg:#fff; --die-edge:#fff; --die-empty:#777; --accent-edge:#a8ffd0; }
+        --die-face:#f5cd4c; --die-edge:#a8872a; --die-pip:#000; --die-empty:#777; }
     }
     * { box-sizing: border-box; }
     body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui, sans-serif; }
@@ -25,28 +25,26 @@
     button:disabled { opacity:.4; cursor:default; }
     button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
     .dice { display:flex; gap:8px; justify-content:space-between; margin:12px 0; }
-    .dice { perspective:600px; }
-    .die { flex:1; font-size:clamp(3.8rem, 17vw, 6rem); line-height:1.1; padding:0; text-align:center; position:relative;
-      background:none; border:0; border-radius:0; color:var(--die-fg); transition:transform .15s, color .15s; }
+    .dice { gap:clamp(6px, 2vw, 12px); }
+    .die { flex:1; max-width:110px; aspect-ratio:1; padding:clamp(8px, 3vw, 14px); position:relative;
+      display:grid; grid-template:repeat(3, 1fr) / repeat(3, 1fr); place-items:center;
+      background:var(--die-face); border:0; border-radius:22%; box-shadow:0 5px 0 var(--die-edge), 0 8px 12px rgba(0,0,0,.3);
+      transition:transform .15s, box-shadow .15s; }
     .die:disabled { opacity:1; }
-    .die::after { content:''; position:absolute; left:18%; right:18%; bottom:2px; height:5px; border-radius:3px; background:var(--accent); opacity:0; transition:opacity .15s; }
-    .die.held { color:var(--accent); transform:translateY(-6px); }
-    .die.held::after { opacity:1; }
-    .die.empty { color:var(--die-empty); }
-    .die.rolling { animation:tumble .42s ease-in-out infinite; }
-    .die.rolling:nth-child(2n) { animation-direction:reverse; animation-duration:.5s; }
-    .die.land { animation:land .5s cubic-bezier(.2,1.6,.4,1); }
-    @keyframes tumble {
-      0%   { transform:translateY(0) rotate(-14deg) scale(1); }
-      25%  { transform:translateY(-18px) rotate(12deg) scale(1.08); }
-      50%  { transform:translateY(0) rotate(-8deg) scale(1); }
-      75%  { transform:translateY(-10px) rotate(16deg) scale(1.05); }
-      100% { transform:translateY(0) rotate(-14deg) scale(1); }
+    .pip { width:78%; aspect-ratio:1; border-radius:50%; background:var(--die-pip); }
+    .p1{grid-area:1/1}.p2{grid-area:1/3}.p3{grid-area:2/1}.p4{grid-area:2/2}.p5{grid-area:2/3}.p6{grid-area:3/1}.p7{grid-area:3/3}.p8{grid-area:1/2}.p9{grid-area:3/2}
+    .die.held { transform:translateY(-8px); box-shadow:0 5px 0 var(--die-edge), 0 0 0 4px var(--accent), 0 12px 14px rgba(0,0,0,.3); }
+    .die.empty { background:transparent; border:2px dashed var(--die-empty); box-shadow:none; }
+    .die.rolling { animation:spin .55s linear infinite; }
+    .die.land { animation:land .6s cubic-bezier(.2,.9,.3,1.2); }
+    @keyframes spin {
+      from { transform:rotate(0) scale(1.05); }
+      50%  { transform:rotate(180deg) scale(1.15); }
+      to   { transform:rotate(360deg) scale(1.05); }
     }
     @keyframes land {
-      0%   { transform:translateY(-26px) rotate(-20deg) scale(1.25) }
-      55%  { transform:translateY(2px) rotate(3deg) scale(.94); }
-      100% { transform:translateY(0) rotate(0) scale(1); }
+      from { transform:rotate(300deg) scale(1.2); }
+      to   { transform:rotate(0) scale(1); }
     }
     @media (prefers-reduced-motion: reduce) { .die.rolling, .die.land { animation:none; } }
     .bar { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
@@ -212,14 +210,18 @@ function downloadJson() {
 // the roll is committed at once; the animation only reveals it one die at a time
 let anim = null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const randFace = () => FACES[1 + Math.floor(Math.random() * 6)];
+const PIPS = [[], [3], [0, 6], [0, 3, 6], [0, 1, 5, 6], [0, 1, 3, 5, 6], [0, 1, 2, 4, 5, 6]];
+// pip slots: p1 top-left, p2 top-right, p3 mid-left, p4 center, p5 mid-right, p6 bottom-left, p7 bottom-right
+const PIP_SLOT = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
+const pipsHtml = (d) => (PIPS[d] || []).map((k) => `<span class="pip ${PIP_SLOT[k]}"></span>`).join('');
+const randFace = () => 1 + Math.floor(Math.random() * 6);
 
 async function reveal(indices) {
   if (!indices.length || matchMedia('(prefers-reduced-motion: reduce)').matches) { render(); return; }
   const me = (anim = { pending: new Set(indices) });
   render();
   const flicker = setInterval(() => {
-    document.querySelectorAll('.die.rolling').forEach((el) => { el.textContent = randFace(); });
+    document.querySelectorAll('.die.rolling').forEach((el) => { el.innerHTML = pipsHtml(randFace()); });
   }, 80);
   for (const i of indices) {
     await sleep(450);
@@ -227,7 +229,7 @@ async function reveal(indices) {
     me.pending.delete(i);
     const el = document.querySelector(`[data-die="${i}"]`);
     if (el) {
-      el.textContent = FACES[game.dice[i]];
+      el.innerHTML = pipsHtml(game.dice[i]);
       el.classList.remove('rolling');
       el.classList.add('land');
       el.setAttribute('aria-label', `Die ${i + 1}: ${game.dice[i]}`);
@@ -271,7 +273,7 @@ function renderDice() {
     const can = game.rolls > 0 && game.rolls < 3;
     const rolling = anim && anim.pending.has(i);
     out.push(`<button class="die ${d ? '' : 'empty'} ${held[i] ? 'held' : ''} ${rolling ? 'rolling' : ''}" data-die="${i}" ` +
-      `aria-pressed="${held[i]}" aria-label="Die ${i + 1}: ${rolling ? 'rolling' : d || 'not rolled'}" ${can && !anim ? '' : 'disabled'}>${rolling ? randFace() : FACES[d] || '⚀'}</button>`);
+      `aria-pressed="${held[i]}" aria-label="Die ${i + 1}: ${rolling ? 'rolling' : d || 'not rolled'}" ${can && !anim ? '' : 'disabled'}>${rolling ? pipsHtml(randFace()) : pipsHtml(d)}</button>`);
   }
   return `<div class="dice">${out.join('')}</div>`;
 }
