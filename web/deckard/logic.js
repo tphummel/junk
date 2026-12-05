@@ -5,7 +5,7 @@ import { EMOJI } from "./emoji.js";
 import { sunTimes } from "./sky.js";
 
 export const APP = "deckard";
-export const FORMAT = 16; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on; 16: scale and counter items (older backups still import)
+export const FORMAT = 16; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on; 16: counter items (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -81,8 +81,6 @@ export const UNLOCK_MS = 15 * 60000;
 export const isUnlocked = (until, now) => now < until;
 export const DEFAULT_SIDES = 6;
 export const MAX_SIDES = 100;
-export const DEFAULT_SCALE = 10; // a scale item goes from 1 up to its max, which can be 2 to 10
-export const MAX_SCALE = 10;
 
 /** What is counted per card (counts only, never what was touched): times shown, taps, scroll gestures, key presses, inputs, focuses, pastes, copies. */
 export const INTERACTIONS = {
@@ -107,13 +105,12 @@ export const TYPES = {
   tags: "Multi select, add options as you go",
   dice: "Dice roll fidget",
   deal: "Card deal fidget",
-  scale: "Scale (a slider from 1 to 10, noted through the day)",
   counter: "Counter (tap to count)",
   note: "Reference note",
 };
 
 /**
- * @typedef {{ id: string, type: keyof typeof TYPES, label: string, choices?: string[], text?: string, sides?: number, max?: number }} Item
+ * @typedef {{ id: string, type: keyof typeof TYPES, label: string, choices?: string[], text?: string, sides?: number }} Item
  * @typedef {{ id: string, title: string, items: Item[] }} Section
  * @typedef {{ sections: Section[] }} Stamp
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
@@ -223,7 +220,7 @@ function hash53(str) {
  * @param {Stamp} stamp
  */
 export function stampId(stamp) {
-  const canon = JSON.stringify(stamp.sections.map((s) => [s.id, s.title, s.items.map((i) => [i.id, i.type, i.label, i.choices ?? null, i.text ?? null, i.sides ?? null, ...(i.max == null ? [] : [i.max])])]));
+  const canon = JSON.stringify(stamp.sections.map((s) => [s.id, s.title, s.items.map((i) => [i.id, i.type, i.label, i.choices ?? null, i.text ?? null, i.sides ?? null])]));
   return hash53(canon).toString(16).padStart(14, "0").slice(-12);
 }
 
@@ -261,7 +258,6 @@ export function normalizeStamp(t) {
       const item = { id: freshId(it.id), type: it.type, label: str(it.label) };
       if (hasChoices(it.type)) item.choices = parseChoices((Array.isArray(it.choices) ? it.choices : []).filter((c) => typeof c === "string").join("\n"));
       if (it.type === "dice") item.sides = Number.isInteger(it.sides) && it.sides >= 2 && it.sides <= MAX_SIDES ? it.sides : DEFAULT_SIDES;
-      if (it.type === "scale") item.max = Number.isInteger(it.max) && it.max >= 2 && it.max <= MAX_SCALE ? it.max : DEFAULT_SCALE;
       if (it.type === "note") item.text = typeof it.text === "string" ? it.text : "";
       items.push(item);
     }
@@ -311,7 +307,7 @@ function fits(item, v) {
     case "checkbox": return typeof v === "boolean";
     case "single": case "pick": return typeof v === "string";
     case "multi": case "tags": return Array.isArray(v) && v.every((x) => typeof x === "string");
-    case "entries": case "dice": case "deal": case "scale": case "counter": return Array.isArray(v);
+    case "entries": case "dice": case "deal": case "counter": return Array.isArray(v);
     default: return false;
   }
 }
@@ -320,7 +316,7 @@ function fits(item, v) {
 export function getValue(day, item) {
   const v = day.values[item.id];
   if (v !== undefined && fits(item, v)) return v;
-  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "tags" || item.type === "entries" || item.type === "dice" || item.type === "deal" || item.type === "scale" || item.type === "counter" ? [] : "";
+  return item.type === "checkbox" ? false : item.type === "multi" || item.type === "tags" || item.type === "entries" || item.type === "dice" || item.type === "deal" || item.type === "counter" ? [] : "";
 }
 
 /** Has the user put anything in this item? @param {Item} item @param {any} v */
@@ -400,13 +396,6 @@ export function addDeal(day, item, card, now, offset) {
   return logEdit(setValue(day, item.id, [...getValue(day, item), deal], now), item, "add", undefined, deal, now, offset);
 }
 
-/** Note a reading on a scale, with its time: 1 up to the scale's max. Anything else is ignored. @param {Day} day @param {Item} item @param {number} n @param {number} now @param {number} offset @returns {Day} */
-export function addReading(day, item, n, now, offset) {
-  if (item.type !== "scale" || !Number.isInteger(n) || n < 1 || n > (item.max || DEFAULT_SCALE)) return day;
-  const reading = { id: uid(), at: now, offset, n };
-  return logEdit(setValue(day, item.id, [...getValue(day, item), reading], now), item, "add", undefined, reading, now, offset);
-}
-
 /** Count one more on a counter, with its time. @param {Day} day @param {Item} item @param {number} now @param {number} offset @returns {Day} */
 export function addTally(day, item, now, offset) {
   if (item.type !== "counter") return day;
@@ -414,10 +403,10 @@ export function addTally(day, item, now, offset) {
   return logEdit(setValue(day, item.id, [...getValue(day, item), tally], now), item, "add", undefined, tally, now, offset);
 }
 
-/** Take back the latest reading or count (a mis-tap). It is logged as a removal, so the log still shows what happened. Nothing to take back changes nothing. @param {Day} day @param {Item} item @param {number} now @param {number} offset @returns {Day} */
+/** Take back the latest count (a mis-tap). It is logged as a removal, so the log still shows what happened. Nothing to take back changes nothing. @param {Day} day @param {Item} item @param {number} now @param {number} offset @returns {Day} */
 export function undoLast(day, item, now, offset) {
   const last = getValue(day, item).at(-1);
-  return item.type === "scale" || item.type === "counter" ? (last ? removeEntry(day, item, last.id, now, offset) : day) : day;
+  return item.type === "counter" ? (last ? removeEntry(day, item, last.id, now, offset) : day) : day;
 }
 
 /** @param {Day} day @param {Item} item @param {string} entryId @param {number} now @param {number} offset @returns {Day} */
@@ -656,12 +645,6 @@ export function normalizeDay(d, fallbackStamp = null, source = undefined) {
       const sides = item.sides || DEFAULT_SIDES;
       v = v
         .filter((e) => e && Number.isInteger(e.n) && e.n >= 1 && e.n <= sides && Number.isFinite(e.at))
-        .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), n: e.n }));
-    }
-    if (item.type === "scale" && Array.isArray(v)) {
-      const max = item.max || DEFAULT_SCALE;
-      v = v
-        .filter((e) => e && Number.isInteger(e.n) && e.n >= 1 && e.n <= max && Number.isFinite(e.at))
         .map((e) => ({ id: typeof e.id === "string" && e.id ? e.id : uid(), at: e.at, offset: num(e.offset, 0), n: e.n }));
     }
     if (item.type === "counter" && Array.isArray(v)) {
@@ -924,9 +907,6 @@ function cardReadable(day, fmt) {
           break;
         case "dice":
           blocks.push(`${bold(`${name} (d${item.sides || DEFAULT_SIDES})`)}\n${v.length ? v.map((/** @type {{ at: number, offset: number, n: number }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}${md ? " ·" : " "} ${r.n}`).join("\n") : none}`);
-          break;
-        case "scale":
-          blocks.push(`${bold(`${name} (1 to ${item.max || DEFAULT_SCALE})`)}\n${v.length ? v.map((/** @type {{ at: number, offset: number, n: number }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}${md ? " ·" : " "} ${r.n}`).join("\n") : none}`);
           break;
         case "counter":
           blocks.push(`${bold(`${name}: ${v.length}`)}${v.length ? "\n" + v.map((/** @type {{ at: number, offset: number }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}`).join("\n") : ""}`);

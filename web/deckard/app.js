@@ -1,7 +1,7 @@
 // Deckard UI: one blank card per day built from your stamp, made the first time the app notices the date has changed. Data stays in this browser (ADR 0011):
 // days in IndexedDB, stamp and reminder state in localStorage, all keys prefixed "deckard:".
 import {
-  cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, DEFAULT_SCALE, MAX_SCALE, MAX_SIDES, TYPES, addReading, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
+  cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
   INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
   parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
@@ -328,9 +328,8 @@ const snip = (/** @type {string} */ t) => (t.length > 80 ? t.slice(0, 80) + "…
 /** One line describing a logged edit. @param {import("./logic.js").Edit} e */
 function describe(e) {
   if (e.kind === "add" && e.type === "dice") return `rolled ${e.value?.n}`;
-  if (e.kind === "add" && e.type === "scale") return `noted ${e.value?.n}`;
   if (e.kind === "add" && e.type === "counter") return "counted one";
-  if (e.kind === "remove" && (e.type === "scale" || e.type === "counter")) return e.type === "scale" ? `took back the ${e.prev?.n}` : "took back the last count";
+  if (e.kind === "remove" && e.type === "counter") return "took back the last count";
   if (e.kind === "add" && e.type === "deal") return isCard(e.value?.card) ? `dealt the ${cardName(e.value.card)} (${cardFace(e.value.card)})` : "dealt a card";
   if (e.kind === "update") return `changed “${snip(e.prev?.text || "")}” to “${snip(e.value?.text || "")}”`;
   if (e.kind === "add") return `added “${snip(e.value?.text || "")}”`;
@@ -614,34 +613,6 @@ function renderDeal(item) {
   return h("div", { class: "item" }, h("div", { class: "label" }, label(item)), h("div", { class: "row dice" }, card, count), said, recent);
 }
 
-/** A scale: slide to a number, then press Note to save it as a reading with its time (so brushing the slider while scrolling saves nothing), so a day can show a curve. @param {import("./logic.js").Item} item */
-function renderScale(item) {
-  const max = item.max || DEFAULT_SCALE;
-  const said = h("span", { class: "sr", role: "status" });
-  const box = h("div", { class: "item" });
-  const draw = () => {
-    const all = getValue(currentDay(), item);
-    const last = all.at(-1);
-    const slider = h("input", { type: "range", min: "1", max: String(max), step: "1", value: String(last?.n ?? Math.ceil(max / 2)), "aria-label": label(item) });
-    const shown = h("output", { class: "val" }, slider.value);
-    const note = h("button", { type: "button" }, `Note ${slider.value}`);
-    slider.addEventListener("input", () => { shown.textContent = slider.value; note.textContent = `Note ${slider.value}`; });
-    note.addEventListener("click", () => {
-      userEdit(addReading(currentDay(), item, Number(slider.value), Date.now(), offsetNow()), true);
-      said.textContent = `Noted ${slider.value}`;
-      draw();
-    });
-    const undo = () => { userEdit(undoLast(currentDay(), item, Date.now(), offsetNow()), true); said.textContent = "Took back the last reading"; draw(); };
-    box.replaceChildren(h("div", { class: "label" }, label(item)),
-      h("div", { class: "row scale" }, slider, shown, note),
-      h("div", { class: "rolls" }, ...all.slice(-12).reverse().map((r) => h("span", { class: "roll" }, h("b", {}, String(r.n)), " ", h("time", {}, fmtClock(r)))),
-        last && h("button", { class: "ghost small", type: "button", onclick: undo }, "Undo last")),
-      h("span", { class: "muted" }, all.length ? `${plural(all.length, "reading")} today, 1 to ${max}` : `Slide to a number from 1 to ${max}, then press Note`), said);
-  };
-  draw();
-  return box;
-}
-
 /** A counter: each tap counts one, with its time. The minus takes back the latest tap. @param {import("./logic.js").Item} item */
 function renderCounter(item) {
   const said = h("span", { class: "sr", role: "status" });
@@ -688,7 +659,6 @@ function renderItem(item) {
     case "multi": case "tags": return renderMulti(item);
     case "dice": return renderDice(item);
     case "deal": return renderDeal(item);
-    case "scale": return renderScale(item);
     case "counter": return renderCounter(item);
     case "entries": {
       const box = h("div", { class: "item" });
@@ -906,15 +876,12 @@ function renderStamp() {
             if (hasChoices(it.type) && !it.choices) it.choices = [];
             if (it.type === "note" && it.text == null) it.text = "";
             if (it.type === "dice" && !it.sides) it.sides = DEFAULT_SIDES;
-            if (it.type === "scale" && !it.max) it.max = DEFAULT_SCALE;
             change();
           } }, Object.entries(TYPES).map(([v, n]) => h("option", { value: v, selected: v === it.type }, n)))),
         hasChoices(it.type) && h("textarea", { "aria-label": it.type === "tags" || it.type === "pick" ? "Starting options, one per line" : "Choices, one per line", placeholder: it.type === "tags" || it.type === "pick" ? "Starting options, one per line (you can add more from the card)" : "Choices, one per line", value: (it.choices || []).join("\n"),
           oninput: (/** @type {any} */ e) => { it.choices = parseChoices(e.target.value); change(false); } }),
         it.type === "dice" && h("label", { class: "muted" }, "Sides ", h("input", { type: "number", min: 2, max: MAX_SIDES, step: 1, value: it.sides || DEFAULT_SIDES, style: "width:5rem",
           oninput: (/** @type {any} */ e) => { const n = Math.round(Number(e.target.value)); if (n >= 2 && n <= MAX_SIDES) { it.sides = n; change(false); } } })),
-        it.type === "scale" && h("label", { class: "muted" }, "Highest number ", h("input", { type: "number", min: 2, max: MAX_SCALE, step: 1, value: it.max || DEFAULT_SCALE, style: "width:5rem",
-          oninput: (/** @type {any} */ e) => { const n = Math.round(Number(e.target.value)); if (n >= 2 && n <= MAX_SCALE) { it.max = n; change(false); } } })),
         it.type === "note" && h("textarea", { "aria-label": "Reference text", placeholder: "Reference text shown on every day", value: it.text || "",
           oninput: (/** @type {any} */ e) => { it.text = e.target.value; change(false); } }),
         h("div", { class: "row" },
