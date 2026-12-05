@@ -1,6 +1,6 @@
 // Read views for one day card: the same data as the Day tab's edit mode, laid out to be read. Nothing here edits a card or stores anything.
 // `renderView(mode, day, h)` returns the page for a mode; `h` is the app's element builder. Two layouts: the timeline and the card.
-import { ORIGINS, getValue, isFilled, stats } from "./logic.js";
+import { INTERACTIONS, ORIGINS, getValue, inputSummary, isFilled, stats } from "./logic.js";
 import { cardFace, isRed } from "./deck.js";
 import { dateFacts, deviceText, locText, zoneText } from "./sky.js";
 
@@ -84,6 +84,8 @@ function events(day, rd) {
 /** @param {import("./logic.js").Day} day */
 const factsOf = (day) => dateFacts(day.id, day.loc, day.meta.place);
 /** The offset to show a card's times in. @param {import("./logic.js").Day} day */
+/** "UTC-5" or "UTC+5:30" for an offset in minutes. @param {number} m */
+const utc = (m) => `UTC${m < 0 ? "-" : "+"}${Math.floor(Math.abs(m) / 60)}${Math.abs(m) % 60 ? ":" + two(Math.abs(m) % 60) : ""}`;
 const offsetOf = (day) => day.meta.place?.offset ?? day.log[0]?.offset ?? day.offset;
 
 /** A card face as a small colored mark. @param {any} h @param {string} c */
@@ -148,6 +150,9 @@ function card(h, day, rd) {
   const bars = (day.uuid.replace(/-/g, "").match(/.{1,2}/g) ?? []).map((x) => 1 + (parseInt(x, 16) % 3));
   const when = (/** @type {number} */ at) => new Date(at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
   const created = when(day.createdAt);
+  const activity = Object.entries(INTERACTIONS).filter(([k]) => day.meta.interactions[k]).map(([k, name]) => `${day.meta.interactions[k].toLocaleString()} ${name}`);
+  const ty = day.meta.typing;
+  const inputs = inputSummary(day.meta.inputTypes);
   return h("article", { class: "view v-card" },
     h("header", { class: "cd-h" }, day.emoji && h("span", { class: "cd-emo" }, day.emoji), h("h2", {}, longDate(day.id)), h("div", {}, sky), h("div", {}, nums)),
     h("div", { class: "cd-b" },
@@ -161,6 +166,10 @@ function card(h, day, rd) {
       day.meta.device ? [" · ", h("i", {}, "Device"), ` ${deviceText(day.meta.device)}`] : null,
       day.loc ? [" · ", h("i", {}, "First edit at"), ` ${locText(day.loc)}`] : null,
       day.meta.checkpoints?.length ? ` · ${plural(day.meta.checkpoints.length, "checkpoint")}` : null,
+      activity.length ? [" · ", h("i", {}, "Activity"), ` ${activity.join(", ")}`] : null,
+      day.meta.scrollPx || ty ? [" · ", h("i", {}, "Attention"), " ", [day.meta.scrollPx && `scrolled ${day.meta.scrollPx.toLocaleString()} px`, ty && `typed ${ty.added.toLocaleString()}, deleted ${ty.deleted.toLocaleString()}${ty.ms >= 1000 ? ` in ${span(ty.ms)}` : ""}`].filter(Boolean).join(", ")] : null,
+      inputs.length ? [" · ", h("i", {}, "Input"), ` ${inputs.join(", ")}`] : null,
+      [" · ", h("i", {}, "UTC offset"), ` ${utc(day.offset)}`],
       " · ", h("i", {}, "Stamp"), ` ${day.meta.stampId ?? ""} · `, h("i", {}, "Id"), ` ${day.uuid}`));
 }
 

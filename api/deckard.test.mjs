@@ -1492,6 +1492,9 @@ test("read views: edit, then the timeline and the card, which show everything on
   assert.ok(card.includes("7 edits") || card.includes("edits"), "the numbers");
   assert.ok(card.includes("last edited") && card.includes(`${d.log.length} edit events`), "last edit and the log size at the foot");
   assert.ok(!card.includes("Imports"), "no import trail on a card that was never imported");
+  assert.ok(card.includes("UTC-5"), "the card's UTC offset at the foot");
+  const busy = text(renderView("card", { ...d, meta: { ...d.meta, interactions: { taps: 3 }, scrollPx: 1234, typing: { added: 50, deleted: 5, ms: 120000 }, inputTypes: { insertText: 4 } } }, h));
+  assert.ok(busy.includes("scrolled 1,234 px") && busy.includes("typed 50, deleted 5 in 2m") && busy.includes("3 taps"), "activity and attention at the foot");
   const imp = text(renderView("card", { ...d, meta: { ...d.meta, lastViewedAt: T + 9000, imports: [{ at: T + 8000, via: "backup", source: "day-of" }] } }, h));
   assert.ok(/viewed \d+ times?, last/.test(imp) && imp.includes("Imports") && imp.includes("backup file"), "last view and the import trail at the foot");
 });
