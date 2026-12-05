@@ -1490,4 +1490,8 @@ test("read views: edit, then the timeline and the card, which show everything on
   assert.ok(card.includes("Unfilled") && /Blank/.test(card), "blank items listed once");
   assert.ok(card.includes(d.uuid) && card.includes(d.meta.stampId), "the card's id and stamp id");
   assert.ok(card.includes("7 edits") || card.includes("edits"), "the numbers");
+  assert.ok(card.includes("last edited") && card.includes(`${d.log.length} edit events`), "last edit and the log size at the foot");
+  assert.ok(!card.includes("Imports"), "no import trail on a card that was never imported");
+  const imp = text(renderView("card", { ...d, meta: { ...d.meta, lastViewedAt: T + 9000, imports: [{ at: T + 8000, via: "backup", source: "day-of" }] } }, h));
+  assert.ok(/viewed \d+ times?, last/.test(imp) && imp.includes("Imports") && imp.includes("backup file"), "last view and the import trail at the foot");
 });

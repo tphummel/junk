@@ -146,14 +146,18 @@ function card(h, day, rd) {
           : m.kind === "cards" ? value(h, m) : m.kind === "chips" ? plain(m) : plain(m));
   const blank = all.filter((m) => !m.filled);
   const bars = (day.uuid.replace(/-/g, "").match(/.{1,2}/g) ?? []).map((x) => 1 + (parseInt(x, 16) % 3));
-  const created = new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+  const when = (/** @type {number} */ at) => new Date(at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+  const created = when(day.createdAt);
   return h("article", { class: "view v-card" },
     h("header", { class: "cd-h" }, day.emoji && h("span", { class: "cd-emo" }, day.emoji), h("h2", {}, longDate(day.id)), h("div", {}, sky), h("div", {}, nums)),
     h("div", { class: "cd-b" },
       rd.map((sec) => { const parts = sec.parts.filter((m) => m.filled); return parts.length ? h("p", { class: "cs" }, sec.title && h("b", { class: "st" }, sec.title), parts.map(cell)) : null; }),
       blank.length ? h("p", { class: "cs blank" }, h("b", { class: "st" }, "Blank"), blank.map((m) => m.label).join(" · ")) : null),
     h("footer", { class: "cd-f" }, h("span", { class: "cd-bars", "aria-hidden": "true" }, bars.map((w) => h("i", { style: `width:${w}px` }))),
-      h("i", {}, "Card"), ` ${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"} · created ${created} · viewed ${plural(day.meta.views, "time")}`,
+      h("i", {}, "Card"), ` ${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"} · created ${created}`,
+      day.log.length ? ` · last edited ${when(day.updatedAt)} · ${plural(day.log.length, "edit event")}` : null,
+      ` · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${when(day.meta.lastViewedAt)}` : ""}`,
+      day.meta.imports?.length ? [" · ", h("i", {}, "Imports"), " ", day.meta.imports.map((l) => `${when(l.at)} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")] : null,
       day.meta.device ? [" · ", h("i", {}, "Device"), ` ${deviceText(day.meta.device)}`] : null,
       day.loc ? [" · ", h("i", {}, "First edit at"), ` ${locText(day.loc)}`] : null,
       day.meta.checkpoints?.length ? ` · ${plural(day.meta.checkpoints.length, "checkpoint")}` : null,
