@@ -2,16 +2,16 @@
 // days in IndexedDB, stamp and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
-  INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
+  INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
   parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { clampMonth, monthLabel, monthOf, monthWeeks, shiftMonth } from "/deckard/calendar.js";
-import { dateFacts, dayPart, describeCheckpoint, describeFacts, distanceKm, distanceText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
+import { dateFacts, dayPart, describeCheckpoint, describeFacts, deviceText, distanceKm, distanceText, locText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
 
 const DAY = 86400000;
 const LEGACY_STAMP_KEYS = ["deckard:schema", "deckard:template"]; // where the stamp was saved before it got its current name
-const KEY = { stamp: "deckard:stamp", last: "deckard:lastBackupAt", remind: "deckard:remindAfter" };
+const KEY = { device: "deckard:deviceName", stamp: "deckard:stamp", last: "deckard:lastBackupAt", remind: "deckard:remindAfter" };
 
 /** @param {() => any} fn @param {any} [dflt] */
 const safe = (fn, dflt = null) => { try { return fn(); } catch { return dflt; } };
@@ -184,7 +184,7 @@ async function locate(id) {
   const perm = await navigator.permissions?.query({ name: "geolocation" }).catch(() => null);
   if (perm?.state === "denied") return;
   navigator.geolocation.getCurrentPosition((pos) => {
-    const loc = makeLoc(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+    const loc = makeLoc(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.altitude, pos.coords.speed);
     const day = state.days.get(id);
     if (!loc || !day || day.loc) return;
     const next = withSun(withLoc(day, loc, Date.now())); // with a location, the card's sunrise and sunset can be noted too
@@ -207,7 +207,7 @@ async function checkpoint() {
   if (perm?.state === "denied") return say("Location is turned off for this site. Allow it in the browser's settings for this site, then try again.");
   navigator.geolocation.getCurrentPosition((pos) => {
     const now = Date.now();
-    const cp = makeCheckpoint(now, zoneFacts(now), makeLoc(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy));
+    const cp = makeCheckpoint(now, zoneFacts(now), makeLoc(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.altitude, pos.coords.speed));
     const day = state.days.get(id);
     if (!cp || !day) return say("Could not read a location. Try again.");
     const next = addCheckpoint(day, cp);
@@ -218,13 +218,28 @@ async function checkpoint() {
   }, (err) => say(err.code === 1 ? "Location was declined. Nothing was saved." : "Could not get a location. Try again with a clearer view of the sky or a better signal."), { timeout: 20000, maximumAge: 0 });
 }
 
+/** What this device looks like right now, read from the browser: no prompts, nothing sent anywhere. */
+function deviceContext() {
+  const is = (/** @type {string} */ q) => safe(() => matchMedia(q).matches, false);
+  return {
+    name: lsGet(KEY.device) || undefined,
+    orientation: is("(orientation: portrait)") ? "portrait" : "landscape",
+    app: is("(display-mode: standalone)") || safe(() => /** @type {any} */ (navigator).standalone === true, false),
+    scheme: is("(prefers-color-scheme: dark)") ? "dark" : "light",
+    lang: safe(() => navigator.language, ""),
+    online: safe(() => navigator.onLine, true),
+  };
+}
+
 /** A user edit: store it, and on a card's first edit look up where it happened. @param {import("./logic.js").Day} day @param {boolean} [now] */
 function userEdit(day, now = false) {
   if (locked()) { render(); return; } // an unlock that ran out: show the card locked again (what is saved is kept)
   // The first edit notes the card's time zone and daylight saving status for its date. They come from the device, so no prompt is needed.
   const noted = day.log.length > 0 && !day.meta.place ? withPlace(day, zoneFacts(noonOf(day.id))) : day;
+  // And the device it was written on: its nickname (set under Backup), orientation, Home Screen app or browser, light or dark, language, online.
+  const withDev = day.log.length === 1 ? withDevice(noted, deviceContext()) : noted;
   // It also gets its emoji, picked at random now and never changed after.
-  commit(noted.log.length > 0 && !noted.emoji ? withEmoji(noted, emojiFor(noted.uuid)) : noted, now);
+  commit(withDev.log.length > 0 && !withDev.emoji ? withEmoji(withDev, emojiFor(withDev.uuid)) : withDev, now);
   if (day.log.length > 0 && !day.loc) locate(day.id);
 }
 
@@ -350,12 +365,13 @@ function metaItems(day) {
   const facts = dateFacts(day.id, day.loc, day.meta.place);
   let dateLine = describeFacts(facts, first?.offset ?? day.offset);
   if (facts.sun && first && dateKey(first.at, first.offset) === day.id) dateLine += ` · first edit ${dayPart(facts.sun, first.at)}`;
-  const where = day.loc ? `First edit at ${day.loc.lat}, ${day.loc.lon}${day.loc.acc != null ? ` (±${day.loc.acc} m)` : ""}` : "No location recorded";
+  const where = day.loc ? `First edit at ${locText(day.loc)}` : "No location recorded";
   return [
     h("li", {}, h("b", {}, "Activity: "), activity.length ? activity.join(" · ") : "none yet"),
     h("li", {}, h("b", {}, "Attention: "), `${attention.length ? attention.join(" · ") : "none yet"} (${inTrackingWindow(day.id, state.today) ? `tracked until the end of ${fmtDay(addDays(day.id, TRACK_DAYS), { month: "short", day: "numeric" })}` : "tracking closed"})`),
     h("li", {}, h("b", {}, "Card: "), `${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"}${day.meta.imports?.length ? ` · imported ${plural(day.meta.imports.length, "time")}` : ""} · created ${new Date(day.createdAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} · viewed ${plural(day.meta.views, "time")}${day.meta.lastViewedAt ? `, last ${new Date(day.meta.lastViewedAt + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}` : ""}`),
     h("li", {}, h("b", {}, "Date: "), dateLine),
+    day.meta.device && h("li", {}, h("b", {}, "Device: "), deviceText(day.meta.device)),
     day.meta.imports?.length && h("li", {}, h("b", {}, "Imports: "), day.meta.imports.map((l) => `${new Date(l.at + day.offset * 60000).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (${l.via} file${l.source ? `, ${ORIGINS[l.source]}` : ""})`).join(" → ")),
     h("li", {}, h("b", {}, "Input: "), inputSummary(day.meta.inputTypes).join(" · ") || "none yet"),
     h("li", {}, h("b", {}, "Location: "), where),
@@ -989,7 +1005,7 @@ function renderBackup() {
   return [
     h("h2", {}, "Backup"),
     h("p", { class: "muted" }, "Your cards live only in this browser. Nothing is uploaded; export and import happen on this device."),
-    h("p", { class: "muted" }, "Each card also keeps counts of your taps, scrolls and key presses (never what you touched), and the first time you edit a card Deckard asks your browser for your location and stores it with that card. It stays on this device and appears only in the backup files you export. If you decline, nothing is recorded."),
+    h("p", { class: "muted" }, "Each card also keeps counts of your taps, scrolls and key presses (never what you touched), and the first time you edit a card Deckard asks your browser for your location and stores it, with altitude and speed if your device has them, on that card. It stays on this device and appears only in the backup files you export. If you decline, nothing is recorded."),
     state.message && h("p", { role: "status", class: "banner" }, state.message),
     h("div", { class: "section" },
       h("h3", {}, "Everything"),
@@ -1006,6 +1022,12 @@ function renderBackup() {
         h("button", { class: "ghost", onclick: () => { if (confirm(`Replace ${plural(state.days.size, "day")} on this device with the file's ${p.days.length}?`)) applyImport("replace", useStamp.checked); } }, "Replace"),
         h("button", { class: "ghost", onclick: exportBackup }, "Export current first"),
         h("button", { class: "ghost", onclick: () => { state.pending = null; render(); } }, "Cancel"))),
+    h("div", { class: "section" },
+      h("h3", {}, "This device"),
+      h("p", { class: "muted" }, "An optional nickname, such as iPhone or iPad. A card notes it, with the screen orientation, light or dark mode, language and whether it was online, the first time you edit it. It stays on this device and is not in backups."),
+      h("div", { class: "row" },
+        h("input", { type: "text", maxlength: "40", placeholder: "iPhone", "aria-label": "Device name", value: lsGet(KEY.device) || "",
+          onchange: (/** @type {any} */ e) => { const name = makeDevice({ name: e.target.value })?.name ?? ""; e.target.value = name; lsSet(KEY.device, name); } }))),
     h("div", { class: "section" },
       h("h3", {}, "Stamp only"),
       h("p", { class: "muted" }, `Your current stamp: ${count(state.stamp)}. A stamp file works on any device, and does not count as a backup.`),
