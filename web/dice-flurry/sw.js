@@ -4,6 +4,7 @@ const SCOPE_PATH = '/dice-flurry/';
 
 const PRECACHE = [
   '/dice-flurry/',
+  '/dice-flurry/dice.js',
   '/dice-flurry/manifest.webmanifest',
   '/dice-flurry/icon.svg',
   '/dice-flurry/icon-192.png',

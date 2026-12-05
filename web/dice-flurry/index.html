@@ -70,8 +70,8 @@
     <div id="sums-out" aria-live="polite"></div>
   </section>
 
-  <script>
-    const d6 = () => 1 + Math.floor(Math.random() * 6);
+  <script type="module">
+    import { rollFaces, rollSums } from './dice.js';
 
     function fill(sel, values, selected) {
       for (const v of values) sel.add(new Option(v, v, false, v === selected));
@@ -97,27 +97,18 @@
     }
 
     document.getElementById('roll-dice').addEventListener('click', () => {
-      const counts = new Map();
-      let sum = 0;
-      for (let i = 0; i < 100; i++) { const r = d6(); sum += r; counts.set(r, (counts.get(r) || 0) + 1); }
+      const { counts, sum } = rollFaces(100);
       render(document.getElementById('dice-out'), 1, 6, counts, 100, `100 dice, total ${sum}, mean ${(sum / 100).toFixed(2)} (expected 3.50)`);
     });
 
     document.getElementById('roll-sums').addEventListener('click', () => {
       const dice = Number(diceSel.value), rolls = Number(rollsSel.value);
-      const counts = new Map();
-      let sum = 0;
-      for (let i = 0; i < rolls; i++) {
-        let s = 0;
-        for (let j = 0; j < dice; j++) s += d6();
-        sum += s;
-        counts.set(s, (counts.get(s) || 0) + 1);
-      }
+      const { counts, sum } = rollSums(dice, rolls);
       render(document.getElementById('sums-out'), dice, dice * 6, counts, rolls,
         `${rolls} rolls of ${dice}d6, mean ${(sum / rolls).toFixed(2)} (expected ${(dice * 3.5).toFixed(2)})`);
     });
   </script>
-  <small id="version">2026-12-05T13:19:16Z</small>
+  <small id="version">2026-12-05T13:20:05Z</small>
   <script>
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {
