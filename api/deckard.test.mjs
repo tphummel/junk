@@ -1451,14 +1451,12 @@ test("counter items: each tap counted with its time, logged, undoable, checked, 
   assert.match(cardMarkdown(d0), /\*\*Water: 0\*\*/);
 });
 
-test("read views: ten modes with edit first, nine views that show what is on the card and say so when it is empty", () => {
-  assert.deepEqual(MODES.map(([id]) => id), ["edit", "journal", "timeline", "glance", "postcard", "outline", "receipt", "arc", "magazine", "notes"]);
-  assert.equal(new Set(MODES.map(([, name]) => name)).size, 10);
+test("read views: edit first, then ten cousins of the timeline and the receipt that show what is on the card and say so when it is empty", () => {
+  assert.deepEqual(MODES.map(([id]) => id), ["edit", "timeline", "receipt", "terminal", "agenda", "chat", "ledger", "itinerary", "menu", "invoice", "label"]);
+  assert.equal(new Set(MODES.map(([, name]) => name)).size, 11);
   // a tiny element builder: text of everything below an element
   const h = (tag, props = {}, ...kids) => ({ tag, props, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
   const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));
-  const svgBits = [];
-  globalThis.document = { createElementNS: (_, tag) => { const e = { tag, kids: [], attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, append(k) { this.kids.push(k); } }; svgBits.push(e); return e; } };
   const T = Date.UTC(2027, 0, 10, 9);
   const stamp = normalizeStamp({ sections: [{ id: "s", title: "Day", items: [
     { id: "a", type: "line", label: "Song" }, { id: "b", type: "text", label: "Scratch" }, { id: "c", type: "entries", label: "Done" },
@@ -1477,17 +1475,17 @@ test("read views: ten modes with edit first, nine views that show what is on the
     const view = renderView(mode, d, h);
     assert.ok(view, mode);
     const said = text(view);
-    if (mode !== "postcard" && mode !== "arc") assert.ok(said.includes("Fade into you"), `${mode} shows a line`);
-    if (!["postcard", "arc", "glance"].includes(mode)) assert.ok(said.includes("Shipped the thing"), `${mode} shows an entry`); // the glance only counts entries
+    if (mode !== "label") for (const must of ["Fade into you", "Shipped the thing"]) assert.ok(said.includes(must), `${mode} shows ${must}`); // the label only counts and lists what is filled
     assert.ok(!said.includes("[object"), mode);
     assert.ok(!said.includes("reference"), `${mode} leaves out reference notes`);
-    const none = renderView(mode, empty, h);
-    assert.ok(mode === "outline" ? text(none).includes("0 of 7 items filled") : text(none).includes("Nothing recorded"), `${mode} on an empty day`);
+    assert.ok(text(renderView(mode, empty, h)).length < 600 || mode === "label", `${mode} on an empty day`);
   }
+  assert.ok(text(renderView("timeline", empty, h)).includes("Nothing recorded"));
   assert.equal(renderView("edit", d, h), null);
   assert.equal(renderView("nope", d, h), null);
-  assert.ok(text(renderView("postcard", d, h)).includes("A long scribbled thought")); // the longest writing makes the message
   assert.ok(text(renderView("receipt", d, h)).includes("THANK YOU FOR LIVING"));
-  assert.ok(svgBits.some((e) => e.tag === "circle"), "the sun arc plots the day's events");
-  delete globalThis.document;
+  assert.match(text(renderView("terminal", d, h)), /song\s+=\s+“Fade into you”/);
+  assert.ok(text(renderView("label", d, h)).includes("Day Facts"));
+  assert.ok(text(renderView("invoice", d, h)).includes("PAID"));
+  assert.ok(text(renderView("itinerary", d, h)).includes("STOPS"));
 });

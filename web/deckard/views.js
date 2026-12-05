@@ -1,15 +1,14 @@
 // Read views for one day card: the same data as the Day tab's edit mode, laid out to be read. Nothing here edits a card or stores anything.
-// `renderView(mode, day, h)` returns the page for a mode; `h` is the app's element builder. Nine layouts to try, so each stays small.
-import { getValue, isFilled, stampHue, stats } from "./logic.js";
+// `renderView(mode, day, h)` returns the page for a mode; `h` is the app's element builder. Ten layouts to try, so each stays small.
+import { getValue, isFilled, stats } from "./logic.js";
 import { cardFace, isRed } from "./deck.js";
-import { dateFacts, describeFacts } from "./sky.js";
+import { dateFacts } from "./sky.js";
 
-/** The modes across the top of the day: edit first, then nine ways to read. */
-export const MODES = [["edit", "Edit"], ["journal", "Journal"], ["timeline", "Timeline"], ["glance", "Glance"], ["postcard", "Postcard"], ["outline", "Outline"], ["receipt", "Receipt"], ["arc", "Sun arc"], ["magazine", "Magazine"], ["notes", "Notes"]];
+/** The modes across the top of the day: edit first, then ten ways to read, all cousins of the timeline and the receipt: the day in order, or itemized. */
+export const MODES = [["edit", "Edit"], ["timeline", "Timeline"], ["receipt", "Receipt"], ["terminal", "Terminal"], ["agenda", "Agenda"], ["chat", "Chat"], ["ledger", "Ledger"], ["itinerary", "Itinerary"], ["menu", "Menu"], ["invoice", "Invoice"], ["label", "Label"]];
 
 const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
 const FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
-const MOONS = /** @type {Record<string, string>} */ ({ "new moon": "🌑", "waxing crescent": "🌒", "first quarter": "🌓", "waxing gibbous": "🌔", "full moon": "🌕", "waning gibbous": "🌖", "last quarter": "🌗", "waning crescent": "🌘" });
 
 /** "7:01 AM" for a moment shown at a UTC offset in minutes. @param {number} at @param {number} offset */
 const clock = (at, offset) => {
@@ -84,8 +83,6 @@ function events(day, rd) {
 const factsOf = (day) => dateFacts(day.id, day.loc, day.meta.place);
 /** The offset to show a card's times in. @param {import("./logic.js").Day} day */
 const offsetOf = (day) => day.meta.place?.offset ?? day.log[0]?.offset ?? day.offset;
-/** @param {import("./logic.js").Day} day */
-const moonOf = (day) => MOONS[factsOf(day).moon.name] ?? "🌙";
 
 /** A card face as a small colored mark. @param {any} h @param {string} c */
 const face = (h, c) => h("b", { class: isRed(c) ? "red" : "" }, cardFace(c));
@@ -103,27 +100,7 @@ const entriesOf = (h, m, offset) => h("ul", { class: "ents" }, /** @type {any[]}
 /** A short place name from the card's time zone: "America/Los_Angeles" is "Los Angeles". @param {import("./logic.js").Day} day */
 const placeName = (day) => day.meta.place?.zone?.split("/").pop()?.replace(/_/g, " ") ?? "";
 
-/* ---------- 1. journal: the day as a page of prose ---------- */
-
-/** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
-function journal(h, day, rd) {
-  let drop = true; // the first paragraph of prose gets a drop cap
-  const para = (/** @type {string} */ t) => { const p = h("p", { class: drop ? "drop" : "" }, t); drop = false; return p; };
-  return h("article", { class: "view v-journal" },
-    h("h2", {}, longDate(day.id)),
-    h("p", { class: "lede" }, describeFacts(factsOf(day), offsetOf(day))),
-    rd.map((sec) => {
-      const parts = sec.parts.filter((m) => m.filled);
-      if (!parts.length) return null;
-      return h("section", {}, sec.title && h("h3", {}, sec.title), parts.map((m) => {
-        if (m.kind === "prose") return h("div", {}, h("h4", {}, m.label), (m.text ?? "").split(/\n+/).filter(Boolean).map(para));
-        if (m.kind === "list") return h("div", {}, h("h4", {}, m.label), /** @type {any[]} */ (m.list).map((e) => h("p", {}, h("span", { class: "t" }, clock(e.at, e.offset)), " ", e.text)));
-        return h("p", { class: "jline" }, h("em", {}, m.kind === "check" ? "✓ " + m.label : m.label + " "), m.kind === "check" ? "" : value(h, m));
-      }));
-    }));
-}
-
-/* ---------- 2. timeline: the day in the order it happened ---------- */
+/* ---------- timeline: the day in the order it happened ---------- */
 
 /** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
 function timeline(h, day, rd) {
@@ -144,58 +121,7 @@ function timeline(h, day, rd) {
     h("ul", {}, g.items.map((e) => h("li", { class: "tl-ev k-" + e.kind }, h("time", {}, clock(e.at, e.offset)), " ", h("b", {}, e.label), " ", e.card ? face(h, e.card) : e.text))))));
 }
 
-/* ---------- 3. glance: numbers and chips ---------- */
-
-/** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
-function glance(h, day, rd) {
-  const all = rd.flatMap((s) => s.parts);
-  const filled = all.filter((m) => m.filled);
-  const s = stats(day);
-  const tile = (/** @type {string} */ n, /** @type {string} */ l) => h("div", { class: "tile" }, h("b", {}, n), h("span", {}, l));
-  const facts = factsOf(day);
-  return h("div", { class: "view v-glance" },
-    h("div", { class: "tiles" }, tile(s.richness.toLocaleString(), "characters"), tile(String(s.edits), "edits"), tile(`${filled.length}/${all.length}`, "items filled"), tile(day.meta.timeMs ? span(day.meta.timeMs) : "–", "on the card")),
-    h("p", { class: "moonline" }, `${moonOf(day)} ${facts.moon.name}, ${facts.moon.lit}% lit · ${facts.season}`),
-    h("div", { class: "pairs" }, filled.filter((m) => m.kind === "line" || m.kind === "check" || m.kind === "chips").map((m) => h("span", { class: "pair" }, h("small", {}, m.label), " ", m.kind === "check" ? "✓" : value(h, m)))),
-    h("div", { class: "fidgets" }, filled.filter((m) => m.kind === "rolls" || m.kind === "cards" || m.kind === "count").map((m) => h("div", { class: "fid" }, h("small", {}, m.label), m.kind === "count" ? h("b", { class: "big" }, plain(m)) : h("span", { class: "big" }, value(h, m))))),
-    h("p", { class: "muted" }, filled.filter((m) => m.kind === "list" || m.kind === "prose").map((m) => m.kind === "list" ? `${m.list?.length} ${m.label.replace(/^\W+/u, "")}` : `${m.label} (${(m.text ?? "").length} chars)`).join(" · ")));
-}
-
-/* ---------- 4. postcard ---------- */
-
-/** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
-function postcard(h, day, rd) {
-  const hue = stampHue(day.meta.stampId ?? "0000000000000000");
-  const city = placeName(day);
-  // The three longest things written on the day make the message.
-  const lines = rd.flatMap((sec) => sec.parts.filter((m) => m.filled && (m.kind === "list" || m.kind === "prose" || m.kind === "line")).flatMap((m) => m.kind === "list" ? /** @type {any[]} */ (m.list).map((e) => e.text) : [m.text ?? ""])).sort((a, b) => b.length - a.length).slice(0, 3);
-  const [py, pm, pd] = day.id.split("-").map(Number);
-  const d = new Date(Date.UTC(py, pm - 1, pd));
-  return h("div", { class: "view v-postcard", style: `--h:${hue}` },
-    h("div", { class: "pc" },
-      h("div", { class: "pc-stamp" }, h("span", {}, day.emoji ?? "🃏"), h("small", {}, day.meta.stampId?.slice(0, 4) ?? "")),
-      h("div", { class: "pc-mark" }, h("b", {}, d.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }).toUpperCase()), h("b", {}, String(d.getUTCDate())), h("small", {}, String(d.getUTCFullYear()))),
-      h("h2", {}, city ? `Greetings from ${city}!` : "Greetings from today!"),
-      h("p", { class: "pc-sub" }, `${longDate(day.id)} · ${moonOf(day)} ${factsOf(day).moon.name}`),
-      h("div", { class: "pc-msg" }, lines.map((t) => h("p", {}, t.length > 140 ? t.slice(0, 140) + "…" : t)), !lines.length && h("p", {}, "Wish you were here.")),
-      h("p", { class: "pc-sign" }, `— ${day.meta.device?.name ?? "me"}`)));
-}
-
-/* ---------- 5. outline: every item, label and answer ---------- */
-
-/** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
-function outline(h, day, rd) {
-  const all = rd.flatMap((s) => s.parts);
-  const done = all.filter((m) => m.filled).length;
-  return h("div", { class: "view v-outline" },
-    h("p", { class: "muted" }, `${done} of ${all.length} items filled`, h("progress", { max: String(all.length || 1), value: String(done) })),
-    rd.map((sec) => h("section", {}, sec.title && h("h3", {}, sec.title), h("dl", {}, sec.parts.map((m) => [
-      h("dt", {}, m.label),
-      h("dd", { class: m.filled ? "" : "empty" }, !m.filled ? "—" : m.kind === "list" ? entriesOf(h, m, offsetOf(day)) : m.kind === "check" ? "✓" : value(h, m)),
-    ])))));
-}
-
-/* ---------- 6. receipt ---------- */
+/* ---------- receipt ---------- */
 
 /** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
 function receipt(h, day, rd) {
@@ -218,79 +144,157 @@ function receipt(h, day, rd) {
     h("p", { class: "rc-c rc-id" }, day.uuid)));
 }
 
-/* ---------- 7. sun arc: when in the day things happened ---------- */
 
-/** @param {string} tag @param {Record<string, string | number>} attrs @param {...any} kids */
-const svg = (tag, attrs, ...kids) => {
-  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
-  for (const k of kids) if (k != null) e.append(k);
-  return e;
-};
+/** "7:33:12 AM". @param {number} at @param {number} offset */
+const clockS = (at, offset) => clock(at, offset).replace(" ", `:${two(new Date(at + offset * 60000).getUTCSeconds())} `);
+/** Sunrise and sunset as events at the card's offset, when the card has a location. @param {import("./logic.js").Day} day */
+function sunEvents(day) {
+  const sun = factsOf(day).sun;
+  return sun && !("polar" in sun) ? [{ at: sun.rise, offset: offsetOf(day), label: "🌅", kind: "sun", text: "Sunrise" }, { at: sun.set, offset: offsetOf(day), label: "🌇", kind: "sun", text: "Sunset" }] : [];
+}
+/** What an event says. @param {{ text: string }} e */
+const said = (e) => e.text;
+/** @param {string} t @param {number} n */
+const clip = (t, n) => (t.length > n ? t.slice(0, n) + "…" : t);
+/** A label without its emoji and punctuation, for places where a symbol would be noise. @param {string} l */
+const bare = (l) => l.replace(/[^\p{L}\p{N} '#?&-]/gu, "").trim() || l;
+
+/* ---------- terminal: the day as a log file ---------- */
 
 /** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
-function arc(h, day, rd) {
-  const off = offsetOf(day);
+function terminal(h, day, rd) {
+  const list = [...events(day, rd), ...sunEvents(day)].sort((a, b) => a.at - b.at);
+  const slug = (/** @type {string} */ l) => bare(l).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 22).replace(/_$/, "") || "item";
+  return h("div", { class: "view v-term" },
+    h("p", {}, h("span", { class: "pr" }, "$"), ` deckard cat ${day.id}`),
+    list.map((e) => h("p", { class: "ln k-" + e.kind }, h("span", { class: "ts" }, `[${clockS(e.at, e.offset)}]`), " ", h("span", { class: "key" }, e.kind === "sun" ? "sun" : slug(e.label)), e.kind === "sun" ? " " : " = ", e.card ? face(h, e.card) : e.kind === "sun" ? e.text.toLowerCase() : e.kind === "rolls" ? e.text.replace("rolled ", "") : e.kind === "count" ? "+1" : `“${e.text}”`)),
+    h("p", {}, h("span", { class: "pr" }, "$"), " ", h("span", { class: "cur" }, "█")));
+}
+
+/* ---------- agenda: a schedule grid, an hour to a row ---------- */
+
+/** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
+function agenda(h, day, rd) {
+  const list = [...events(day, rd), ...sunEvents(day)].sort((a, b) => a.at - b.at);
+  const rise = factsOf(day).sun && !("polar" in /** @type {any} */ (factsOf(day).sun)) ? minutesOf(/** @type {any} */ (factsOf(day).sun).rise, offsetOf(day)) / 60 : 6;
+  const set = factsOf(day).sun && !("polar" in /** @type {any} */ (factsOf(day).sun)) ? minutesOf(/** @type {any} */ (factsOf(day).sun).set, offsetOf(day)) / 60 : 18;
+  const byHour = new Map();
+  for (const e of list) { const hr = Math.floor(minutesOf(e.at, e.offset) / 60); byHour.set(hr, [...(byHour.get(hr) ?? []), e]); }
+  const hours = [...byHour.keys()];
+  const [from, to] = [Math.min(...hours), Math.max(...hours)];
+  /** @type {any[]} */
+  const rows = [];
+  for (let hr = from; hr <= to; hr++) {
+    const evs = byHour.get(hr);
+    if (!evs && !byHour.has(hr - 1) && hr > from && !byHour.has(hr + 1)) { if (rows.at(-1)?.props?.class !== "ag-gap") rows.push(h("div", { class: "ag-gap" }, "· · ·")); continue; }
+    rows.push(h("div", { class: "ag-row" + (hr + 0.5 < rise || hr + 0.5 > set ? " night" : "") }, h("span", { class: "ag-h" }, `${hr % 12 || 12} ${hr >= 12 ? "PM" : "AM"}`),
+      h("div", { class: "ag-evs" }, (evs ?? []).map((e) => h("div", { class: "ag-ev k-" + e.kind }, h("time", {}, clock(e.at, e.offset)), " ", h("b", {}, e.label), " ", e.card ? face(h, e.card) : said(e))))));
+  }
+  return h("div", { class: "view v-agenda" }, rows);
+}
+
+/* ---------- chat: the day as messages you sent yourself ---------- */
+
+/** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
+function chat(h, day, rd) {
+  const list = [...events(day, rd), ...sunEvents(day)].sort((a, b) => a.at - b.at);
+  /** @type {any[]} */
+  const out = [];
+  let last = 0;
+  for (const e of list) {
+    if (e.at - last > 30 * 60000) out.push(h("p", { class: "ch-time" }, clock(e.at, e.offset)));
+    last = e.at;
+    out.push(e.kind === "sun" ? h("p", { class: "ch-sys" }, `${e.label} ${e.text}`)
+      : h("div", { class: "ch-msg" }, h("small", {}, e.label), h("div", { class: "ch-b" }, e.card ? face(h, e.card) : e.kind === "rolls" ? `🎲 ${e.text}` : e.kind === "count" ? "➕ one more" : e.text)));
+  }
+  return h("div", { class: "view v-chat" }, out);
+}
+
+/* ---------- ledger: a statement with a running count ---------- */
+
+/** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
+function ledger(h, day, rd) {
+  const list = events(day, rd);
+  return h("table", { class: "view v-ledger" },
+    h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, "Time"), h("th", {}, "Item"), h("th", {}, "Entry"))),
+    h("tbody", {}, list.map((e, i) => h("tr", {}, h("td", { class: "n" }, String(i + 1)), h("td", { class: "tm" }, clock(e.at, e.offset)), h("td", {}, bare(e.label)), h("td", {}, e.card ? face(h, e.card) : said(e))))),
+    h("tfoot", {}, h("tr", {}, h("td", { colspan: "3" }, "Entries on this card"), h("td", { class: "n" }, String(list.length)))));
+}
+
+/* ---------- itinerary: a boarding pass from sunrise to sunset, with the stops of the day ---------- */
+
+/** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
+function itinerary(h, day, rd) {
+  const list = events(day, rd);
   const sun = factsOf(day).sun;
   const known = !!sun && !("polar" in sun);
-  const rise = known ? minutesOf(/** @type {any} */ (sun).rise, off) : 6 * 60;
-  const set = known ? minutesOf(/** @type {any} */ (sun).set, off) : 18 * 60;
-  const W = 340, H = 150, base = 120, top = 30, x = (/** @type {number} */ m) => 10 + (m / 1440) * (W - 20);
-  const yOn = (/** @type {number} */ m) => (m >= rise && m <= set ? base - Math.sin(Math.PI * (m - rise) / (set - rise)) * (base - top) : base);
-  const list = events(day, rd);
-  const day0 = list.map((e) => ({ ...e, m: minutesOf(e.at, e.offset) }));
-  // Dots close together at night (on the flat line) stack upward instead of hiding each other.
-  /** @type {number[]} */
-  const placed = [];
-  const dots = day0.map((e) => {
-    const cx = x(e.m);
-    const stack = yOn(e.m) === base ? placed.filter((px) => Math.abs(px - cx) < 7).length : 0;
-    placed.push(cx);
-    return svg("circle", { cx, cy: yOn(e.m) - stack * 8, r: 4, class: "dot k-" + e.kind }, svg("title", {}, `${clock(e.at, e.offset)} ${e.label}`));
-  });
-  const art = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Events across the day, sunrise ${clock(Date.UTC(1970, 0, 1) + rise * 60000, 0)}, sunset ${clock(Date.UTC(1970, 0, 1) + set * 60000, 0)}`, class: "arc-svg" },
-    svg("rect", { x: 10, y: top - 10, width: x(rise) - 10, height: base - top + 10, class: "night" }),
-    svg("rect", { x: x(set), y: top - 10, width: W - 10 - x(set), height: base - top + 10, class: "night" }),
-    svg("path", { d: `M ${x(rise)} ${base} ` + Array.from({ length: 41 }, (_, i) => { const m = rise + ((set - rise) * i) / 40; return `L ${x(m)} ${yOn(m)}`; }).join(" "), class: "sunpath" }),
-    svg("line", { x1: 10, x2: W - 10, y1: base, y2: base, class: "horizon" }),
-    ...[0, 6, 12, 18, 24].map((hr) => svg("text", { x: x(hr * 60), y: base + 16, class: "tick", "text-anchor": hr === 0 ? "start" : hr === 24 ? "end" : "middle" }, hr === 0 || hr === 24 ? "12a" : hr === 12 ? "12p" : hr > 12 ? `${hr - 12}p` : `${hr}a`)),
-    svg("text", { x: x(rise), y: top - 14, class: "sunlab", "text-anchor": "middle" }, "🌅"), svg("text", { x: x(set), y: top - 14, class: "sunlab", "text-anchor": "middle" }, "🌇"),
-    ...dots);
-  return h("div", { class: "view v-arc" }, art,
-    h("p", { class: "muted" }, known ? "Sunrise to sunset from this card's location." : "Sunrise and sunset are approximate here (6 AM to 6 PM): no location was noted."),
-    h("ul", { class: "ents" }, list.map((e) => h("li", {}, h("time", {}, clock(e.at, e.offset)), " ", h("b", {}, e.label), " ", e.card ? face(h, e.card) : e.text))));
+  const [rise, set] = known ? [clock(/** @type {any} */ (sun).rise, offsetOf(day)), clock(/** @type {any} */ (sun).set, offsetOf(day))] : ["DAWN", "DUSK"];
+  const code = (placeName(day).replace(/[^A-Za-z]/g, "").slice(0, 3) || "DAY").toUpperCase();
+  const { day: n, of } = { day: factsOf(day).day, of: factsOf(day).daysInYear };
+  return h("div", { class: "view v-trip" },
+    h("div", { class: "bp" },
+      h("div", { class: "bp-top" }, h("span", {}, "DECKARD AIR"), h("span", {}, `DAY ${n}/${of}`)),
+      h("div", { class: "bp-route" }, h("div", {}, h("b", {}, code), h("small", {}, rise)), h("span", { class: "plane" }, "✈"), h("div", {}, h("b", {}, code), h("small", {}, set))),
+      h("div", { class: "bp-meta" }, h("div", {}, h("small", {}, "DATE"), longDate(day.id).replace(/^\w+, /, "")), h("div", {}, h("small", {}, "STOPS"), String(list.length)), h("div", {}, h("small", {}, "SEAT"), day.emoji ?? "–"))),
+    h("ol", { class: "legs" }, list.map((e) => h("li", {}, h("time", {}, clock(e.at, e.offset)), h("div", {}, h("b", {}, e.label), " ", e.card ? face(h, e.card) : said(e))))));
 }
 
-/* ---------- 8. magazine ---------- */
+/* ---------- menu: the day as a tasting menu ---------- */
 
 /** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
-function magazine(h, day, rd) {
-  const texts = rd.flatMap((sec) => sec.parts.filter((m) => m.filled && (m.kind === "list" || m.kind === "prose")).flatMap((m) => m.kind === "list" ? /** @type {any[]} */ (m.list).map((e) => e.text) : [m.text ?? ""]));
-  const quote = texts.sort((a, b) => b.length - a.length)[0];
-  const facts = factsOf(day);
-  return h("article", { class: "view v-magazine" },
-    h("header", {}, h("small", {}, `${facts.weekday} · week ${facts.week}`), h("h2", {}, longDate(day.id).replace(/^\w+, /, "")), day.emoji && h("span", { class: "mag-emo" }, day.emoji)),
-    quote && h("blockquote", {}, "“" + (quote.length > 160 ? quote.slice(0, 160) + "…" : quote) + "”"),
-    h("div", { class: "cols" }, rd.map((sec) => {
+function menu(h, day, rd) {
+  const off = offsetOf(day);
+  return h("div", { class: "view v-menu" },
+    h("h2", {}, "Menu du Jour"), h("p", { class: "mn-date" }, longDate(day.id)), h("p", { class: "orn" }, "❦"),
+    rd.map((sec) => {
       const parts = sec.parts.filter((m) => m.filled);
-      return parts.length ? h("section", {}, sec.title && h("h3", {}, sec.title), parts.map((m) => h("div", { class: "mag-item" }, h("h4", {}, m.label), m.kind === "list" ? entriesOf(h, m, offsetOf(day)) : m.kind === "prose" ? (m.text ?? "").split(/\n+/).map((t) => h("p", {}, t)) : h("p", {}, m.kind === "check" ? "✓" : value(h, m))))) : null;
-    })));
+      return parts.length ? h("section", {}, sec.title && h("h3", {}, bare(sec.title)), parts.map((m) => m.kind === "list"
+        ? h("div", { class: "mn-item" }, h("div", { class: "mn-name" }, bare(m.label)), /** @type {any[]} */ (m.list).map((e) => h("p", { class: "mn-desc" }, h("time", {}, clock(e.at, e.offset ?? off)), " ", e.text)))
+        : h("div", { class: "mn-item" }, h("div", { class: "mn-row" }, h("span", { class: "mn-name" }, bare(m.label)), h("i", {}), m.kind === "line" ? "" : h("span", {}, m.kind === "check" ? "yes" : value(h, m))), (m.kind === "line" || m.kind === "prose") && h("p", { class: "mn-desc" }, m.text))) ) : null;
+    }),
+    h("p", { class: "orn" }, "❦"), h("p", { class: "mn-foot" }, "Service not included."));
 }
 
-/* ---------- 9. notes: sticky notes, one per section ---------- */
+/* ---------- invoice ---------- */
 
 /** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
-function notes(h, day, rd) {
-  const hues = [52, 18, 142, 200, 282, 330];
-  return h("div", { class: "view v-notes" }, rd.map((sec, i) => {
-    const parts = sec.parts.filter((m) => m.filled);
-    if (!parts.length) return null;
-    return h("section", { class: "sticky", style: `--n:${hues[i % hues.length]};--r:${[-1.6, 1.1, -0.7, 1.7, -1.2, 0.8][i % 6]}deg` },
-      sec.title && h("h3", {}, sec.title), parts.map((m) => h("div", {}, h("h4", {}, m.label), m.kind === "list" ? entriesOf(h, m, offsetOf(day)) : m.kind === "prose" ? h("p", {}, m.text) : h("p", {}, m.kind === "check" ? "✓" : value(h, m)))));
-  }));
+function invoice(h, day, rd) {
+  const rows = rd.flatMap((sec) => sec.parts.filter((m) => m.filled)).map((m) => ({ m, qty: m.list ? m.list.length : 1 }));
+  const s = stats(day);
+  return h("div", { class: "view v-invoice" },
+    h("div", { class: "iv" },
+      h("div", { class: "iv-top" }, h("h2", {}, "INVOICE"), h("div", {}, h("small", {}, "No."), ` ${day.uuid.slice(0, 8).toUpperCase()}`, h("br", {}), h("small", {}, "Date"), ` ${day.id}`)),
+      h("p", { class: "iv-to" }, h("small", {}, "BILLED TO"), " ", day.meta.device?.name ?? "Me"),
+      h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Item"), h("th", {}, "Detail"), h("th", { class: "q" }, "Qty"))),
+        h("tbody", {}, rows.map(({ m, qty }) => h("tr", {}, h("td", {}, bare(m.label)), h("td", {}, m.kind === "list" ? clip(/** @type {any[]} */ (m.list).map((e) => e.text).join(" · "), 90) : m.kind === "check" ? "yes" : m.kind === "count" ? "" : m.kind === "cards" ? value(h, m) : clip(plain(m), 90)), h("td", { class: "q" }, String(qty)))))),
+      h("div", { class: "iv-tot" }, h("div", {}, h("span", {}, "Edits"), h("b", {}, String(s.edits))), h("div", {}, h("span", {}, "Characters"), h("b", {}, s.richness.toLocaleString())), h("div", { class: "grand" }, h("span", {}, "Line items"), h("b", {}, String(rows.length)))),
+      h("div", { class: "paid" }, "PAID")));
 }
 
-const VIEWS = /** @type {Record<string, (h: any, day: import("./logic.js").Day, rd: Read) => any>} */ ({ journal, timeline, glance, postcard, outline, receipt, arc, magazine, notes });
+/* ---------- label: nutrition-facts style ---------- */
+
+/** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
+function label(h, day, rd) {
+  const s = stats(day);
+  const all = rd.flatMap((x) => x.parts);
+  const done = all.filter((m) => m.filled).length;
+  const pct = (/** @type {number} */ a, /** @type {number} */ b) => (b ? Math.round((a / b) * 100) : 0);
+  return h("div", { class: "view v-label" }, h("div", { class: "nf" },
+    h("h2", {}, "Day Facts"),
+    h("p", { class: "nf-s" }, "Serving size ", h("b", {}, "1 day"), h("br", {}), longDate(day.id)),
+    h("div", { class: "nf-fat" }),
+    h("div", { class: "nf-big" }, h("span", {}, "Edits"), h("b", {}, String(s.edits))),
+    h("div", { class: "nf-mid" }),
+    h("div", { class: "nf-dv" }, "% items filled*"),
+    h("div", { class: "nf-r" }, h("span", {}, h("b", {}, "Items filled "), `${done}/${all.length}`), h("b", {}, `${pct(done, all.length)}%`)),
+    h("div", { class: "nf-r" }, h("span", {}, h("b", {}, "Characters "), s.richness.toLocaleString()), h("span", {})),
+    rd.filter((sec) => sec.parts.length).map((sec) => { const f = sec.parts.filter((m) => m.filled).length; return h("div", { class: "nf-r" }, h("span", {}, `${bare(sec.title || "Other")} ${f}/${sec.parts.length}`), h("b", {}, `${pct(f, sec.parts.length)}%`)); }),
+    h("div", { class: "nf-r" }, h("span", {}, `Time on card ${day.meta.timeMs ? span(day.meta.timeMs) : "–"}`), h("span", {})),
+    h("div", { class: "nf-mid" }),
+    h("p", { class: "nf-foot" }, "* Percent of this card's items with something on them. Ingredients: ", all.filter((m) => m.filled).map((m) => bare(m.label).toLowerCase()).join(", "), ".")));
+}
+
+const VIEWS = /** @type {Record<string, (h: any, day: import("./logic.js").Day, rd: Read) => any>} */ ({ timeline, receipt, terminal, agenda, chat, ledger, itinerary, menu, invoice, label });
 
 /**
  * The card in a read mode, or null for edit (and anything unknown). A day with nothing on it says so, except in the outline, which
