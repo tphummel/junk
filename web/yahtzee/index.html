@@ -312,7 +312,8 @@ function renderExport() {
 
 function renderScorecard() {
   const t = totals(game);
-  const legal = game.rolls > 0 ? legalCats(game) : [];
+  // no options (or point previews) until the dice have landed, so the roll keeps its suspense
+  const legal = game.rolls > 0 && !anim ? legalCats(game) : [];
   const joker = isJoker(game);
   const row = (i) => {
     const v = game.scores[i];
