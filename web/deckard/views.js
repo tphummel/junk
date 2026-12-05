@@ -1,6 +1,6 @@
 // Read views for one day card: the same data as the Day tab's edit mode, laid out to be read. Nothing here edits a card or stores anything.
 // `renderView(mode, day, h)` returns the page for a mode; `h` is the app's element builder. Two layouts: the timeline and the card.
-import { INTERACTIONS, ORIGINS, getValue, inputSummary, isFilled, stats } from "./logic.js";
+import { FORMAT, INTERACTIONS, ORIGINS, getValue, inputSummary, isFilled, stats } from "./logic.js";
 import { cardFace, isRed } from "./deck.js";
 import { dateFacts, deviceText, locText, zoneText } from "./sky.js";
 
@@ -170,6 +170,7 @@ function card(h, day, rd) {
       day.meta.scrollPx || ty ? [" · ", h("i", {}, "Attention"), " ", [day.meta.scrollPx && `scrolled ${day.meta.scrollPx.toLocaleString()} px`, ty && `typed ${ty.added.toLocaleString()}, deleted ${ty.deleted.toLocaleString()}${ty.ms >= 1000 ? ` in ${span(ty.ms)}` : ""}`].filter(Boolean).join(", ")] : null,
       inputs.length ? [" · ", h("i", {}, "Input"), ` ${inputs.join(", ")}`] : null,
       [" · ", h("i", {}, "UTC offset"), ` ${utc(day.offset)}`],
+      [" · ", h("i", {}, "Format"), ` ${FORMAT}`],
       " · ", h("i", {}, "Stamp"), ` ${day.meta.stampId ?? ""} · `, h("i", {}, "Id"), ` ${day.uuid}`));
 }
 

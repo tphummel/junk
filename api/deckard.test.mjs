@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_STAMP, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_STAMP, FORMAT, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
@@ -1493,6 +1493,7 @@ test("read views: edit, then the timeline and the card, which show everything on
   assert.ok(card.includes("last edited") && card.includes(`${d.log.length} edit events`), "last edit and the log size at the foot");
   assert.ok(!card.includes("Imports"), "no import trail on a card that was never imported");
   assert.ok(card.includes("UTC-5"), "the card's UTC offset at the foot");
+  assert.ok(new RegExp(`Format\\s+${FORMAT}\\b`).test(card), "the backup format the card is saved in");
   const busy = text(renderView("card", { ...d, meta: { ...d.meta, interactions: { taps: 3 }, scrollPx: 1234, typing: { added: 50, deleted: 5, ms: 120000 }, inputTypes: { insertText: 4 } } }, h));
   assert.ok(busy.includes("scrolled 1,234 px") && busy.includes("typed 50, deleted 5 in 2m") && busy.includes("3 taps"), "activity and attention at the foot");
   const imp = text(renderView("card", { ...d, meta: { ...d.meta, lastViewedAt: T + 9000, imports: [{ at: T + 8000, via: "backup", source: "day-of" }] } }, h));
