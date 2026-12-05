@@ -107,7 +107,7 @@ export const TYPES = {
   tags: "Multi select, add options as you go",
   dice: "Dice roll fidget",
   deal: "Card deal fidget",
-  scale: "Scale (1 to 10, noted through the day)",
+  scale: "Scale (a slider from 1 to 10, noted through the day)",
   counter: "Counter (tap to count)",
   note: "Reference note",
 };

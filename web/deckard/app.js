@@ -614,7 +614,7 @@ function renderDeal(item) {
   return h("div", { class: "item" }, h("div", { class: "label" }, label(item)), h("div", { class: "row dice" }, card, count), said, recent);
 }
 
-/** A scale: tap a number to note how things are right now. Every tap is a reading with its time, so a day can show a curve. @param {import("./logic.js").Item} item */
+/** A scale: slide to a number, then press Note to save it as a reading with its time (so brushing the slider while scrolling saves nothing), so a day can show a curve. @param {import("./logic.js").Item} item */
 function renderScale(item) {
   const max = item.max || DEFAULT_SCALE;
   const said = h("span", { class: "sr", role: "status" });
@@ -622,18 +622,21 @@ function renderScale(item) {
   const draw = () => {
     const all = getValue(currentDay(), item);
     const last = all.at(-1);
-    const note = (/** @type {number} */ n) => {
-      userEdit(addReading(currentDay(), item, n, Date.now(), offsetNow()), true);
-      said.textContent = `Noted ${n}`;
+    const slider = h("input", { type: "range", min: "1", max: String(max), step: "1", value: String(last?.n ?? Math.ceil(max / 2)), "aria-label": label(item) });
+    const shown = h("output", { class: "val" }, slider.value);
+    const note = h("button", { type: "button" }, `Note ${slider.value}`);
+    slider.addEventListener("input", () => { shown.textContent = slider.value; note.textContent = `Note ${slider.value}`; });
+    note.addEventListener("click", () => {
+      userEdit(addReading(currentDay(), item, Number(slider.value), Date.now(), offsetNow()), true);
+      said.textContent = `Noted ${slider.value}`;
       draw();
-    };
+    });
     const undo = () => { userEdit(undoLast(currentDay(), item, Date.now(), offsetNow()), true); said.textContent = "Took back the last reading"; draw(); };
     box.replaceChildren(h("div", { class: "label" }, label(item)),
-      h("div", { class: "scale", role: "group", "aria-label": label(item) },
-        ...Array.from({ length: max }, (_, i) => h("button", { type: "button", class: i + 1 === last?.n ? "on" : "ghost", "aria-pressed": String(i + 1 === last?.n), onclick: () => note(i + 1) }, String(i + 1)))),
+      h("div", { class: "row scale" }, slider, shown, note),
       h("div", { class: "rolls" }, ...all.slice(-12).reverse().map((r) => h("span", { class: "roll" }, h("b", {}, String(r.n)), " ", h("time", {}, fmtClock(r)))),
         last && h("button", { class: "ghost small", type: "button", onclick: undo }, "Undo last")),
-      all.length ? h("span", { class: "muted" }, `${plural(all.length, "reading")} today`) : h("span", { class: "muted" }, "Tap a number to note it now"), said);
+      h("span", { class: "muted" }, all.length ? `${plural(all.length, "reading")} today, 1 to ${max}` : `Slide to a number from 1 to ${max}, then press Note`), said);
   };
   draw();
   return box;
