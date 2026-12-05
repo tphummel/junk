@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yahtzee-v7';
+const CACHE_NAME = 'yahtzee-v8';
 
 const PRECACHE = [
   '/yahtzee/',

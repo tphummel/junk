@@ -314,3 +314,66 @@ function expandRecord(rec) {
     totals: { upper: t.upper, upperBonus: t.upperBonus, lower: t.lower, yahtzeeBonuses: t.yb, total: t.total },
   };
 }
+
+// --- backup and weekly reminder (ADR 0011) ---
+// yahtzee:lastBackupAt  ISO time the last full export was started
+// yahtzee:remindAfter   ISO time before which the reminder stays hidden ("Remind me tomorrow")
+const BACKUP_WEEK_MS = 7 * 86400000;
+const LAST_BACKUP_KEY = 'yahtzee:lastBackupAt';
+const REMIND_AFTER_KEY = 'yahtzee:remindAfter';
+
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } }
+
+// true when the user holds games and has not exported in more than a week
+function backupDue(hasData, lastBackupAt, remindAfter, now) {
+  if (!hasData || (remindAfter && now < Date.parse(remindAfter))) return false;
+  const last = lastBackupAt ? Date.parse(lastBackupAt) : NaN;
+  return !Number.isFinite(last) || now - last > BACKUP_WEEK_MS;
+}
+
+// "never", "today", "1 day ago", "9 days ago"
+function backupAgo(iso, now) {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return 'never';
+  const days = Math.floor((now - t) / 86400000);
+  return days <= 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
+function historyBackup() {
+  return {
+    app: 'yahtzee', game: 'yahtzee', kind: 'history', schema: RECORD_SCHEMA, exportedAt: new Date().toISOString(),
+    games: allRecords().map(expandRecord),
+  };
+}
+
+// download the full history; only this full backup sets lastBackupAt
+function exportHistory() {
+  const name = `yahtzee-backup-${dateKey(new Date())}.json`;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(historyBackup(), null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  lsSet(LAST_BACKUP_KEY, new Date().toISOString());
+}
+
+function backupReminderHtml() {
+  const now = Date.now();
+  const last = lsGet(LAST_BACKUP_KEY);
+  if (!backupDue(allRecords().length > 0, last, lsGet(REMIND_AFTER_KEY), now)) return '';
+  return `<div class="banner" role="alert"><span>Last backup: ${backupAgo(last, now)}. Export now.</span>` +
+    `<span class="banner-actions"><button class="primary" data-act="backup-export">Export</button> ` +
+    `<button data-act="backup-later">Remind me tomorrow</button></span></div>`;
+}
+
+function backupStatusText() {
+  const last = lsGet(LAST_BACKUP_KEY);
+  const when = last && Number.isFinite(Date.parse(last)) ? `${new Date(last).toLocaleString()} (${backupAgo(last, Date.now())})` : 'never';
+  return `Last backup: ${when}.`;
+}
+
+function remindTomorrow() { lsSet(REMIND_AFTER_KEY, new Date(Date.now() + 86400000).toISOString()); }
