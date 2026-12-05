@@ -31,12 +31,12 @@
       background:var(--die-face); border:0; border-radius:22%; box-shadow:0 5px 0 var(--die-edge), 0 8px 12px rgba(0,0,0,.3);
       transition:transform .15s, box-shadow .15s; }
     .die:disabled { opacity:1; }
-    .pip { width:78%; aspect-ratio:1; border-radius:50%; background:var(--die-pip); }
+    .pip { width:92%; aspect-ratio:1; border-radius:50%; background:var(--die-pip); }
     .p1{grid-area:1/1}.p2{grid-area:1/3}.p3{grid-area:2/1}.p4{grid-area:2/2}.p5{grid-area:2/3}.p6{grid-area:3/1}.p7{grid-area:3/3}.p8{grid-area:1/2}.p9{grid-area:3/2}
     .die.held { transform:translateY(-8px); box-shadow:0 5px 0 var(--die-edge), 0 0 0 4px var(--accent), 0 12px 14px rgba(0,0,0,.3); }
     .die.empty { background:transparent; border:2px dashed var(--die-empty); box-shadow:none; }
-    .die.rolling { animation:spin .55s linear infinite; }
-    .die.land { animation:land .6s cubic-bezier(.2,.9,.3,1.2); }
+    .die.rolling { animation:spin .4s linear infinite; }
+    .die.land { animation:land .45s cubic-bezier(.2,.9,.3,1.2); }
     @keyframes spin {
       from { transform:rotate(0) scale(1.05); }
       50%  { transform:rotate(180deg) scale(1.15); }
@@ -224,7 +224,7 @@ async function reveal(indices) {
     document.querySelectorAll('.die.rolling').forEach((el) => { el.innerHTML = pipsHtml(randFace()); });
   }, 80);
   for (const i of indices) {
-    await sleep(450);
+    await sleep(320);
     if (anim !== me) { clearInterval(flicker); return; }
     me.pending.delete(i);
     const el = document.querySelector(`[data-die="${i}"]`);
@@ -235,7 +235,7 @@ async function reveal(indices) {
       el.setAttribute('aria-label', `Die ${i + 1}: ${game.dice[i]}`);
     }
   }
-  await sleep(450);
+  await sleep(320);
   clearInterval(flicker);
   if (anim === me) { anim = null; render(); }
 }
