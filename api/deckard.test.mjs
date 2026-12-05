@@ -1451,41 +1451,41 @@ test("counter items: each tap counted with its time, logged, undoable, checked, 
   assert.match(cardMarkdown(d0), /\*\*Water: 0\*\*/);
 });
 
-test("read views: edit first, then ten cousins of the timeline and the receipt that show what is on the card and say so when it is empty", () => {
-  assert.deepEqual(MODES.map(([id]) => id), ["edit", "timeline", "receipt", "terminal", "agenda", "chat", "ledger", "itinerary", "menu", "invoice", "label"]);
-  assert.equal(new Set(MODES.map(([, name]) => name)).size, 11);
+test("read views: edit, then the timeline and the card, which show everything on the card and say so when it is empty", () => {
+  assert.deepEqual(MODES.map(([id, name]) => [id, name]), [["edit", "Edit"], ["timeline", "Timeline"], ["card", "Card"]]);
   // a tiny element builder: text of everything below an element
   const h = (tag, props = {}, ...kids) => ({ tag, props, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
   const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));
   const T = Date.UTC(2027, 0, 10, 9);
+  const long = "A long scribbled thought. ".repeat(20).trim();
   const stamp = normalizeStamp({ sections: [{ id: "s", title: "Day", items: [
     { id: "a", type: "line", label: "Song" }, { id: "b", type: "text", label: "Scratch" }, { id: "c", type: "entries", label: "Done" },
-    { id: "d", type: "checkbox", label: "Drink" }, { id: "e", type: "dice", label: "Roll", sides: 6 }, { id: "f", type: "deal", label: "Deal" }, { id: "g", type: "counter", label: "Water" }, { id: "n", type: "note", label: "Note", text: "reference" }] }] });
+    { id: "d", type: "checkbox", label: "Drink" }, { id: "e", type: "dice", label: "Roll", sides: 6 }, { id: "f", type: "deal", label: "Deal" }, { id: "g", type: "counter", label: "Water" }, { id: "x", type: "line", label: "Unfilled" }, { id: "n", type: "note", label: "Note", text: "reference" }] }] });
   const [song, scratch, done, drink, die, deal, water] = stamp.sections[0].items;
   let d = makeDay("2027-01-10", stamp, T, -300);
   const empty = d;
   d = editValue(d, song, "Fade into you", T + 1000, -300);
-  d = editValue(d, scratch, "A long scribbled thought", T + 2000, -300);
+  d = editValue(d, scratch, `${long}\n\nsecond paragraph`, T + 2000, -300);
   d = addEntry(d, done, "Shipped the thing", T + 3000, -300);
   d = editValue(d, drink, true, T + 4000, -300);
   d = addRoll(d, die, 4, T + 5000, -300);
   d = addDeal(d, deal, "7H", T + 6000, -300);
   d = addTally(d, water, T + 7000, -300);
-  for (const [mode] of MODES.slice(1)) {
-    const view = renderView(mode, d, h);
-    assert.ok(view, mode);
-    const said = text(view);
-    if (mode !== "label") for (const must of ["Fade into you", "Shipped the thing"]) assert.ok(said.includes(must), `${mode} shows ${must}`); // the label only counts and lists what is filled
+  for (const mode of ["timeline", "card"]) {
+    const said = text(renderView(mode, d, h));
+    for (const must of ["Fade into you", "Shipped the thing"]) assert.ok(said.includes(must), `${mode} shows ${must}`);
     assert.ok(!said.includes("[object"), mode);
     assert.ok(!said.includes("reference"), `${mode} leaves out reference notes`);
-    assert.ok(text(renderView(mode, empty, h)).length < 600 || mode === "label", `${mode} on an empty day`);
   }
   assert.ok(text(renderView("timeline", empty, h)).includes("Nothing recorded"));
+  assert.ok(text(renderView("card", empty, h)).includes("Nothing recorded"));
   assert.equal(renderView("edit", d, h), null);
-  assert.equal(renderView("nope", d, h), null);
-  assert.ok(text(renderView("receipt", d, h)).includes("THANK YOU FOR LIVING"));
-  assert.match(text(renderView("terminal", d, h)), /song\s+=\s+“Fade into you”/);
-  assert.ok(text(renderView("label", d, h)).includes("Day Facts"));
-  assert.ok(text(renderView("invoice", d, h)).includes("PAID"));
-  assert.ok(text(renderView("itinerary", d, h)).includes("STOPS"));
+  assert.equal(renderView("receipt", d, h), null); // the other layouts are gone
+  // the card: nothing cut short, paragraph breaks kept as a mark, blanks in one line, the card's own details at the foot
+  const card = text(renderView("card", d, h));
+  assert.ok(card.includes(long), "long text in full");
+  assert.ok(card.includes("¶") && !card.includes("…"), "line breaks become a mark and nothing is truncated");
+  assert.ok(card.includes("Unfilled") && /Blank/.test(card), "blank items listed once");
+  assert.ok(card.includes(d.uuid) && card.includes(d.meta.stampId), "the card's id and stamp id");
+  assert.ok(card.includes("7 edits") || card.includes("edits"), "the numbers");
 });

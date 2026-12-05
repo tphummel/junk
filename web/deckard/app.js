@@ -12,7 +12,7 @@ import { dateFacts, dayPart, describeCheckpoint, describeFacts, deviceText, dist
 
 const DAY = 86400000;
 const LEGACY_STAMP_KEYS = ["deckard:schema", "deckard:template"]; // where the stamp was saved before it got its current name
-const KEY = { mode: "deckard:mode", device: "deckard:deviceName", stamp: "deckard:stamp", last: "deckard:lastBackupAt", remind: "deckard:remindAfter" };
+const KEY = { device: "deckard:deviceName", stamp: "deckard:stamp", last: "deckard:lastBackupAt", remind: "deckard:remindAfter" };
 
 /** @param {() => any} fn @param {any} [dflt] */
 const safe = (fn, dflt = null) => { try { return fn(); } catch { return dflt; } };
@@ -31,7 +31,7 @@ const state = {
   /** @type {import("./logic.js").Day | null} */ draft: null,
   /** when the current unlock ends (ms); 0 = locked. Forgotten on reload */ unlockedUntil: 0,
   view: "day",
-  /** how the Day tab shows the card: "edit", or one of the read views */ mode: MODES.some(([m]) => m === lsGet(KEY.mode)) ? /** @type {string} */ (lsGet(KEY.mode)) : "edit",
+  /** how the Day tab shows the card: "edit", "timeline" or "card"; chosen again each time a day is opened */ mode: "edit",
   today: todayKey(),
   key: todayKey(),
   dbOk: false,
@@ -113,6 +113,10 @@ function commit(day, now = false) {
 
 /** Old cards are read-only until unlocked (one unlock covers every old card for UNLOCK_MS, or until reload). */
 const locked = () => isLocked(state.key, state.today) && !isUnlocked(state.unlockedUntil, Date.now());
+/** Today and yesterday open to edit; older days open to the timeline. @param {string} key */
+const startMode = (key) => (key === state.today || key === addDays(state.today, -1) ? "edit" : "timeline");
+/** The mode on screen: a locked day has no edit mode (unlocking is how to edit it). */
+const shownMode = () => (state.mode === "edit" && locked() ? "timeline" : state.mode);
 
 /* ---------- interaction counts and first-edit location ---------- */
 
@@ -274,7 +278,7 @@ function checkNewDay() {
   const t = todayKey();
   if (t === state.today) return false;
   flushAttention();
-  if (state.key === state.today) { state.key = t; state.draft = null; }
+  if (state.key === state.today) { state.key = t; state.draft = null; state.mode = "edit"; }
   state.today = t;
   ensureToday();
   return true;
@@ -727,6 +731,7 @@ function lockFooter() {
       e.preventDefault();
       if (!confirm(`Unlock old cards for editing?\n\nEdits are logged on the card, but this changes records that are more than ${LOCK_DAYS} days old. They lock again after ${UNLOCK_MS / 60000} minutes or when you reload.`)) return;
       state.unlockedUntil = Date.now() + UNLOCK_MS;
+      state.mode = "edit"; // unlocking is how a locked card is edited
       render();
     } }, "Unlock to edit"));
 }
@@ -776,15 +781,15 @@ function exportRow() {
     h("div", { id: "cardmsg", class: "muted", role: "status" }));
 }
 
-/** The ten ways to see a day across its top: edit, then nine read views. */
+/** The tabs across the top of the day: Edit (not for a locked day), Timeline and Card. */
 function modeBar() {
-  return h("div", { class: "modes", role: "group", "aria-label": "How to show this card" }, MODES.map(([id, name]) =>
-    h("button", { type: "button", class: "ghost small", "aria-pressed": String(id === state.mode), onclick: () => { state.mode = id; lsSet(KEY.mode, id); render(); } }, name)));
+  return h("div", { class: "modes", role: "group", "aria-label": "How to show this card" }, MODES.filter(([id]) => id !== "edit" || !locked()).map(([id, name]) =>
+    h("button", { type: "button", class: "ghost small", "aria-pressed": String(id === shownMode()), onclick: () => { state.mode = id; render(); } }, name)));
 }
 
 function renderDay() {
   const day = currentDay();
-  if (state.mode !== "edit") return [modeBar(), renderView(state.mode, day, h), h("p", { class: "modefoot" }, h("button", { class: "ghost small", onclick: () => { state.mode = "edit"; lsSet(KEY.mode, "edit"); render(); } }, "Edit this day"))];
+  if (shownMode() !== "edit") return [modeBar(), renderView(shownMode(), day, h), lockFooter()];
   return [
     modeBar(),
     !state.dbOk && h("div", { class: "banner" }, "Browser storage is blocked, so cards will not be saved after you close this page."),
@@ -859,7 +864,7 @@ function renderHistory() {
 }
 
 /** @param {string} key */
-function openDay(key) { flushAttention(); state.key = key; state.draft = null; state.view = "day"; render(); jump(); view(); }
+function openDay(key) { flushAttention(); state.key = key; state.draft = null; state.view = "day"; state.mode = startMode(key); render(); jump(); view(); }
 
 /* ---------- stamp editor ---------- */
 
@@ -1120,6 +1125,7 @@ async function init() {
   state.days = new Map(days.map((d) => [d.id, d]));
   ensureEmoji();
   state.today = state.key = todayKey();
+  state.mode = startMode(state.key);
   ensureToday();
   render();
   askPersist();
