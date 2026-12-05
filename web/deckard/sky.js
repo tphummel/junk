@@ -166,16 +166,24 @@ export function distanceKm(a, b) {
   return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** "34.021296, -118.420355 (±6 m), elevation 71 m, moving 1.4 m/s": a location as one phrase. @param {{ lat: number, lon: number, acc?: number, alt?: number, speed?: number }} loc */
+export const locText = (loc) =>
+  `${loc.lat}, ${loc.lon}${loc.acc != null ? ` (±${loc.acc} m)` : ""}${loc.alt != null ? `, elevation ${loc.alt.toLocaleString("en-US")} m` : ""}${loc.speed ? `, moving ${loc.speed} m/s` : ""}`;
+
+/** Sentence about a device: "iPhone · portrait · Home Screen app · dark mode · en-US · online". @param {{ name?: string, orientation?: string, app?: boolean, scheme?: string, lang?: string, online?: boolean }} d */
+export const deviceText = (d) =>
+  [d.name, d.orientation, d.app === undefined ? "" : d.app ? "Home Screen app" : "in the browser", d.scheme && `${d.scheme} mode`, d.lang, d.online === undefined ? "" : d.online ? "online" : "offline"].filter(Boolean).join(" · ");
+
 /** "under 1 km", "4.2 km", "10,838 km". @param {number} km */
 export const distanceText = (km) => (km < 1 ? "under 1 km" : km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km).toLocaleString("en-US")} km`);
 
 /**
  * A checkpoint as one line: the zone it was taken in, where, and how far that is from the card's first location (when it has one).
- * @param {{ offset: number, zone?: string, abbr?: string, dst?: boolean, loc: { lat: number, lon: number, acc?: number } }} cp
+ * @param {{ offset: number, zone?: string, abbr?: string, dst?: boolean, loc: { lat: number, lon: number, acc?: number, alt?: number, speed?: number } }} cp
  * @param {{ lat: number, lon: number } | undefined} from
  */
 export function describeCheckpoint(cp, from) {
-  const bits = [zoneText(cp), `${cp.loc.lat}, ${cp.loc.lon}${cp.loc.acc != null ? ` (±${cp.loc.acc} m)` : ""}`];
+  const bits = [zoneText(cp), locText(cp.loc)];
   if (from) bits.push(`${distanceText(distanceKm(from, cp.loc))} from the first edit`);
   return bits.join(" · ");
 }

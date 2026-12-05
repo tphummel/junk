@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_STAMP, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
-  makeDay, mergeDays, move, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
+  makeDay, mergeDays, move, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
 import { DECK, RANKS, SUITS, cardFace, cardName, dealCard, isCard, isRed } from "../web/deckard/deck.js";
 import { clampMonth, monthDays, monthLabel, monthOf, monthWeeks, shiftMonth } from "../web/deckard/calendar.js";
 import { EMOJI } from "../web/deckard/emoji.js";
-import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, describeCheckpoint, distanceKm, distanceText, noonOf, placeSun, season, sunTimes, zoneFacts, zoneText } from "../web/deckard/sky.js";
+import { dateFacts, dayOfYear, dayPart, describeFacts, isoWeek, moonPhase, describeCheckpoint, deviceText, locText, distanceKm, distanceText, noonOf, placeSun, season, sunTimes, zoneFacts, zoneText } from "../web/deckard/sky.js";
 
 const T0 = Date.UTC(2027, 0, 1, 12);
 const SID = stampId(DEFAULT_STAMP); // what every card made from the starting stamp notes
@@ -174,7 +174,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.stamp, DEFAULT_STAMP);
   const out = buildExport(DEFAULT_STAMP, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 14, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 15, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the stamp and edit logs; format 1 backups still import", () => {
@@ -197,7 +197,7 @@ test("stamp-only files round-trip, and full backups can supply a stamp", () => {
   assert.deepEqual(parseStampImport(JSON.stringify(buildExport(t, [], T0))).stamp, t);
   assert.match(parseImport(JSON.stringify(file)).error, /only a stamp/);
   assert.equal(parseStampImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 15, settings: {} })).error, /newer/);
+  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 16, settings: {} })).error, /newer/);
   assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no stamp/);
   assert.equal(parseStampImport("{").ok, false);
 });
@@ -340,7 +340,7 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 14, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 15, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
@@ -828,7 +828,7 @@ test("files from an earlier version of this change, which called the stamp `sche
   assert.deepEqual(parseStampImport(only).stamp, DEFAULT_STAMP);
   assert.match(parseImport(only).error, /only a stamp/);
   // `schema` at the top of a file is still the format version, and nothing else
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 15 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 16 })).error, /newer/);
   assert.equal(parseImport(JSON.stringify({ app: "deckard", schema: "11", days: [] })).ok, false);
 });
 
@@ -1332,7 +1332,7 @@ test("a card deal item: every deal recorded with its time, logged, checked, and 
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 15 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 16 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
@@ -1360,4 +1360,53 @@ test("backup reminder: weekly, snoozable, only with data", () => {
   assert.equal(backupDue({ ...base, remindAfter: now + 1000 }), false);
   assert.equal(ago(null, now), "never");
   assert.equal(ago(now - 3 * 86400000, now), "3 days ago");
+});
+
+test("a location may carry altitude and speed, kept only when they are real", () => {
+  assert.deepEqual(makeLoc(34.0212961, -118.4203551, 5.6, 70.6, 1.44), { lat: 34.021296, lon: -118.420355, acc: 6, alt: 71, speed: 1.4 });
+  assert.deepEqual(makeLoc(1, 2, 3), { lat: 1, lon: 2, acc: 3 }); // as before
+  assert.deepEqual(makeLoc(1, 2, 3, null, null), { lat: 1, lon: 2, acc: 3 }); // a phone without them reports null
+  assert.deepEqual(makeLoc(1, 2, 3, undefined, -1), { lat: 1, lon: 2, acc: 3 }); // a negative speed means unknown
+  assert.equal(makeLoc(1, 2, 3, -0.2, 0).alt, 0); // never -0
+  assert.deepEqual(makeLoc(1, 2, 3, -35.4, 0), { lat: 1, lon: 2, acc: 3, alt: -35, speed: 0 }); // below sea level is real; standing still is a speed of 0
+  for (const bad of [NaN, Infinity, "70", 30000, {}]) assert.equal(makeLoc(1, 2, 3, bad, bad).alt, undefined, String(bad));
+  assert.equal(locText({ lat: 34.021296, lon: -118.420355, acc: 6 }), "34.021296, -118.420355 (±6 m)");
+  assert.equal(locText({ lat: 34.021296, lon: -118.420355, acc: 6, alt: 1234, speed: 1.4 }), "34.021296, -118.420355 (±6 m), elevation 1,234 m, moving 1.4 m/s");
+  assert.equal(locText({ lat: 1, lon: 2, alt: 3, speed: 0 }), "1, 2, elevation 3 m"); // standing still says nothing about moving
+  // they survive a checkpoint, a backup and a merge
+  const cp = makeCheckpoint(5, { offset: 0 }, makeLoc(1, 2, 3, 40, 2));
+  assert.deepEqual(cp.loc, { lat: 1, lon: 2, acc: 3, alt: 40, speed: 2 });
+  const d = { ...makeDay("2027-01-10", DEFAULT_STAMP, 1000, 0), loc: makeLoc(1, 2, 3, 40, 2) };
+  assert.deepEqual(normalizeDay(JSON.parse(JSON.stringify(d))).loc, d.loc);
+  assert.match(describeCheckpoint(cp, undefined), /1, 2 \(±3 m\), elevation 40 m, moving 2 m\/s/);
+});
+
+test("the device a card was first edited on: checked, noted once, kept through backups and merges", () => {
+  const all = { name: "  iPhone ", orientation: "portrait", app: true, scheme: "dark", lang: "en-US", online: false };
+  assert.deepEqual(makeDevice(all), { name: "iPhone", orientation: "portrait", app: true, scheme: "dark", lang: "en-US", online: false });
+  assert.equal(makeDevice(null), null);
+  assert.equal(makeDevice({}), null);
+  assert.equal(makeDevice({ orientation: "sideways", app: "yes", scheme: "blue", lang: "<script>", online: 1, name: "  " }), null); // nothing usable
+  assert.deepEqual(makeDevice({ orientation: "sideways", app: false, lang: "fr" }), { app: false, lang: "fr" }); // the rest is kept
+  assert.equal(makeDevice({ name: "a\nb\u0000c" }).name, "a b c"); // no control characters
+  assert.equal(makeDevice({ name: "x".repeat(100) }).name.length, 40);
+  assert.equal(deviceText(makeDevice(all)), "iPhone · portrait · Home Screen app · dark mode · en-US · offline");
+  assert.equal(deviceText({ app: false, online: true }), "in the browser · online");
+  // noted once, and never replaced
+  const d0 = makeDay("2027-01-10", DEFAULT_STAMP, 1000, 0);
+  const d1 = withDevice(d0, all);
+  assert.deepEqual(d1.meta.device, makeDevice(all));
+  assert.equal(withDevice(d1, { name: "iPad" }), d1);
+  assert.equal(withDevice(d0, {}), d0); // nothing to note
+  assert.equal(d1.updatedAt, d0.updatedAt); // metadata, not an edit
+  assert.equal(d0.meta.device, undefined);
+  // read from a backup, forged values cleaned
+  assert.deepEqual(normalizeDay(JSON.parse(JSON.stringify(d1))).meta.device, d1.meta.device);
+  assert.deepEqual(normalizeDay({ ...d1, meta: { ...d1.meta, device: { name: "Mac", scheme: "pink", extra: 1 } } }).meta.device, { name: "Mac" });
+  assert.equal(normalizeDay({ ...d1, meta: { ...d1.meta, device: "iPhone" } }).meta.device, undefined);
+  // merging: the copy that has the device keeps it, whichever is the later edit
+  const edited = { ...d0, updatedAt: 5000 };
+  assert.deepEqual(mergeDays([d1], [edited]).find((x) => x.id === d1.id).meta.device, d1.meta.device);
+  assert.deepEqual(mergeDays([edited], [d1]).find((x) => x.id === d1.id).meta.device, d1.meta.device);
+  assert.deepEqual(mergeDays([{ ...d1, updatedAt: 9000 }], [edited]).find((x) => x.id === d1.id).meta.device, d1.meta.device);
 });

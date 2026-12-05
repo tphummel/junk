@@ -5,7 +5,7 @@ import { EMOJI } from "./emoji.js";
 import { sunTimes } from "./sky.js";
 
 export const APP = "deckard";
-export const FORMAT = 14; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji (older backups still import)
+export const FORMAT = 15; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -114,12 +114,13 @@ export const TYPES = {
  * @typedef {{ sections: Section[] }} Stamp
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
  * @typedef {{ id: string, at: number, offset: number, item: string, label: string, type: keyof typeof TYPES, kind: "set" | "add" | "remove" | "update", prev?: any, value?: any }} Edit
- * @typedef {{ lat: number, lon: number, acc?: number }} Loc
+ * @typedef {{ lat: number, lon: number, acc?: number, alt?: number, speed?: number }} Loc a position: degrees, accuracy in meters, and, when the device gives them, altitude in meters and speed in meters per second
  * @typedef {{ offset: number, zone?: string, abbr?: string, dst?: boolean, rise?: number, set?: number, polar?: "day" | "night" }} Place where and when the card's day was spent, noted at the first edit: the time zone (IANA name, short name, UTC offset in minutes, and whether daylight saving time was in effect, left out if the zone has none) and, once there is a location, that day's sunrise and sunset in UTC milliseconds (or `polar` when the sun stays up or down all day)
+ * @typedef {{ name?: string, orientation?: "portrait" | "landscape", app?: boolean, scheme?: "light" | "dark", lang?: string, online?: boolean }} Device the device a card was first edited on, noted at that first edit: the nickname you gave the device, screen orientation, whether it ran as a Home Screen app, light or dark mode, language, and whether it was online
  * @typedef {{ at: number, offset: number, loc: Loc, zone?: string, abbr?: string, dst?: boolean }} Checkpoint an extra location noted on a card on request (when you land somewhere new): when, the time zone then, and where. The card's first location is never replaced.
  * @typedef {{ added: number, deleted: number, ms: number, lastAt?: number }} Typing characters typed and deleted, the time spent typing, and when the last typing edit was
  * @typedef {{ at: number, via: "backup" | "card", source?: keyof typeof ORIGINS }} ImportLayer one import of a card: when, from what kind of file, and what the file said its source was
- * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number>, stampId?: string, place?: Place, checkpoints?: Checkpoint[] }} Meta card metadata: bookkeeping about how the card was used, never an edit
+ * @typedef {{ views: number, lastViewedAt?: number, interactions: Record<string, number>, origin?: keyof typeof ORIGINS, imports?: ImportLayer[], timeMs?: number, scrollPx?: number, typing?: Typing, inputTypes?: Record<string, number>, stampId?: string, place?: Place, device?: Device, checkpoints?: Checkpoint[] }} Meta card metadata: bookkeeping about how the card was used, never an edit
  * @typedef {{ id: string, date: string, createdAt: number, offset: number, updatedAt: number, stamp: Stamp, values: Record<string, any>, log: Edit[], loc?: Loc, meta: Meta, uuid: string, starred: boolean, starredAt?: number, emoji?: string }} Day
  */
 
@@ -499,14 +500,17 @@ export const recordView = (day, now) => ({ ...day, meta: { ...day.meta, views: d
 export const interactionTotal = (day) => Object.values(day.meta.interactions).reduce((a, b) => a + b, 0);
 
 /**
- * A location for storing (ADR 0011): decimal degrees to 6 places, accuracy in whole meters, fields omitted when unusable.
- * @param {any} lat @param {any} lon @param {any} [acc] @returns {Loc | null} null when lat/lon are not a real position
+ * A location for storing (ADR 0011): decimal degrees to 6 places, accuracy and altitude in whole meters, speed to 0.1 meters per second,
+ * fields omitted when unusable (a phone often has no altitude or speed, and a speed below zero means unknown).
+ * @param {any} lat @param {any} lon @param {any} [acc] @param {any} [alt] @param {any} [speed] @returns {Loc | null} null when lat/lon are not a real position
  */
-export function makeLoc(lat, lon, acc) {
+export function makeLoc(lat, lon, acc, alt, speed) {
   if (typeof lat !== "number" || typeof lon !== "number" || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return null;
   /** @type {Loc} */
   const loc = { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6 };
   if (typeof acc === "number" && Number.isFinite(acc) && acc >= 0) loc.acc = Math.round(acc);
+  if (typeof alt === "number" && Number.isFinite(alt) && Math.abs(alt) <= 20000) loc.alt = Math.round(alt) || 0; // `|| 0` turns -0 into 0
+  if (typeof speed === "number" && Number.isFinite(speed) && speed >= 0 && speed <= 400) loc.speed = Math.round(speed * 10) / 10;
   return loc;
 }
 
@@ -528,6 +532,31 @@ export function withSun(day) {
   return { ...day, meta: { ...day.meta, place: { ...rest, ..."polar" in sun ? { polar: sun.polar } : { rise: sun.rise, set: sun.set } } } };
 }
 
+/**
+ * The device facts of a card, checked: only the fields that look right are kept, and null when none is. Names are trimmed and at most 40
+ * characters with no control characters; the language must look like a language tag (en, en-US).
+ * @param {any} d @returns {Device | null}
+ */
+export function makeDevice(d) {
+  if (!d || typeof d !== "object") return null;
+  /** @type {Device} */
+  const out = {};
+  const name = typeof d.name === "string" ? d.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40).trim() : "";
+  if (name) out.name = name;
+  if (d.orientation === "portrait" || d.orientation === "landscape") out.orientation = d.orientation;
+  if (typeof d.app === "boolean") out.app = d.app;
+  if (d.scheme === "light" || d.scheme === "dark") out.scheme = d.scheme;
+  if (typeof d.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(d.lang)) out.lang = d.lang;
+  if (typeof d.online === "boolean") out.online = d.online;
+  return Object.keys(out).length ? out : null;
+}
+
+/** Note the device a card was first edited on, once. Metadata, not an edit. @param {Day} day @param {any} device @returns {Day} */
+export function withDevice(day, device) {
+  const clean = makeDevice(device);
+  return day.meta.device || !clean ? day : { ...day, meta: { ...day.meta, device: clean } };
+}
+
 /** The zone part of a place or a checkpoint, checked: an offset of at most 14 hours is required; a name, short name and daylight saving flag are kept if they look right. @param {any} z @returns {{ offset: number, zone?: string, abbr?: string, dst?: boolean } | null} */
 function cleanZone(z) {
   if (!z || typeof z !== "object" || !Number.isInteger(z.offset) || Math.abs(z.offset) > 14 * 60) return null;
@@ -542,7 +571,7 @@ function cleanZone(z) {
 /** A checkpoint, checked, or null if it is not one. @param {any} c @returns {Checkpoint | null} */
 function normalizeCheckpoint(c) {
   const zone = cleanZone(c);
-  const loc = makeLoc(c?.loc?.lat, c?.loc?.lon, c?.loc?.acc);
+  const loc = makeLoc(c?.loc?.lat, c?.loc?.lon, c?.loc?.acc, c?.loc?.alt, c?.loc?.speed);
   return zone && loc && Number.isFinite(c.at) ? { at: c.at, ...zone, loc } : null;
 }
 
@@ -642,6 +671,8 @@ export function normalizeDay(d, fallbackStamp = null, source = undefined) {
     else if (pl.polar === "day" || pl.polar === "night") place.polar = pl.polar;
     meta.place = place;
   }
+  const device = makeDevice(d.meta?.device);
+  if (device) meta.device = device;
   const checkpoints = mergeCheckpoints((Array.isArray(d.meta?.checkpoints) ? d.meta.checkpoints : []).map(normalizeCheckpoint).filter((c) => c !== null), []);
   if (checkpoints.length) meta.checkpoints = checkpoints;
   // The card's own provenance wins, then the file's `source` (how a Notion-shaped file says where its cards came from); failing both,
@@ -673,7 +704,7 @@ export function normalizeDay(d, fallbackStamp = null, source = undefined) {
   const out = { id: d.id, date: d.id, uuid, createdAt, offset: num(d.offset, 0), updatedAt: num(d.updatedAt, createdAt), stamp, values, log, meta, starred: d.starred === true };
   if (Number.isFinite(d.starredAt) && d.starredAt > 0) out.starredAt = d.starredAt;
   if (isEmoji(d.emoji)) out.emoji = d.emoji;
-  const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc);
+  const loc = makeLoc(d.loc?.lat, d.loc?.lon, d.loc?.acc, d.loc?.alt, d.loc?.speed);
   if (loc) out.loc = loc;
   return out;
 }
@@ -703,6 +734,7 @@ export function mergeDays(current, incoming) {
     const [ta, tb] = [have.meta.typing, d.meta.typing];
     const typing = ta || tb ? { added: most(ta?.added, tb?.added), deleted: most(ta?.deleted, tb?.deleted), ms: most(ta?.ms, tb?.ms), ...(ta?.lastAt || tb?.lastAt ? { lastAt: most(ta?.lastAt, tb?.lastAt) } : {}) } : undefined;
     const place = winner.meta.place ?? (winner === d ? have : d).meta.place; // where the card's day was spent travels with the card; keep whichever copy has it
+    const device = winner.meta.device ?? (winner === d ? have : d).meta.device; // like the place: the device the card was first edited on travels with it
     const checkpoints = mergeCheckpoints(have.meta.checkpoints, d.meta.checkpoints); // every checkpoint from either copy
     // Who a card is does not depend on which copy has the later edit. The uuid and emoji come from the copy made first (the smaller one on a
     // tie), so every device settles on the same ones; the star comes from whichever copy set it last.
@@ -713,7 +745,7 @@ export function mergeDays(current, incoming) {
     const starred = starSetHave === starSetThen ? have.starred || d.starred : starSetHave > starSetThen ? have.starred : d.starred;
     const starredAt = Math.max(starSetHave, starSetThen);
     const identity = { uuid: older ? older.uuid : smaller(have.uuid, d.uuid), starred, ...(starredAt ? { starredAt } : {}), ...(emoji ? { emoji } : {}) };
-    map.set(d.id, { ...winner, ...identity, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) , ...(winner.meta.stampId ? { stampId: winner.meta.stampId } : {}) , ...(place ? { place } : {}) , ...(checkpoints.length ? { checkpoints } : {}) } });
+    map.set(d.id, { ...winner, ...identity, meta: { ...(timeMs ? { timeMs } : {}), ...(scrollPx ? { scrollPx } : {}), ...(typing ? { typing } : {}), ...(Object.keys(inputTypes).length ? { inputTypes } : {}), views: Math.max(have.meta.views, d.meta.views), ...(last ? { lastViewedAt: last } : {}), interactions, ...(origin ? { origin } : {}), ...(imports.length ? { imports } : {}) , ...(winner.meta.stampId ? { stampId: winner.meta.stampId } : {}) , ...(place ? { place } : {}) , ...(device ? { device } : {}) , ...(checkpoints.length ? { checkpoints } : {}) } });
   }
   return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
