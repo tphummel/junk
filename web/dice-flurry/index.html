@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>dice flurry</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #D22D93 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #D22D93;
+      --support: #A15F87;
+      --accent:  #3F861D;
+      --bg: #FFFFFF;
+      --text: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #D63E9B;
+        --support: #A7688E;
+        --accent:  #63D22D;
+        --bg: #111111;
+        --text: #EEEEEE;
+      }
+    }
+    body { background: var(--bg); color: var(--text); font: 1rem/1.4 system-ui, sans-serif; max-width: 48rem; margin: 0 auto; padding: 1rem; }
+    h1, h2 { color: var(--primary); }
+    h1 { margin-top: 0; }
+    section { border: 1px solid var(--support); border-radius: .5rem; padding: 1rem; margin-bottom: 1.5rem; }
+    label { margin-right: 1rem; white-space: nowrap; }
+    select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .25rem; padding: .2rem; }
+    button { font: inherit; background: var(--primary); color: #000; border: 0; border-radius: .25rem; padding: .5rem 1rem; cursor: pointer; }
+    button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: .75rem; }
+    .muted { color: var(--support); }
+    .chart { display: flex; align-items: flex-end; gap: 2px; height: 12rem; margin-top: 1rem; border-bottom: 1px solid var(--support); }
+    .col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+    .bar { width: 100%; background: var(--primary); min-height: 1px; }
+    .count { font-size: .7rem; line-height: 1; margin-bottom: 2px; }
+    .labels { display: flex; gap: 2px; }
+    .labels span { flex: 1; text-align: center; font-size: .75rem; min-width: 0; }
+    .many .count { display: none; }
+    .stats { margin-top: .5rem; }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/dice-flurry/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/dice-flurry/apple-touch-icon.png">
+  <link rel="manifest" href="/dice-flurry/manifest.webmanifest">
+</head>
+<body>
+  <h1>dice flurry</h1>
+
+  <section>
+    <h2>100 dice</h2>
+    <p class="muted">Roll 100 d6 and count how often each face comes up.</p>
+    <div class="controls"><button id="roll-dice" type="button">roll 100 d6</button></div>
+    <div id="dice-out" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>sum of dice, repeated</h2>
+    <p class="muted">Roll a group of d6, add them up, repeat, and count each total.</p>
+    <div class="controls">
+      <label>dice per roll <select id="dice-count"></select></label>
+      <label>rolls <select id="roll-count"></select></label>
+      <button id="roll-sums" type="button">roll</button>
+    </div>
+    <div id="sums-out" aria-live="polite"></div>
+  </section>
+
+  <script>
+    const d6 = () => 1 + Math.floor(Math.random() * 6);
+
+    function fill(sel, values, selected) {
+      for (const v of values) sel.add(new Option(v, v, false, v === selected));
+    }
+    const diceSel = document.getElementById('dice-count');
+    const rollsSel = document.getElementById('roll-count');
+    fill(diceSel, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 2);
+    fill(rollsSel, [10, 100, 1000], 100);
+
+    /** Render a histogram of `counts` (Map value -> count) over values lo..hi. */
+    function render(el, lo, hi, counts, total, summary) {
+      const max = Math.max(...counts.values(), 1);
+      const n = hi - lo + 1;
+      const cols = [], labels = [];
+      for (let v = lo; v <= hi; v++) {
+        const c = counts.get(v) || 0;
+        const pct = (c / total * 100).toFixed(1);
+        cols.push(`<div class="col" title="${v}: ${c} (${pct}%)"><span class="count">${c}</span><div class="bar" style="height:${c / max * 85}%"></div></div>`);
+        labels.push(`<span>${v}</span>`);
+      }
+      el.innerHTML = `<div class="chart${n > 20 ? ' many' : ''}" role="img" aria-label="histogram">${cols.join('')}</div>` +
+        `<div class="labels">${labels.join('')}</div><p class="stats">${summary}</p>`;
+    }
+
+    document.getElementById('roll-dice').addEventListener('click', () => {
+      const counts = new Map();
+      let sum = 0;
+      for (let i = 0; i < 100; i++) { const r = d6(); sum += r; counts.set(r, (counts.get(r) || 0) + 1); }
+      render(document.getElementById('dice-out'), 1, 6, counts, 100, `100 dice, total ${sum}, mean ${(sum / 100).toFixed(2)} (expected 3.50)`);
+    });
+
+    document.getElementById('roll-sums').addEventListener('click', () => {
+      const dice = Number(diceSel.value), rolls = Number(rollsSel.value);
+      const counts = new Map();
+      let sum = 0;
+      for (let i = 0; i < rolls; i++) {
+        let s = 0;
+        for (let j = 0; j < dice; j++) s += d6();
+        sum += s;
+        counts.set(s, (counts.get(s) || 0) + 1);
+      }
+      render(document.getElementById('sums-out'), dice, dice * 6, counts, rolls,
+        `${rolls} rolls of ${dice}d6, mean ${(sum / rolls).toFixed(2)} (expected ${(dice * 3.5).toFixed(2)})`);
+    });
+  </script>
+  <small id="version">2026-12-05T13:19:16Z</small>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/dice-flurry/sw.js', { scope: '/dice-flurry/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
