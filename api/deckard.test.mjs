@@ -30,7 +30,7 @@ test("a new day is a blank snapshot of the stamp", () => {
   assert.deepEqual(d.log, []);
   assert.deepEqual(d.stamp, DEFAULT_STAMP);
   assert.notEqual(d.stamp, DEFAULT_STAMP);
-  assert.deepEqual(stats(d), { richness: 0, edits: 0 });
+  assert.deepEqual(stats(d), { richness: 0, words: 0, edits: 0 });
   assert.equal(hasContent(d), false);
 });
 
@@ -66,7 +66,7 @@ test("richness counts typed characters in text and entries, nothing else", () =>
   d = addEntry(d, item("done"), "abc", T0 + 2, 0);
   d = addEntry(d, item("learn"), "de", T0 + 3, 0);
   assert.equal(richness(d), 13);
-  assert.deepEqual(stats(d), { richness: 13, edits: 4 });
+  assert.deepEqual(stats(d), { richness: 13, words: 4, edits: 4 });
   assert.equal(hasContent(d), true);
 });
 

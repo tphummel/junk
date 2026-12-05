@@ -340,13 +340,25 @@ function describe(e) {
   return e.value ? `${[...(e.prev || "")].length} → ${plural([...e.value].length, "character")}: “${snip(e.value)}”` : "cleared";
 }
 
+/** The header line: what the card holds (characters, words, edits) and, once there is any, the time spent on it and the typing pace. @param {import("./logic.js").Day} day @param {ReturnType<typeof stats>} s */
+function headline(day, s) {
+  const ty = day.meta.typing;
+  return [
+    plural(s.richness, "character"),
+    plural(s.words, "word"),
+    plural(s.edits, "edit"),
+    day.meta.timeMs && `${duration(day.meta.timeMs)} on card`,
+    ty && ty.ms >= 1000 && ty.added > 0 && `${Math.round(ty.added / (ty.ms / 60000))} chars/min`,
+  ].filter(Boolean).join(" · ");
+}
+
 /** Refresh the card's numbers and edit log without redrawing the items. */
 function updateStats() {
   const day = currentDay();
   const el = document.getElementById("stats");
   if (el) {
     const s = stats(day);
-    el.textContent = `Richness ${s.richness.toLocaleString()} (${plural(s.richness, "character")}) · ${plural(s.edits, "edit")}`;
+    el.textContent = headline(day, s);
   }
   // A card's emoji is chosen at its first edit; show it in the header at once, without redrawing the page (that would take the cursor away).
   const meta = document.querySelector(".meta");
@@ -386,6 +398,8 @@ function metaItems(day) {
 function updateLogPanel() {
   const day = currentDay();
   const meta = document.getElementById("meta");
+  const head = document.getElementById("stats");
+  if (head) head.textContent = headline(day, stats(day)); // time on card and typing pace grow between edits
   if (meta) fill(meta, ...metaItems(day));
   const log = document.getElementById("log");
   if (!log || !log.parentElement?.hasAttribute("open")) return;
