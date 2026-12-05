@@ -36,8 +36,11 @@
     .controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: .75rem; }
     .muted { color: var(--support); }
     .chart { display: flex; align-items: flex-end; gap: 2px; height: 12rem; margin-top: 1rem; border-bottom: 1px solid var(--support); }
-    .col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+    .col { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
     .bar { width: 100%; background: var(--primary); min-height: 1px; }
+    .expect { position: absolute; left: 0; right: 0; border-top: 2px dotted var(--accent); pointer-events: none; }
+    .key { margin: .5rem 0 0; font-size: .85rem; }
+    .key::before { content: ''; display: inline-block; width: 1.5rem; border-top: 2px dotted var(--accent); vertical-align: middle; margin-right: .4rem; }
     .count { font-size: .7rem; line-height: 1; margin-bottom: 2px; }
     .labels { display: flex; gap: 2px; }
     .labels span { flex: 1; text-align: center; font-size: .75rem; min-width: 0; }
@@ -71,7 +74,7 @@
   </section>
 
   <script type="module">
-    import { rollFaces, rollSums } from './dice.js';
+    import { rollFaces, rollSums, sumProbability } from './dice.js';
 
     function fill(sel, values, selected) {
       for (const v of values) sel.add(new Option(v, v, false, v === selected));
@@ -81,34 +84,36 @@
     fill(diceSel, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 2);
     fill(rollsSel, [10, 100, 1000], 100);
 
-    /** Render a histogram of `counts` (Map value -> count) over values lo..hi. */
-    function render(el, lo, hi, counts, total, summary) {
-      const max = Math.max(...counts.values(), 1);
+    /** Render a histogram of `counts` over values lo..hi, with a dotted guide at each value's expected count. */
+    function render(el, lo, hi, counts, total, summary, prob) {
+      const expected = (v) => total * prob(v);
+      let max = 1;
+      for (let v = lo; v <= hi; v++) max = Math.max(max, counts.get(v) || 0, expected(v));
       const n = hi - lo + 1;
       const cols = [], labels = [];
       for (let v = lo; v <= hi; v++) {
         const c = counts.get(v) || 0;
-        const pct = (c / total * 100).toFixed(1);
-        cols.push(`<div class="col" title="${v}: ${c} (${pct}%)"><span class="count">${c}</span><div class="bar" style="height:${c / max * 85}%"></div></div>`);
+        const e = expected(v);
+        cols.push(`<div class="col" title="${v}: ${c} rolled, ${e.toFixed(1)} expected (${(prob(v) * 100).toFixed(1)}%)"><span class="count">${c}</span><div class="bar" style="height:${c / max * 85}%"></div><div class="expect" style="bottom:${e / max * 85}%"></div></div>`);
         labels.push(`<span>${v}</span>`);
       }
-      el.innerHTML = `<div class="chart${n > 20 ? ' many' : ''}" role="img" aria-label="histogram">${cols.join('')}</div>` +
-        `<div class="labels">${labels.join('')}</div><p class="stats">${summary}</p>`;
+      el.innerHTML = `<div class="chart${n > 20 ? ' many' : ''}" role="img" aria-label="histogram with dotted expected counts">${cols.join('')}</div>` +
+        `<div class="labels">${labels.join('')}</div><p class="stats">${summary}</p><p class="key">expected count</p>`;
     }
 
     document.getElementById('roll-dice').addEventListener('click', () => {
       const { counts, sum } = rollFaces(100);
-      render(document.getElementById('dice-out'), 1, 6, counts, 100, `100 dice, total ${sum}, mean ${(sum / 100).toFixed(2)} (expected 3.50)`);
+      render(document.getElementById('dice-out'), 1, 6, counts, 100, `100 dice, total ${sum}, mean ${(sum / 100).toFixed(2)} (expected 3.50)`, () => 1 / 6);
     });
 
     document.getElementById('roll-sums').addEventListener('click', () => {
       const dice = Number(diceSel.value), rolls = Number(rollsSel.value);
       const { counts, sum } = rollSums(dice, rolls);
       render(document.getElementById('sums-out'), dice, dice * 6, counts, rolls,
-        `${rolls} rolls of ${dice}d6, mean ${(sum / rolls).toFixed(2)} (expected ${(dice * 3.5).toFixed(2)})`);
+        `${rolls} rolls of ${dice}d6, mean ${(sum / rolls).toFixed(2)} (expected ${(dice * 3.5).toFixed(2)})`, (v) => sumProbability(dice, v));
     });
   </script>
-  <small id="version">2026-12-05T13:20:05Z</small>
+  <small id="version">2026-12-05T13:37:58Z</small>
   <script>
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {

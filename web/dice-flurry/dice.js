@@ -41,3 +41,18 @@ export function rollSums(dice, rolls, die = rollDie) {
   }
   return { counts, sum };
 }
+
+/**
+ * Chance that `dice` fair d6 add up to `total` (exact, by dynamic programming).
+ * @param {number} dice @param {number} total
+ */
+export function sumProbability(dice, total) {
+  /** @type {number[]} */
+  let ways = [1]; // ways[s] = ways to make s with the dice so far
+  for (let d = 0; d < dice; d++) {
+    const next = new Array(ways.length + 6).fill(0);
+    ways.forEach((w, s) => { for (let f = 1; f <= 6; f++) next[s + f] += w; });
+    ways = next;
+  }
+  return (ways[total] || 0) / 6 ** dice;
+}
