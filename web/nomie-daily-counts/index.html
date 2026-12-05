@@ -4,21 +4,47 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nomie 5 Daily Counts</title>
-  <link rel="stylesheet" href="/water.light.min.css">
   <style>
-    /* water.css forces table-layout:fixed; width:100%, which crushes wide tables. */
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #AED22D cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #6A7F1B;
+      --support: #707B49;
+      --accent:  #2B78C9;
+      --bg: #FFFFFF;
+      --text: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #AED22D;
+        --support: #92A15F;
+        --accent:  #2D7ED2;
+        --bg: #111111;
+        --text: #EEEEEE;
+      }
+    }
+    body { background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; margin: 0; }
+    .container { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+    h1 { color: var(--primary); }
+    a { color: var(--accent); }
+    small, .muted { color: var(--support); }
+    input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--support); border-radius: 4px; padding: 0.25rem 0.5rem; }
+    input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    /* A wide table: scroll sideways, keep the day column and header row in view. */
     #out { overflow: auto; max-height: 80vh; margin-bottom: 1rem; }
     #out table { table-layout: auto; width: max-content; min-width: 100%; margin: 0; font-size: 0.8rem; border-collapse: separate; border-spacing: 0; }
-    #out th, #out td { white-space: nowrap; padding: 3px 6px; text-align: right; background: var(--background-body, #fff); }
-    #out thead th { position: sticky; top: 0; z-index: 2; vertical-align: bottom; height: 9rem; }
+    #out th, #out td { white-space: nowrap; padding: 3px 6px; text-align: right; background: var(--bg); }
+    #out thead th { position: sticky; top: 0; z-index: 2; vertical-align: bottom; height: 9rem; color: var(--primary); }
     #out thead th.n span { writing-mode: vertical-rl; transform: rotate(180deg); display: inline-block; }
-    #out th:first-child, #out td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; border-right: 1px solid var(--border, #dbdbdb); }
+    #out th:first-child, #out td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; border-right: 1px solid var(--support); }
     #out thead th:first-child { z-index: 3; }
-    #out td.zero { color: rgba(127,127,127,0.5); font-weight: 400; }
-    #out tr.week td { background: #f5f5f5; font-weight: 600; }
+    #out td.zero { color: var(--support); }
+    #out tr.week td { background: color-mix(in srgb, var(--primary) 8%, var(--bg)); font-weight: 600; }
     #out.totals-only tr.day { display: none; }
-    #out tr.year td { background: #d8d8d8; font-weight: 700; }
-    #out tr.month td { background: #e8e8e8; font-weight: 700; }
+    #out tr.year td { background: color-mix(in srgb, var(--primary) 24%, var(--bg)); font-weight: 700; }
+    #out tr.month td { background: color-mix(in srgb, var(--primary) 16%, var(--bg)); font-weight: 700; }
+    #version { display: block; margin-top: 2rem; font-size: 0.75rem; }
   </style>
 </head>
 <body>
