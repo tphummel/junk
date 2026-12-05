@@ -340,15 +340,16 @@ function describe(e) {
   return e.value ? `${[...(e.prev || "")].length} → ${plural([...e.value].length, "character")}: “${snip(e.value)}”` : "cleared";
 }
 
-/** The header line: what the card holds (characters, words, edits) and, once there is any, the time spent on it and the typing pace. @param {import("./logic.js").Day} day @param {ReturnType<typeof stats>} s */
+/** The header line: what the card holds (characters, words, edits) and, once there is any, the time spent on it and when in the day it was edited. @param {import("./logic.js").Day} day @param {ReturnType<typeof stats>} s */
 function headline(day, s) {
-  const ty = day.meta.typing;
+  const first = day.log[0], last = day.log[day.log.length - 1];
+  const span = first && (fmtTime(first) === fmtTime(last) ? fmtTime(first) : `${fmtTime(first)}–${fmtTime(last)}`);
   return [
     plural(s.richness, "character"),
     plural(s.words, "word"),
     plural(s.edits, "edit"),
     day.meta.timeMs && `${duration(day.meta.timeMs)} on card`,
-    ty && ty.ms >= 1000 && ty.added > 0 && `${Math.round(ty.added / (ty.ms / 60000))} chars/min`,
+    span && `edited ${span}`,
   ].filter(Boolean).join(" · ");
 }
 
