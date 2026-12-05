@@ -175,7 +175,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.stamp, DEFAULT_STAMP);
   const out = buildExport(DEFAULT_STAMP, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 16, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", FORMAT, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the stamp and edit logs; format 1 backups still import", () => {
@@ -198,7 +198,7 @@ test("stamp-only files round-trip, and full backups can supply a stamp", () => {
   assert.deepEqual(parseStampImport(JSON.stringify(buildExport(t, [], T0))).stamp, t);
   assert.match(parseImport(JSON.stringify(file)).error, /only a stamp/);
   assert.equal(parseStampImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 17, settings: {} })).error, /newer/);
+  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 18, settings: {} })).error, /newer/);
   assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no stamp/);
   assert.equal(parseStampImport("{").ok, false);
 });
@@ -343,7 +343,7 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 16, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", FORMAT, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
@@ -365,9 +365,9 @@ test("views are card metadata: they are not edits, interactions or richness, and
   let d = editValue(day(), item("dream"), "abc", T0, 0);
   d = bumpInteraction(d, "taps", T0 + 1);
   const before = { updatedAt: d.updatedAt, log: d.log, interactions: d.meta.interactions, stats: stats(d), values: d.values };
-  assert.deepEqual(day().meta, { views: 0, interactions: {}, stampId: SID });
+  assert.deepEqual(day().meta, { views: 0, interactions: {}, stampId: SID, format: FORMAT });
   const seen = recordView(recordView(d, T0 + 99999), T0 + 200000);
-  assert.deepEqual(seen.meta, { views: 2, lastViewedAt: T0 + 200000, interactions: { taps: 1 }, stampId: SID, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 } });
+  assert.deepEqual(seen.meta, { views: 2, lastViewedAt: T0 + 200000, interactions: { taps: 1 }, stampId: SID, format: FORMAT, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 } });
   assert.equal(seen.updatedAt, before.updatedAt); // not an edit
   assert.equal(seen.log, before.log);
   assert.equal(seen.meta.interactions, before.interactions);
@@ -383,7 +383,7 @@ test("merging keeps the later edit but never loses views or interaction counts",
   const b = recordView(editValue(day(), item("dream"), "new", T0 + 20, 0), T0 + 70); // 1 view, later edit and later view
   const [m] = mergeDays([a], [b]);
   assert.equal(m.values.dream, "new");
-  assert.deepEqual(m.meta, { views: 2, lastViewedAt: T0 + 70, interactions: {}, stampId: SID, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 + 20 } });
+  assert.deepEqual(m.meta, { views: 2, lastViewedAt: T0 + 70, interactions: {}, stampId: SID, format: FORMAT, origin: "day-of", typing: { added: 3, deleted: 0, ms: 0, lastAt: T0 + 20 } });
   assert.deepEqual(mergeDays([m], [m, a, b]), [m]); // still idempotent
   assert.equal(mergeDays([a], [b])[0].meta.views, mergeDays([b], [a])[0].meta.views);
 });
@@ -396,9 +396,21 @@ test("merging takes the larger count of each interaction from both copies", () =
   assert.deepEqual(mergeDays([c], [b])[0].meta.interactions, mergeDays([b], [c])[0].meta.interactions);
 });
 
+test("a card notes the format it was made under; merging keeps the older one and an old card is not given one", () => {
+  const a = day();
+  assert.equal(a.meta.format, FORMAT);
+  const { format, ...bare } = a.meta;
+  const old = normalizeDay({ ...a, meta: { ...bare, format: 12 } });
+  assert.equal(old.meta.format, 12);
+  assert.equal(normalizeDay({ ...a, meta: { ...bare, format: FORMAT + 1 } }).meta.format, undefined); // from the future: ignored
+  assert.equal(mergeDays([a], [{ ...old, updatedAt: a.updatedAt + 1 }])[0].meta.format, 12);
+  assert.equal(mergeDays([{ ...a, meta: bare }], [old])[0].meta.format, 12);
+  assert.equal(mergeDays([{ ...a, meta: bare }], [{ ...a, meta: bare }])[0].meta.format, undefined);
+});
+
 test("older backups: views start from format 3's opens count, and a day with no meta has none", () => {
   const { meta, ...noMeta } = day();
-  assert.deepEqual(normalizeDay(noMeta).meta, { views: 0, interactions: {}, stampId: SID });
+  assert.deepEqual(normalizeDay(noMeta).meta, { views: 0, interactions: {}, stampId: SID }); // a card that never said its format is not given one
   assert.deepEqual(normalizeDay({ ...noMeta, interactions: { opens: 7, taps: 2 } }).meta, { views: 7, interactions: { taps: 2 }, stampId: SID });
   assert.deepEqual(normalizeDay({ ...noMeta, interactions: { opens: 7 } }).meta.interactions, {}); // no longer an interaction
   assert.deepEqual(normalizeDay({ ...noMeta, meta: { views: 3, lastViewedAt: T0 }, interactions: { opens: 7 } }).meta, { views: 3, lastViewedAt: T0, interactions: {}, stampId: SID });
@@ -533,7 +545,7 @@ test("time on card and scroll distance accumulate in the window and never count 
   assert.equal(a.log, d.log);
   assert.equal(addAttention(a, "2027-01-12", 9000, 900), a); // the window has closed
   assert.equal(addAttention(a, "2027-01-11", 0, 0), a); // nothing to add
-  assert.deepEqual(day().meta, { views: 0, interactions: {}, stampId: SID }); // untracked cards carry no zeros
+  assert.deepEqual(day().meta, { views: 0, interactions: {}, stampId: SID, format: FORMAT }); // untracked cards carry no zeros
   const back = parseImport(JSON.stringify(buildExport(DEFAULT_STAMP, [a], T0))).days[0];
   assert.deepEqual([back.meta.timeMs, back.meta.scrollPx], [10000, 500]);
   assert.equal(normalizeDay({ ...a, meta: { ...a.meta, timeMs: -5, scrollPx: "x" } }).meta.timeMs, undefined);
@@ -831,7 +843,7 @@ test("files from an earlier version of this change, which called the stamp `sche
   assert.deepEqual(parseStampImport(only).stamp, DEFAULT_STAMP);
   assert.match(parseImport(only).error, /only a stamp/);
   // `schema` at the top of a file is still the format version, and nothing else
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 17 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 18 })).error, /newer/);
   assert.equal(parseImport(JSON.stringify({ app: "deckard", schema: "11", days: [] })).ok, false);
 });
 
@@ -1335,7 +1347,7 @@ test("a card deal item: every deal recorded with its time, logged, checked, and 
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 17 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 18 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
@@ -1493,7 +1505,7 @@ test("read views: edit, then the timeline and the card, which show everything on
   assert.ok(card.includes("last edited") && card.includes(`${d.log.length} edit events`), "last edit and the log size at the foot");
   assert.ok(!card.includes("Imports"), "no import trail on a card that was never imported");
   assert.ok(card.includes("UTC-5"), "the card's UTC offset at the foot");
-  assert.ok(new RegExp(`Format\\s+${FORMAT}\\b`).test(card), "the backup format the card is saved in");
+  assert.ok(new RegExp(`Made in format\\s+${FORMAT}\\b`).test(card), "the format the card was made under");
   const busy = text(renderView("card", { ...d, meta: { ...d.meta, interactions: { taps: 3 }, scrollPx: 1234, typing: { added: 50, deleted: 5, ms: 120000 }, inputTypes: { insertText: 4 } } }, h));
   assert.ok(busy.includes("scrolled 1,234 px") && busy.includes("typed 50, deleted 5 in 2m") && busy.includes("3 taps"), "activity and attention at the foot");
   const imp = text(renderView("card", { ...d, meta: { ...d.meta, lastViewedAt: T + 9000, imports: [{ at: T + 8000, via: "backup", source: "day-of" }] } }, h));
