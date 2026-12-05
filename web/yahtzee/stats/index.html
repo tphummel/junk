@@ -49,12 +49,14 @@
     details { border-bottom:1px solid var(--line); padding:6px 0; }
     summary { cursor:pointer; font-variant-numeric:tabular-nums; }
     pre { font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space:pre-wrap; margin:8px 0; }
+    .banner { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; border:2px solid var(--accent); border-radius:8px; padding:8px 12px; margin:12px 0; }
     .empty { padding:24px 0; }
   </style>
 </head>
 <body>
 <main>
   <div class="bar"><h1>Yahtzee Stats</h1><a href="/yahtzee/">← Play today's puzzle</a></div>
+  <div id="reminder"></div>
   <div id="report"></div>
   <h2>Data</h2>
   <p class="muted small">Every game is stored in this browser with each roll, hold and score, and the time of each move.
@@ -64,6 +66,7 @@
     <label class="btn">Import JSON<input id="import" type="file" accept="application/json,.json" hidden></label>
     <span id="io-status" class="muted small"></span>
   </div>
+  <p id="backup-status" class="muted small"></p>
 </main>
 <script src="/yahtzee/engine.js"></script>
 <script>
@@ -345,17 +348,17 @@ function render() {
 }
 
 // --- export / import ---
-$('#export').addEventListener('click', () => {
-  const data = {
-    game: 'yahtzee', kind: 'history', schema: RECORD_SCHEMA, exportedAt: new Date().toISOString(),
-    games: allRecords().map(expandRecord),
-  };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `yahtzee-history-${dateKey(new Date())}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+function showBackup() {
+  $('#reminder').innerHTML = backupReminderHtml();
+  $('#backup-status').textContent = backupStatusText();
+}
+$('#export').addEventListener('click', () => { exportHistory(); showBackup(); });
+$('#reminder').addEventListener('click', (e) => {
+  const act = e.target.closest('button')?.dataset.act;
+  if (act === 'backup-export') exportHistory();
+  else if (act === 'backup-later') remindTomorrow();
+  else return;
+  showBackup();
 });
 
 $('#import').addEventListener('change', async (e) => {
@@ -375,6 +378,7 @@ $('#import').addEventListener('change', async (e) => {
     }
     status.textContent = list.length ? Object.entries(tally).map(([k, v]) => `${v} ${k}`).join(', ') : 'No games found in that file.';
     render();
+    showBackup();
   } catch (err) {
     status.textContent = 'Could not read that file.';
   }
@@ -382,6 +386,7 @@ $('#import').addEventListener('change', async (e) => {
 
 backfillRecords();
 render();
+showBackup();
 let lastW = chartW();
 window.addEventListener('resize', () => { if (chartW() !== lastW) { lastW = chartW(); render(); } });
 </script>

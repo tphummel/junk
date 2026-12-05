@@ -62,6 +62,7 @@
     ol.log li { padding:6px 0; border-bottom:1px solid var(--line); }
     ol.log li:first-child { font-weight:600; }
     a { color:var(--accent); }
+    .banner { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; border:2px solid var(--accent); border-radius:8px; padding:8px 12px; margin-bottom:12px; }
     .glyphs { font-size:1.3rem; letter-spacing:2px; }
   </style>
 </head>
@@ -342,7 +343,7 @@ function render() {
   const tabBtn = (id, text) =>
     `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${text}</button>`;
   document.getElementById('app').innerHTML =
-    renderMode() + renderDice() + renderControls() +
+    backupReminderHtml() + renderMode() + renderDice() + renderControls() +
     `<div role="tablist">${tabBtn('log', 'Transcript')}${tabBtn('score', 'Scorecard')}</div>` +
     `<div role="tabpanel">${tab === 'score' ? renderScorecard() : renderLog()}${renderExport()}</div>`;
 }
@@ -359,6 +360,8 @@ document.getElementById('app').addEventListener('click', (e) => {
   else if (el.dataset.act === 'copy') copyToClipboard('copy', 'Copy full transcript text', exportText());
   else if (el.dataset.act === 'share') copyCard('share', 'Copy emoji share', shareCard());
   else if (el.dataset.act === 'json') downloadJson();
+  else if (el.dataset.act === 'backup-export') { exportHistory(); render(); }
+  else if (el.dataset.act === 'backup-later') { remindTomorrow(); render(); }
   else if (el.dataset.tab) setTab(el.dataset.tab);
   else if (el.dataset.score !== undefined) score(Number(el.dataset.score));
 });
