@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_STAMP, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
-  makeDay, mergeDays, move, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
+  makeDay, mergeDays, move, addReading, addTally, undoLast, DEFAULT_SCALE, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
 import { DECK, RANKS, SUITS, cardFace, cardName, dealCard, isCard, isRed } from "../web/deckard/deck.js";
@@ -174,7 +174,7 @@ test("export then import round-trips", () => {
   assert.deepEqual(r.days, [d]);
   assert.deepEqual(r.stamp, DEFAULT_STAMP);
   const out = buildExport(DEFAULT_STAMP, [d], T0);
-  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 15, "2027-01-01T12:00:00.000Z"]);
+  assert.deepEqual([out.app, out.schema, out.exportedAt], ["deckard", 16, "2027-01-01T12:00:00.000Z"]);
 });
 
 test("the full backup carries the stamp and edit logs; format 1 backups still import", () => {
@@ -197,7 +197,7 @@ test("stamp-only files round-trip, and full backups can supply a stamp", () => {
   assert.deepEqual(parseStampImport(JSON.stringify(buildExport(t, [], T0))).stamp, t);
   assert.match(parseImport(JSON.stringify(file)).error, /only a stamp/);
   assert.equal(parseStampImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 16, settings: {} })).error, /newer/);
+  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 17, settings: {} })).error, /newer/);
   assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no stamp/);
   assert.equal(parseStampImport("{").ok, false);
 });
@@ -340,7 +340,7 @@ test("a card exports as markdown and text for reading, without location or count
 test("a card's JSON is a backup envelope the full import can read", () => {
   const { d, T } = exportDay();
   const file = JSON.parse(cardJson(d, T));
-  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 15, "card", 1]);
+  assert.deepEqual([file.app, file.schema, file.kind, file.days.length], ["deckard", 16, "card", 1]);
   assert.deepEqual(file, JSON.parse(JSON.stringify(buildCardExport(d, T))));
   const r = parseImport(cardJson(d, T));
   assert.ok(r.ok);
@@ -828,7 +828,7 @@ test("files from an earlier version of this change, which called the stamp `sche
   assert.deepEqual(parseStampImport(only).stamp, DEFAULT_STAMP);
   assert.match(parseImport(only).error, /only a stamp/);
   // `schema` at the top of a file is still the format version, and nothing else
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 16 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 17 })).error, /newer/);
   assert.equal(parseImport(JSON.stringify({ app: "deckard", schema: "11", days: [] })).ok, false);
 });
 
@@ -1332,7 +1332,7 @@ test("a card deal item: every deal recorded with its time, logged, checked, and 
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 16 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 17 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
@@ -1409,4 +1409,63 @@ test("the device a card was first edited on: checked, noted once, kept through b
   assert.deepEqual(mergeDays([d1], [edited]).find((x) => x.id === d1.id).meta.device, d1.meta.device);
   assert.deepEqual(mergeDays([edited], [d1]).find((x) => x.id === d1.id).meta.device, d1.meta.device);
   assert.deepEqual(mergeDays([{ ...d1, updatedAt: 9000 }], [edited]).find((x) => x.id === d1.id).meta.device, d1.meta.device);
+});
+
+test("scale and counter items: timestamped readings and counts, logged, undoable, checked, exported", () => {
+  const T = Date.UTC(2027, 0, 10, 9);
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "Day", items: [
+    { id: "mood", type: "scale", label: "Energy" }, { id: "pain", type: "scale", label: "Pain", max: 5 }, { id: "bad", type: "scale", label: "Bad", max: 99 },
+    { id: "water", type: "counter", label: "Water" }, { id: "tx", type: "text", label: "Text" }] }] });
+  const [mood, pain, bad, water, tx] = stamp.sections[0].items;
+  assert.deepEqual([mood.max, pain.max, bad.max, water.max], [DEFAULT_SCALE, 5, DEFAULT_SCALE, undefined]); // a bad max falls back
+  const d0 = makeDay("2027-01-10", stamp, T, -300);
+  assert.deepEqual([getValue(d0, mood), getValue(d0, water)], [[], []]);
+  assert.equal(hasContent(d0), false);
+  // scale readings
+  let d = addReading(d0, mood, 7, T + 1000, -300);
+  d = addReading(d, mood, 4, T + 2000, -300);
+  assert.deepEqual(getValue(d, mood).map((r) => [r.n, r.at, r.offset]), [[7, T + 1000, -300], [4, T + 2000, -300]]);
+  assert.deepEqual(d.log.map((e) => [e.kind, e.type, e.value.n]), [["add", "scale", 7], ["add", "scale", 4]]);
+  assert.equal(d.meta.origin, "day-of");
+  assert.equal(richness(d), 0);
+  for (const n of [0, 11, 1.5, "7", null, NaN]) assert.equal(addReading(d, mood, n, T + 3000, 0), d, String(n));
+  assert.equal(addReading(d, pain, 6, T + 3000, 0), d); // above this scale's max
+  assert.equal(addReading(d, pain, 5, T + 3000, 0).values.pain.length, 1);
+  assert.equal(addReading(d, water, 3, T + 3000, 0), d);
+  assert.equal(addReading(d, tx, 3, T + 3000, 0), d);
+  // counter taps
+  d = addTally(d, water, T + 4000, -300);
+  d = addTally(d, water, T + 5000, -300);
+  assert.equal(getValue(d, water).length, 2);
+  assert.deepEqual(d.log.at(-1), { ...d.log.at(-1), kind: "add", type: "counter" });
+  assert.equal(addTally(d, mood, T + 6000, 0), d);
+  // undo takes back the latest only, logged as a removal
+  const before = d;
+  d = undoLast(d, water, T + 7000, -300);
+  assert.equal(getValue(d, water).length, 1);
+  assert.deepEqual([d.log.at(-1).kind, d.log.at(-1).prev.id], ["remove", getValue(before, water)[1].id]);
+  d = undoLast(d, mood, T + 8000, -300);
+  assert.deepEqual(getValue(d, mood).map((r) => r.n), [7]);
+  assert.equal(undoLast(d0, water, T, 0), d0); // nothing to take back
+  assert.equal(undoLast(d, tx, T, 0), d);
+  // a backup round trip is exact, and forged values are cleaned
+  const file = JSON.parse(JSON.stringify(buildExport(stamp, [d], T)));
+  const back = parseImport(JSON.stringify(file));
+  assert.deepEqual(JSON.parse(JSON.stringify(buildExport(back.stamp, back.days, T))), file);
+  assert.equal(back.stamp.sections[0].items[1].max, 5);
+  const forged = normalizeDay({ ...d, values: { mood: [{ n: 3, at: T }, { n: 11, at: T }, { n: 0, at: T }, { n: 2 }, null, { n: 9, at: T + 1, id: "mine", offset: 60 }], water: [{ at: T }, { at: "x" }, null, {}, { at: T + 2, id: "w" }], pain: [{ n: 6, at: T }, { n: 5, at: T }] } });
+  assert.deepEqual(forged.values.mood.map((r) => [r.n, r.id === "mine" ? "mine" : "new", r.offset]), [[3, "new", 0], [9, "mine", 60]]);
+  assert.deepEqual(forged.values.water.map((r) => r.id === "w" ? "w" : "new"), ["new", "w"]);
+  assert.deepEqual(forged.values.pain.map((r) => r.n), [5]);
+  assert.equal(normalizeDay({ ...d, values: { mood: 7, water: "3" } }).values.mood, undefined);
+  // the stamp id does not change for stamps without a scale (existing cards keep theirs), and does for a different max
+  assert.equal(stampId(normalizeStamp(DEFAULT_STAMP)), stampId(DEFAULT_STAMP));
+  const other = normalizeStamp({ sections: [{ id: "s", title: "Day", items: [{ id: "mood", type: "scale", label: "Energy", max: 7 }] }] });
+  const same = normalizeStamp({ sections: [{ id: "s", title: "Day", items: [{ id: "mood", type: "scale", label: "Energy", max: 10 }] }] });
+  assert.notEqual(stampId(other), stampId(same));
+  // the readable exports
+  assert.match(cardMarkdown(d), /\*\*Energy \(1 to 10\)\*\*\n- \d+:\d\d:\d\d [AP]M · 7\n/);
+  assert.match(cardMarkdown(d), /\*\*Water: 1\*\*\n- \d+:\d\d:\d\d [AP]M\n/);
+  assert.match(cardText(d), /Water: 1:\n {2}- \d+:\d\d:\d\d [AP]M/);
+  assert.match(cardMarkdown(d0), /\*\*Water: 0\*\*/);
 });
