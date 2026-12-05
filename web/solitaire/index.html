@@ -35,7 +35,12 @@ button.danger{background:#ffcdd2}
 button.accent{background:#ffeeb3}
 button:hover{filter:brightness(.93)}
 a{color:#fff}
-.board{width:calc(var(--cw)*7 + var(--gap)*6);margin:8px auto 40px}
+.boardwrap{position:relative;width:calc(var(--cw)*7 + var(--gap)*6);margin:8px auto 40px}
+.board{width:100%}
+.board.unstarted{filter:blur(12px);opacity:.6;pointer-events:none;user-select:none}
+#startOverlay{position:absolute;inset:0;display:flex;justify-content:center;align-items:flex-start;padding-top:calc(var(--ch)*1.2);z-index:100}
+#startOverlay[hidden]{display:none}
+#startOverlay button{font-size:22px;font-weight:600;padding:14px 36px;border-radius:12px;background:#ffeeb3;box-shadow:0 6px 20px rgba(0,0,0,.45)}
 .top,.tab{display:grid;grid-template-columns:repeat(7,var(--cw));gap:var(--gap)}
 .top{height:var(--ch);margin-bottom:calc(var(--gap)*2)}
 .waste{grid-column:2/4}
@@ -92,7 +97,7 @@ a{color:#fff}
 <div id="backup" role="alert" hidden></div>
 <div id="statsPanel" hidden></div>
 <div id="panel" hidden></div>
-<div class="board" id="board"></div>
+<div class="boardwrap"><div class="board" id="board"></div><div id="startOverlay" hidden><button id="start">Start</button></div></div>
 <p class="hint" id="hint">Drag a card to where it goes, or tap it and then tap the destination. Tap a selected card again to send it to a foundation. Once every tableau card is face up, Auto-solve can finish the game. Once you have played the daily puzzle you can start random ones. Your progress and stats are saved in this browser only; export them from Stats to keep a backup.</p>
 <div id="toast"></div>
 <script src="/solitaire/efficiency.js"></script>
@@ -332,6 +337,7 @@ let sel=null; // {addr, idx, n}
 let busy=false; // true while Auto-solve is playing
 const $=id=>document.getElementById(id);
 const ended=()=>!!S.e;
+const started=()=>S.s!=null||!!S.e; // the deal stays hidden until Start is clicked
 const paused=()=>S.p!=null&&!S.e; // S.p = when the clock was paused; resuming shifts S.s forward by the pause
 const nowT=()=>S.p!=null?S.p:Date.now();
 const isRandom=()=>S.r!=null;
@@ -364,8 +370,8 @@ function save(){
   try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){}
 }
 function act(mv){
-  if(ended()||paused())return false;
-  const now=Date.now();if(S.s==null)S.s=now;
+  if(ended()||paused()||!started())return false;
+  const now=Date.now();
   mv.t=now-S.s;
   if(!apply(g,mv))return false;
   g.log[g.log.length-1].at=new Date(now).toISOString();
@@ -410,6 +416,7 @@ function onClick(e){
 
 // ---------- rendering ----------
 function cardHTML(c,style,extra='',idx){
+  if(!started())return `<div class="card down" style="${style}"></div>`; // never put hidden faces in the DOM
   return `<div class="card ${isRed(c)?'red':''} ${extra}" style="${style}" data-idx="${idx}"><span class="tl">${RANKS[rankOf(c)]}${SUITS[suitOf(c)]}</span><span class="mid">${SUITS[suitOf(c)]}</span></div>`;
 }
 const isSel=(addr,idx,n=1)=>sel&&sel.addr===addr&&idx>=sel.idx&&idx<sel.idx+sel.n;
@@ -441,7 +448,9 @@ function render(){
   $('title').textContent=`${isRandom()?'Random':'Daily'} Klondike · Draw ${DRAW}`;
   $('date').textContent=isRandom()?`Deal ${S.r}`:S.d+(isStale()?' (past)':'');
   $('moves').textContent=g.log.length;
-  $('surrender').hidden=ended()||busy;
+  $('surrender').hidden=ended()||busy||!started();
+  $('board').classList.toggle('unstarted',!started());
+  $('startOverlay').hidden=started();
   $('pause').hidden=ended()||busy||S.s==null;
   $('pause').textContent=paused()?'Resume':'Pause';
   $('board').classList.toggle('paused',paused());
@@ -668,6 +677,7 @@ document.addEventListener('pointerup',e=>{if(drag&&e.pointerId===drag.id)endDrag
 document.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.id)endDrag(e.clientX,e.clientY,true)});
 $('board').addEventListener('contextmenu',e=>e.preventDefault()); // no long-press menu on a card
 $('surrender').addEventListener('click',surrender);
+$('start').addEventListener('click',()=>{if(started())return;S.s=Date.now();save();render()});
 // auto=true when the page itself paused the game (S.a), so only that kind is auto-resumed
 function setPause(on,auto){
   if(ended()||busy||S.s==null||on===paused())return;
