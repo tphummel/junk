@@ -35,6 +35,7 @@
     .p1{grid-area:1/1}.p2{grid-area:1/3}.p3{grid-area:2/1}.p4{grid-area:2/2}.p5{grid-area:2/3}.p6{grid-area:3/1}.p7{grid-area:3/3}.p8{grid-area:1/2}.p9{grid-area:3/2}
     .die.held { transform:translateY(-8px); box-shadow:0 5px 0 var(--die-edge), 0 0 0 4px var(--accent), 0 12px 14px rgba(0,0,0,.3); }
     .die.empty { background:transparent; border:2px dashed var(--die-empty); box-shadow:none; }
+    button.copy-failed { background:#ffcdd2; color:#7f1d1d; }
     .die.rolling { animation:spin .4s linear infinite; }
     .die.land { animation:land .45s cubic-bezier(.2,.9,.3,1.2); }
     @keyframes spin {
@@ -176,8 +177,23 @@ function shareCard() {
   };
 }
 
+// Button feedback that survives re-renders: a message is remembered per button and
+// re-applied by render(), so a re-render during the async copy can't swallow it.
+const flashes = {};
+function applyFlash(act) {
+  const b = document.querySelector(`[data-act=${act}]`);
+  if (!b) return;
+  if (b.dataset.label === undefined) b.dataset.label = b.textContent;
+  b.textContent = flashes[act] ? flashes[act].msg : b.dataset.label;
+  b.classList.toggle('copy-failed', !!flashes[act] && flashes[act].msg.startsWith('Copy failed'));
+}
+function flash(act, msg, ms) {
+  const me = (flashes[act] = { msg });
+  applyFlash(act);
+  setTimeout(() => { if (flashes[act] === me) { delete flashes[act]; applyFlash(act); } }, ms);
+}
+
 async function copyCard(act, label, card) {
-  const btn = document.querySelector(`[data-act=${act}]`);
   let ok = true;
   try {
     await navigator.clipboard.write([new ClipboardItem({
@@ -187,16 +203,13 @@ async function copyCard(act, label, card) {
   } catch (e) {
     try { await navigator.clipboard.writeText(card.text); } catch (e2) { ok = false; }
   }
-  if (btn) btn.textContent = ok ? 'Copied!' : 'Copy failed';
-  setTimeout(() => { const b = document.querySelector(`[data-act=${act}]`); if (b) b.textContent = label; }, 1500);
+  flash(act, ok ? 'Copied!' : 'Copy failed. Tap to retry', ok ? 1500 : 5000);
 }
 
 async function copyToClipboard(act, label, text) {
-  const btn = document.querySelector(`[data-act=${act}]`);
   let ok = true;
   try { await navigator.clipboard.writeText(text); } catch (e) { ok = false; }
-  if (btn) btn.textContent = ok ? 'Copied!' : 'Copy failed';
-  setTimeout(() => { const b = document.querySelector(`[data-act=${act}]`); if (b) b.textContent = label; }, 1500);
+  flash(act, ok ? 'Copied!' : 'Copy failed. Tap to retry', ok ? 1500 : 5000);
 }
 
 function downloadJson() {
@@ -347,6 +360,7 @@ function render() {
     backupReminderHtml() + renderMode() + renderDice() + renderControls() +
     `<div role="tablist">${tabBtn('log', 'Transcript')}${tabBtn('score', 'Scorecard')}</div>` +
     `<div role="tabpanel">${tab === 'score' ? renderScorecard() : renderLog()}${renderExport()}</div>`;
+  Object.keys(flashes).forEach(applyFlash);
 }
 
 document.getElementById('app').addEventListener('click', (e) => {
