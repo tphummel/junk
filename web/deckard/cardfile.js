@@ -20,7 +20,7 @@ export const cardMarkup = (day) => {
 };
 
 /** The page's own look, so a file looks like the screen in light and dark. Applied to the wrapper, as an SVG has no body. */
-const WRAP = "background:var(--bg);color:var(--text);font:1rem/1.5 system-ui,sans-serif;padding:1rem;";
+const WRAP = "background:var(--bg);color:var(--text);font:1rem/1.5 system-ui,sans-serif;padding:16px;-webkit-text-size-adjust:100%;text-size-adjust:100%;";
 
 /** A standalone page with the card on it. @param {import("./logic.js").Day} day @param {string} css the page's style sheet text */
 export const cardHtml = (day, css) => `<!doctype html>
