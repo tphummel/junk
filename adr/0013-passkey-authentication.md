@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-30
+- Amended by: [ADR 0017](0017-interface-restraint.md) (no badge for ordinary states) and [ADR 0018](0018-interface-copy.md) (wording)
 
 ## Context
 

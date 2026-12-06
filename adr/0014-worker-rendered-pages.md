@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-30
 - Supersedes in part: [ADR 0004](0004-apis.md) (every Worker route is JSON and lives under `/api/*`; one file per API) and [ADR 0005](0005-cloudflare-workers-deployment.md) item 1 (`run_worker_first` is only `/api/*`)
+- Amended by: [ADR 0017](0017-interface-restraint.md) (no badge for ordinary states) and [ADR 0018](0018-interface-copy.md) (wording)
 
 ## Context
 

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-22
+- Amended by: [ADR 0017](0017-interface-restraint.md) (each storybook component states its purpose; no default cream, serif and terracotta look)
 
 ## Context
 
