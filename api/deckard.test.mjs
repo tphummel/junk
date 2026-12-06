@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_STAMP, FORMAT, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_STAMP, FORMAT, cardChecksum, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
 import { MODES, renderView } from "../web/deckard/views.js";
+import { cardHtml, cardSvg, esc, htmlH } from "../web/deckard/cardfile.js";
 import { DECK, RANKS, SUITS, cardFace, cardName, dealCard, isCard, isRed } from "../web/deckard/deck.js";
 import { clampMonth, monthDays, monthLabel, monthOf, monthWeeks, shiftMonth } from "../web/deckard/calendar.js";
 import { EMOJI } from "../web/deckard/emoji.js";
@@ -330,7 +331,7 @@ test("a card exports as markdown and text for reading, without location or count
   assert.match(md, /\*\*🎲 Roll \(d6\)\*\*\n- 1:12:29 PM · 4/);
   assert.match(md, /_\(nothing\)_/);
   assert.doesNotMatch(md, /Daily Quick Reference|40\.71|taps/); // notes, location and counts stay out
-  assert.match(md, /_Richness 27 characters · 4 edits_\n$/);
+  assert.match(md, /_Richness 27 characters · 4 edits · Checksum [0-9a-f]{12}_\n$/);
   const txt = cardText(d);
   assert.match(txt, /^Friday, January 1, 2027\n={23}\n/);
   assert.match(txt, /Scratch:\n  line one\n  line two/);
@@ -1510,4 +1511,41 @@ test("read views: edit, then the timeline and the card, which show everything on
   assert.ok(busy.includes("scrolled 1,234 px") && busy.includes("typed 50, deleted 5 in 2m") && busy.includes("3 taps"), "activity and attention at the foot");
   const imp = text(renderView("card", { ...d, meta: { ...d.meta, lastViewedAt: T + 9000, imports: [{ at: T + 8000, via: "backup", source: "day-of" }] } }, h));
   assert.ok(/viewed \d+ times?, last/.test(imp) && imp.includes("Imports") && imp.includes("backup file"), "last view and the import trail at the foot");
+});
+
+test("card checksum: content only, stable, and changed by any edit", () => {
+  const a = setValue(day(), "dream", "flying", T0 + 5);
+  const sum = cardChecksum(a);
+  assert.match(sum, /^[0-9a-f]{12}$/);
+  assert.equal(cardChecksum(a), sum);
+  // metadata and identity are not content
+  const noisy = { ...a, uuid: "00000000-0000-4000-8000-000000000000", starred: true, emoji: "🐙", updatedAt: a.updatedAt + 99, meta: { ...a.meta, views: 40, interactions: { taps: 9 } } };
+  assert.equal(cardChecksum(noisy), sum);
+  // the order of merging does not matter; a copy that lost nothing has the same checksum
+  assert.equal(cardChecksum(mergeDays([a], [day()])[0]), sum);
+  assert.notEqual(cardChecksum(setValue(a, "dream", "flying!", T0 + 6)), sum);
+  assert.notEqual(cardChecksum({ ...a, id: "2027-01-02" }), sum);
+  assert.notEqual(cardChecksum(day()), sum);
+  // it survives a backup round trip
+  assert.equal(cardChecksum(parseImport(JSON.stringify(buildExport(DEFAULT_STAMP, [a], T0))).days[0]), sum);
+  // and it is in the readable exports
+  assert.ok(cardText(a).includes(`Checksum ${sum}`) && cardMarkdown(a).includes(`Checksum ${sum}`));
+});
+
+test("card files: a standalone page and an SVG, built from the card's own layout, with user text escaped", () => {
+  const a = setValue(day(), "dream", "a <b>bold</b> & \"quoted\" dream", T0 + 5);
+  assert.equal(esc(`<&">`), "&lt;&amp;&quot;&gt;");
+  assert.equal(htmlH("p", { class: "x", hidden: true, skip: false, onclick() {} }, "a<b", [htmlH("i", {}, 1)]).markup, '<p class="x" hidden="hidden">a&lt;b<i>1</i></p>');
+  const css = ":root{--bg:#fff} .v-card{color:red} /* ]]> */";
+  const page = cardHtml(a, css);
+  assert.ok(page.startsWith("<!doctype html>") && page.includes("<title>Deckard card 2027-01-01</title>") && page.includes(css));
+  assert.ok(page.includes("a &lt;b&gt;bold&lt;/b&gt; &amp; &quot;quoted&quot; dream") && !page.includes("<b>bold</b>"), "text is escaped");
+  assert.ok(page.includes(cardChecksum(a)) && page.includes(a.uuid), "the footer is on the file");
+  assert.ok(!/<script/i.test(page), "no script");
+  const svg = cardSvg(a, css, 640, 480);
+  assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"') && svg.includes("<foreignObject") && svg.includes("<![CDATA["));
+  assert.ok(!svg.includes("]]> */") && svg.includes("]] >"), "css cannot end the CDATA early");
+  assert.ok(svg.includes("a &lt;b&gt;bold&lt;/b&gt;") && !svg.includes("<b>bold"));
+  // an empty card still makes a file
+  assert.ok(cardHtml(day("2027-01-05"), css).includes("Nothing recorded"));
 });

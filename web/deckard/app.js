@@ -7,6 +7,7 @@ import {
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { MODES, renderView } from "/deckard/views.js";
+import { cardHtml, cardSvg } from "/deckard/cardfile.js";
 import { clampMonth, monthLabel, monthOf, monthWeeks, shiftMonth } from "/deckard/calendar.js";
 import { dateFacts, dayPart, describeCheckpoint, describeFacts, deviceText, distanceKm, distanceText, locText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
 
@@ -792,7 +793,41 @@ function exportRow() {
     h("div", { class: "row" }, h("span", { class: "muted" }, "Copy"),
       ...formats.map(([name, , , make]) => h("button", { class: "ghost small", "aria-label": `Copy ${name}`, onclick: async () =>
         say((await copyText(make(currentDay(), Date.now()))) ? `Copied the card as ${name}.` : `Could not copy; use the ${name} download instead.`) }, name))),
+    h("div", { class: "row" }, h("span", { class: "muted" }, "Picture"),
+      ...[["HTML", "html"], ["SVG", "svg"], ["PNG", "png"]].map(([name, ext]) => h("button", { class: "ghost small", "aria-label": `Download ${name} picture`, onclick: async () => {
+        const d = currentDay();
+        try {
+          const file = await pictureFile(d, ext);
+          download(file);
+          say(`Exported ${file.name}.`);
+        } catch {
+          say(`Could not make the ${name}; try another format.`);
+        }
+      } }, name))),
     h("div", { id: "cardmsg", class: "muted", role: "status" }));
+}
+
+const PICTURE_WIDTH = 640;
+/** The card's picture as a file: a page, an SVG or a PNG. The page's own style sheet goes into it, and the card is measured on screen to size the SVG. @param {import("./logic.js").Day} day @param {string} ext */
+async function pictureFile(day, ext) {
+  const css = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules].map((r) => r.cssText)).join("\n");
+  const name = cardFileName(day.id, ext);
+  if (ext === "html") return new File([cardHtml(day, css)], name, { type: "text/html;charset=utf-8" });
+  const box = h("div", { style: `position:fixed;left:-9999px;top:0;width:${PICTURE_WIDTH}px;padding:1rem` }, renderView("card", day, h));
+  document.body.append(box);
+  const height = Math.ceil(box.getBoundingClientRect().height) + 2;
+  box.remove();
+  const svg = cardSvg(day, css, PICTURE_WIDTH, height);
+  if (ext === "svg") return new File([svg], name, { type: "image/svg+xml;charset=utf-8" });
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode();
+  const scale = 2;
+  const canvas = h("canvas", { width: PICTURE_WIDTH * scale, height: height * scale });
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("no png");
+  return new File([blob], name, { type: "image/png" });
 }
 
 /** The tabs across the top of the day: Edit (not for a locked day), Card and Timeline. */
