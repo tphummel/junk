@@ -12,10 +12,12 @@
   <link rel="apple-touch-icon" href="/yahtzee/apple-touch-icon.png">
   <style>
     :root { --bg:#fafafa; --fg:#222; --muted:#777; --line:#ccc; --accent:#2a6; --card:#fff;
-      --die-face:#f1c744; --die-edge:#a8872a; --die-pip:#000; --die-empty:#999; }
+      --die-face:#f1c744; --die-edge:#a8872a; --die-pip:#000; --die-empty:#999;
+      --alert-bg:#fff3d6; --alert-fg:#5c3d00; --alert-line:#e0a100; }
     @media (prefers-color-scheme: dark) {
       :root { --bg:#161616; --fg:#e8e8e8; --muted:#999; --line:#444; --accent:#4c8; --card:#202020;
-        --die-face:#f5cd4c; --die-edge:#a8872a; --die-pip:#000; --die-empty:#777; }
+        --die-face:#f5cd4c; --die-edge:#a8872a; --die-pip:#000; --die-empty:#777;
+        --alert-bg:#3a2d0a; --alert-fg:#ffe2a0; --alert-line:#c99700; }
     }
     * { box-sizing: border-box; }
     body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui, sans-serif; }
@@ -64,6 +66,9 @@
     ol.log li:first-child { font-weight:600; }
     a { color:var(--accent); }
     .banner { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; border:2px solid var(--accent); border-radius:8px; padding:8px 12px; margin-bottom:12px; }
+    .alert { border:2px solid var(--alert-line); background:var(--alert-bg); color:var(--alert-fg); border-radius:8px; padding:8px 12px; margin:0 0 12px; }
+    .alert b { display:block; }
+    #version { display:block; margin-top:24px; color:var(--muted); font-size:.75rem; }
     .glyphs { font-size:1.3rem; letter-spacing:2px; }
   </style>
 </head>
@@ -71,6 +76,7 @@
 <main>
   <h1>Yahtzee</h1>
   <div id="app"></div>
+  <small id="version">2026-12-06T22:11:38Z</small>
 </main>
 <script src="/yahtzee/engine.js"></script>
 <script>
@@ -292,6 +298,19 @@ function renderDice() {
   return `<div class="dice">${out.join('')}</div>`;
 }
 
+function renderJokerAlert() {
+  if (game.over || game.rolls < 1 || anim || !isJoker(game)) return '';
+  const face = game.dice[0];
+  const upper = face - 1;
+  const where = game.scores[upper] === null
+    ? `Score it in <b style="display:inline">${CATS[upper]}</b>.`
+    : legalCats(game).some((i) => i >= 6)
+      ? 'Its upper box is full, so score it in an open lower box. Full house, small straight and large straight pay full value.'
+      : 'No lower boxes are open, so you must zero an open upper box.';
+  const bonus = game.scores[YAHTZEE] === 50 ? ' +100 Yahtzee bonus.' : ' No bonus: Yahtzee was not scored 50.';
+  return `<div class="alert" role="status"><b>🃏 Joker rule in effect</b>Extra Yahtzee. ${where}${bonus}</div>`;
+}
+
 function renderControls() {
   let label, disabled = false, status;
   if (game.over) {
@@ -344,8 +363,7 @@ function renderScorecard() {
   for (let i = 6; i < 13; i++) rows.push(row(i));
   rows.push(`<tr class="sum"><td>Yahtzee bonuses (×${game.bonus})</td><td class="n">${t.yb}</td></tr>`);
   rows.push(`<tr class="total"><td>Total</td><td class="n">${t.total}</td></tr>`);
-  const hint = joker ? '<p class="muted">Joker rule in effect: bonus Yahtzee must go in its upper box if open.</p>' : '';
-  return `${hint}<table>${rows.join('')}</table>`;
+  return `<table>${rows.join('')}</table>`;
 }
 
 function renderLog() {
@@ -357,7 +375,7 @@ function render() {
   const tabBtn = (id, text) =>
     `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${text}</button>`;
   document.getElementById('app').innerHTML =
-    backupReminderHtml() + renderMode() + renderDice() + renderControls() +
+    backupReminderHtml() + renderMode() + renderDice() + renderJokerAlert() + renderControls() +
     `<div role="tablist">${tabBtn('log', 'Transcript')}${tabBtn('score', 'Scorecard')}</div>` +
     `<div role="tabpanel">${tab === 'score' ? renderScorecard() : renderLog()}${renderExport()}</div>`;
   Object.keys(flashes).forEach(applyFlash);
