@@ -76,7 +76,7 @@
 <main>
   <h1>Yahtzee</h1>
   <div id="app"></div>
-  <small id="version">2026-12-06T22:09:28Z</small>
+  <small id="version">2026-12-06T22:11:38Z</small>
 </main>
 <script src="/yahtzee/engine.js"></script>
 <script>
@@ -308,7 +308,7 @@ function renderJokerAlert() {
       ? 'Its upper box is full, so score it in an open lower box. Full house, small straight and large straight pay full value.'
       : 'No lower boxes are open, so you must zero an open upper box.';
   const bonus = game.scores[YAHTZEE] === 50 ? ' +100 Yahtzee bonus.' : ' No bonus: Yahtzee was not scored 50.';
-  return `<div class="alert" role="status"><b>Joker rule in effect</b>Extra Yahtzee. ${where}${bonus}</div>`;
+  return `<div class="alert" role="status"><b>🃏 Joker rule in effect</b>Extra Yahtzee. ${where}${bonus}</div>`;
 }
 
 function renderControls() {
