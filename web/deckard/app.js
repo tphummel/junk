@@ -3,7 +3,7 @@
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
   INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
-  parseStampImport, removeEntry, restamp, stats, stampExportName, todayKey, uid,
+  parseStampImport, removeEntry, restamp, completion, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { MODES, renderView } from "/deckard/views.js";
@@ -408,6 +408,8 @@ function updateLogPanel() {
   const head = document.getElementById("stats");
   if (head) head.textContent = headline(day, stats(day)); // views, taps, scrolls and time grow between edits
   if (meta) fill(meta, ...metaItems(day));
+  const req = document.getElementById("req");
+  if (req) fill(req, requiredLine(day)); // the required count follows what is typed
   const log = document.getElementById("log");
   if (!log || !log.parentElement?.hasAttribute("open")) return;
   const clockOf = (/** @type {number} */ at, /** @type {number} */ offset) => new Date(at + offset * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC" }) + " ";
@@ -665,12 +667,12 @@ function renderItem(item) {
   switch (item.type) {
     case "line": {
       const id = "t-" + item.id;
-      return h("div", { class: "item" }, h("label", { for: id }, label(item)),
+      return h("div", { class: "item" }, copyLabel(item, id, get),
         h("input", { type: "text", id, value: get(), autocomplete: "off", oninput: (/** @type {any} */ e) => set(e.target.value, false) }));
     }
     case "text": {
       const id = "t-" + item.id;
-      return h("div", { class: "item" }, h("label", { for: id }, label(item)),
+      return h("div", { class: "item" }, copyLabel(item, id, get),
         h("textarea", { id, value: get(), oninput: (/** @type {any} */ e) => set(e.target.value, false) }));
     }
     case "checkbox":
@@ -713,7 +715,7 @@ function renderItem(item) {
         // The box to type in comes first, so adding an entry never means scrolling past the ones already there; the entries sit below it, newest first.
         box.replaceChildren(name.cloneNode(true),
           h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
-          h("div", { style: "margin-top:.35rem" }, ...[...get()].sort((/** @type {import("./logic.js").Entry} */ a, /** @type {import("./logic.js").Entry} */ b) => b.at - a.at).map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, h("time", {}, fmtTime(e)), text(e),
+          h("div", { style: "margin-top:.35rem" }, ...[...get()].sort((/** @type {import("./logic.js").Entry} */ a, /** @type {import("./logic.js").Entry} */ b) => b.at - a.at).map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, copyTime(e), text(e),
             h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, onclick: () => { userEdit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw(); } }, "✕")))));
         if (editing) { const el = /** @type {HTMLInputElement} */ (box.querySelector(".entry-edit")); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
       };
@@ -864,6 +866,37 @@ function pictureRow() {
     h("div", { id: "picmsg", class: "muted", role: "status" }));
 }
 
+/** "3/5 required", with a check when all are done, for a card that required something. @param {import("./logic.js").Day} day */
+function requiredText(day) {
+  const c = completion(day);
+  return c.total ? `· ${c.done}/${c.total} required${c.missing.length ? "" : " ✓"} ` : "";
+}
+
+/** Say something short next to a tapped thing, then take it away. @param {HTMLElement} el @param {string} note */
+function flash(el, note) {
+  el.querySelector(".copied")?.remove();
+  const span = h("span", { class: "copied", role: "status" }, ` ${note}`);
+  el.append(span);
+  setTimeout(() => span.remove(), 1500);
+}
+/** Copy text and say whether it worked. @param {HTMLElement} el @param {string} text */
+async function copyAndSay(el, text) {
+  flash(el, !text.trim() ? "nothing to copy" : (await copyText(text)) ? "copied" : "could not copy");
+}
+/** The title of a line or text item: tap it to copy what is written there (it no longer moves the cursor into the box). @param {import("./logic.js").Item} item @param {string} id @param {() => string} get */
+const copyLabel = (item, id, get) => h("label", { for: id, class: "copy", title: "Tap to copy", onclick: (/** @type {any} */ e) => { e.preventDefault(); copyAndSay(e.currentTarget, get()); } }, label(item));
+/** The time of an entry: tap it to copy the entry's text. A span, not a button, so it still works on a card that is locked. @param {import("./logic.js").Entry} e */
+const copyTime = (e) => h("time", { class: "copy", role: "button", tabindex: "0", title: "Tap to copy", "aria-label": `Copy entry: ${e.text}`,
+  onclick: (/** @type {any} */ ev) => copyAndSay(ev.currentTarget, e.text),
+  onkeydown: (/** @type {any} */ ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); copyAndSay(ev.currentTarget, e.text); } } }, fmtTime(e));
+
+/** What the card's stamp requires that day and how much is done, or nothing when nothing is required. @param {import("./logic.js").Day} day */
+function requiredLine(day) {
+  const c = completion(day);
+  if (!c.total) return null;
+  return h("p", { class: c.missing.length ? "muted req-line" : "req-line done" }, c.missing.length ? `Required: ${c.done} of ${c.total} done. Still to do: ${c.missing.map(label).join(", ")}.` : `Required: all ${c.total} done ✓`);
+}
+
 /** The tabs across the top of the day: Edit (not for a locked day), Card and Timeline. */
 function modeBar() {
   return h("div", { class: "modes", role: "group", "aria-label": "How to show this card" }, MODES.filter(([id]) => id !== "edit" || !locked()).map(([id, name]) =>
@@ -877,6 +910,7 @@ function renderDay() {
     modeBar(),
     !state.dbOk && h("div", { class: "banner" }, "Browser storage is blocked, so cards will not be saved after you close this page."),
     backupBanner(),
+    h("div", { id: "req" }, requiredLine(day)),
     h("fieldset", { class: "card", disabled: locked() },
       day.stamp.sections.map((s) => h("section", { class: "section" }, s.title && h("h2", {}, s.title), s.items.map(renderItem))),
       !allItems(day.stamp).length && h("p", { class: "muted" }, "This stamp is empty. Add sections and items under Stamp.")),
@@ -939,7 +973,7 @@ function renderHistory() {
       h("button", { onclick: () => { if (isDateKey(pick.value) && pick.value <= state.today) openDay(pick.value); } }, "Open")),
     h("div", { class: "list" }, days.map((d) => {
       const s = stats(d);
-      return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, h("span", { class: "emo" }, d.emoji ?? ""), fmtDay(d.id, { weekday: "short", year: "numeric", month: "short", day: "numeric" })), h("span", { class: "muted" }, d.starred && "★ ", `${s.richness.toLocaleString()} · ${plural(s.edits, "edit")} `, d.meta.stampId && sid(d.meta.stampId)));
+      return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, h("span", { class: "emo" }, d.emoji ?? ""), fmtDay(d.id, { weekday: "short", year: "numeric", month: "short", day: "numeric" })), h("span", { class: "muted" }, d.starred && "★ ", `${s.richness.toLocaleString()} · ${plural(s.edits, "edit")} `, requiredText(d), d.meta.stampId && sid(d.meta.stampId)));
     })),
     !days.length && h("p", { class: "muted" }, historyStarredOnly ? "No starred cards yet." : "No cards yet."),
     renderCalendar(),
@@ -974,6 +1008,7 @@ function renderStamp() {
             if (hasChoices(it.type) && !it.choices) it.choices = [];
             if (it.type === "note" && it.text == null) it.text = "";
             if (it.type === "dice" && !it.sides) it.sides = DEFAULT_SIDES;
+            if (it.type === "note") delete it.required; // a reference note has nothing to fill in
             change();
           } }, Object.entries(TYPES).map(([v, n]) => h("option", { value: v, selected: v === it.type }, n)))),
         hasChoices(it.type) && h("textarea", { "aria-label": it.type === "tags" || it.type === "pick" ? "Starting options, one per line" : "Choices, one per line", placeholder: it.type === "tags" || it.type === "pick" ? "Starting options, one per line (you can add more from the card)" : "Choices, one per line", value: (it.choices || []).join("\n"),
@@ -982,6 +1017,10 @@ function renderStamp() {
           oninput: (/** @type {any} */ e) => { const n = Math.round(Number(e.target.value)); if (n >= 2 && n <= MAX_SIDES) { it.sides = n; change(false); } } })),
         it.type === "note" && h("textarea", { "aria-label": "Reference text", placeholder: "Reference text shown on every day", value: it.text || "",
           oninput: (/** @type {any} */ e) => { it.text = e.target.value; change(false); } }),
+        it.type !== "note" && h("div", { class: "row req", role: "radiogroup", "aria-label": "Required" },
+          h("span", { class: "muted" }, "Required:"),
+          ...[["", "No"], ["daily", "Every day"], ["weekdays", "Weekdays"]].map(([v, name]) => h("label", { class: "check" },
+            h("input", { type: "radio", name: "req-" + it.id, "aria-label": v ? `Required ${name.toLowerCase()}` : "Not required", checked: (it.required ?? "") === v, onchange: () => { if (v) it.required = v; else delete it.required; change(false); } }), name))),
         h("div", { class: "row" },
           h("button", { class: "ghost small", "aria-label": "Move item up", disabled: ii === 0, onclick: () => { s.items = move(s.items, ii, -1); change(); } }, "↑"),
           h("button", { class: "ghost small", "aria-label": "Move item down", disabled: ii === s.items.length - 1, onclick: () => { s.items = move(s.items, ii, 1); change(); } }, "↓"),

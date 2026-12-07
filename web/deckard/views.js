@@ -1,6 +1,6 @@
 // Read views for one day card: the same data as the Day tab's edit mode, laid out to be read. Nothing here edits a card or stores anything.
 // `renderView(mode, day, h)` returns the page for a mode; `h` is the app's element builder. Two layouts: the timeline and the card.
-import { INTERACTIONS, cardChecksum, ORIGINS, getValue, inputSummary, isFilled, stats } from "./logic.js";
+import { INTERACTIONS, cardChecksum, completion, ORIGINS, getValue, inputSummary, isFilled, stats } from "./logic.js";
 import { cardFace, isRed } from "./deck.js";
 import { dateFacts, deviceText, locText, zoneText } from "./sky.js";
 
@@ -139,7 +139,8 @@ function card(h, day, rd) {
   const sun = f.sun ? ("polar" in f.sun ? (f.sun.polar === "day" ? "the sun does not set" : "the sun does not rise") : `☀ ${clock(f.sun.rise, off)} – ${clock(f.sun.set, off)}`) : "";
   const place = day.meta.place;
   const sky = [`week ${f.week}`, `day ${f.day}/${f.daysInYear}`, f.season, `${MOONS[f.moon.name] ?? "🌙"} ${f.moon.name} ${f.moon.lit}%`, place ? zoneText(place) : "", sun].filter(Boolean).join(" · ");
-  const nums = [`${plural(s.edits, "edit")}`, `${s.richness.toLocaleString()} characters`, `${filled.length}/${all.length} filled`, day.meta.timeMs ? `${span(day.meta.timeMs)} on card` : ""].filter(Boolean).join(" · ");
+  const req = completion(day);
+  const nums = [`${plural(s.edits, "edit")}`, `${s.richness.toLocaleString()} characters`, `${filled.length}/${all.length} filled`, req.total ? `${req.done}/${req.total} required${req.missing.length ? "" : " ✓"}` : "", day.meta.timeMs ? `${span(day.meta.timeMs)} on card` : ""].filter(Boolean).join(" · ");
   /** One item: its label, then what is in it. @param {Part} m */
   const cell = (m) => h("span", { class: "c" }, h("i", {}, m.label), " ",
     m.kind === "check" ? "✓"

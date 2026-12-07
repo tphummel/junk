@@ -5,7 +5,7 @@ import { EMOJI } from "./emoji.js";
 import { sunTimes } from "./sky.js";
 
 export const APP = "deckard";
-export const FORMAT = 17; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on; 16: counter items; 17: a card notes the format it was made under (older backups still import)
+export const FORMAT = 18; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on; 16: counter items; 17: a card notes the format it was made under; 18: a stamp item may be required every day or on weekdays (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -110,7 +110,7 @@ export const TYPES = {
 };
 
 /**
- * @typedef {{ id: string, type: keyof typeof TYPES, label: string, choices?: string[], text?: string, sides?: number }} Item
+ * @typedef {{ id: string, type: keyof typeof TYPES, label: string, choices?: string[], text?: string, sides?: number, required?: "daily" | "weekdays" }} Item
  * @typedef {{ id: string, title: string, items: Item[] }} Section
  * @typedef {{ sections: Section[] }} Stamp
  * @typedef {{ id: string, at: number, offset: number, text: string }} Entry
@@ -154,6 +154,20 @@ export const DEFAULT_STAMP = {
 
 /** Whole days from `a` to `b` (YYYY-MM-DD keys). @param {string} a @param {string} b */
 export const daysBetween = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / DAY_MS);
+
+/** Is this date a weekday (Monday to Friday)? @param {string} key */
+export const isWeekday = (key) => { const d = new Date(key + "T00:00:00Z").getUTCDay(); return d >= 1 && d <= 5; };
+
+/**
+ * How much of a card's required work is done: the items its own stamp marks as required that day (every day, or weekdays only on a weekday),
+ * how many of them are filled, and which are not. A card with nothing required has total 0.
+ * @param {Day} day @returns {{ total: number, done: number, missing: Item[] }}
+ */
+export function completion(day) {
+  const due = allItems(day.stamp).filter((i) => i.required === "daily" || (i.required === "weekdays" && isWeekday(day.id)));
+  const missing = due.filter((i) => !isFilled(i, getValue(day, i)));
+  return { total: due.length, done: due.length - missing.length, missing };
+}
 
 /** Is a card too old to edit without unlocking? The 3rd day back is still open; the 4th is locked. @param {string} key @param {string} today */
 export const isLocked = (key, today) => daysBetween(key, today) > LOCK_DAYS;
@@ -220,7 +234,7 @@ function hash53(str) {
  * @param {Stamp} stamp
  */
 export function stampId(stamp) {
-  const canon = JSON.stringify(stamp.sections.map((s) => [s.id, s.title, s.items.map((i) => [i.id, i.type, i.label, i.choices ?? null, i.text ?? null, i.sides ?? null])]));
+  const canon = JSON.stringify(stamp.sections.map((s) => [s.id, s.title, s.items.map((i) => [i.id, i.type, i.label, i.choices ?? null, i.text ?? null, i.sides ?? null, ...(i.required ? [i.required] : [])])]));
   return hash53(canon).toString(16).padStart(14, "0").slice(-12);
 }
 
@@ -269,6 +283,7 @@ export function normalizeStamp(t) {
       if (hasChoices(it.type)) item.choices = parseChoices((Array.isArray(it.choices) ? it.choices : []).filter((c) => typeof c === "string").join("\n"));
       if (it.type === "dice") item.sides = Number.isInteger(it.sides) && it.sides >= 2 && it.sides <= MAX_SIDES ? it.sides : DEFAULT_SIDES;
       if (it.type === "note") item.text = typeof it.text === "string" ? it.text : "";
+      if ((it.required === "daily" || it.required === "weekdays") && it.type !== "note") item.required = it.required; // anything else means not required
       items.push(item);
     }
     sections.push({ id: freshId(s.id), title: str(s.title), items });
