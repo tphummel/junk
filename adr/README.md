@@ -20,8 +20,8 @@ How the site (`web/`), API (`api/`) and Docker image projects are built and ship
 | [0014](0014-worker-rendered-pages.md) | The Worker may render HTML at `/<name>/` (outside `/api`) for session-dependent pages: escaped by construction, `no-store`, POST-redirect-GET with cross-site write checks; partly supersedes 0004 and 0005 |
 | [0015](0015-requiring-sign-in.md) | An `api/` route requires sign-in with one line, `app.use("*", requireUser)`: 401 JSON if signed out, identity in `c.get("auth")`, never cached, no CORS, cross-site writes refused; authentication only, authorization is each API's job; partly supersedes 0004 item 5 |
 | [0016](0016-owner-scoped-data.md) | Per-user data: ownership is the authorization (owner from `user.id` only, look up by owner and id, 404 for others), stored in shared D1 or a Durable Object per user, and every app must register export and delete for the account's Your data page; extends 0012 and 0015 |
-| [0017](0017-interface-restraint.md) | Interface restraint (proposed): every animation, badge, gradient and border must communicate state or hierarchy; no eyebrows, fake status badges, blur or glow, nested cards; emoji only as a project's identity icon; a checklist before finishing |
-| [0018](0018-interface-copy.md) | Interface copy (proposed): plain nouns and verbs about the user's task; no marketing voice, no leaked stack or brief, user's words for labels, no hint repeating a button |
+| [0017](0017-interface-restraint.md) | Interface restraint: every animation, badge, gradient and border must communicate state or hierarchy; no eyebrows, fake status badges, blur or glow, nested cards; emoji only as a project's identity icon; a checklist before finishing |
+| [0018](0018-interface-copy.md) | Interface copy: plain nouns and verbs about the user's task; no marketing voice, no leaked stack or brief, user's words for labels, no hint repeating a button |
 
 ## Adding one
 

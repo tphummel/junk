@@ -1,6 +1,6 @@
 # 0018: Interface copy: plain words about the user's task
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Amends: [ADR 0008](0008-pwa-for-all-offline-for-self-contained.md), [ADR 0011](0011-web-project-data-management.md), [ADR 0013](0013-passkey-authentication.md) and [ADR 0014](0014-worker-rendered-pages.md) as noted below
 

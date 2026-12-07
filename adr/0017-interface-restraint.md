@@ -1,6 +1,6 @@
 # 0017: Interface restraint: every visual element earns its place
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Amends: [ADR 0001](0001-web-styling.md), [ADR 0009](0009-style-sheets.md), [ADR 0013](0013-passkey-authentication.md) and [ADR 0014](0014-worker-rendered-pages.md) as noted below
 
