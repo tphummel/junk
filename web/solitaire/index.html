@@ -74,6 +74,8 @@ a{color:#fff}
 #statsPanel table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;margin-top:8px}
 #statsPanel td,#statsPanel th{text-align:left;padding:2px 6px 2px 0}
 #backup{max-width:560px;margin:0 auto 16px;padding:10px 16px;background:rgba(0,0,0,.45);border:2px solid var(--sel);border-radius:10px}
+#iosInstall{max-width:560px;margin:0 auto 16px;padding:10px 16px;background:rgba(0,0,0,.45);border:2px solid var(--sel);border-radius:10px}
+#iosInstall .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 #backup .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .hint{font-size:13px;opacity:.75;text-align:center;padding:0 16px}
 </style>
@@ -93,7 +95,9 @@ a{color:#fff}
   <button id="random" hidden>Random puzzle</button>
   <button id="daily" hidden>Today’s puzzle</button>
   <button id="statsBtn">Stats</button>
+  <button id="install" hidden>Install app</button>
 </header>
+<div id="iosInstall" hidden><div>To install: tap Share, then Add to Home Screen.</div><div class="row"><button id="iosInstallHide">Dismiss</button></div></div>
 <div id="backup" role="alert" hidden></div>
 <div id="statsPanel" hidden></div>
 <div id="panel" hidden></div>
@@ -735,6 +739,16 @@ function startRandom(){
   S={v:1,d,r,s:null,m:[],e:null};g=newGame(d,r);note=null;sel=null;save();render();
 }
 $('random').addEventListener('click',startRandom);
+
+// Install button: only where the browser offers an install prompt (Chromium); hidden once installed.
+let installEvent=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false});
+window.addEventListener('appinstalled',()=>{installEvent=null;$('install').hidden=true});
+$('install').addEventListener('click',()=>{
+  if(!installEvent)return;
+  const e=installEvent;installEvent=null;$('install').hidden=true;
+  e.prompt(); // an event prompts once; if dismissed, the browser fires a new one later and the button returns
+});
 $('daily').addEventListener('click',newDay);
 
 // ---------- backup and weekly reminder (ADR 0005) ----------
@@ -742,6 +756,16 @@ $('daily').addEventListener('click',newDay);
 const LAST_BACKUP_KEY='solitaire-lastBackupAt',REMIND_AFTER_KEY='solitaire-remindAfter',WEEK_MS=7*864e5;
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+
+// iOS has no install prompt: in Safari, outside the installed app, point to the Share menu once.
+// Other iOS browsers are skipped; their menus differ. iPadOS reports itself as a Mac with a touch screen.
+const IOS_HINT_KEY='solitaire-iosInstallDismissed';
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const isIOSSafari=isIOS&&!/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
+if(isIOSSafari&&!navigator.standalone&&!lsGet(IOS_HINT_KEY)){
+  $('iosInstall').hidden=false;
+  $('iosInstallHide').onclick=()=>{lsSet(IOS_HINT_KEY,'1');$('iosInstall').hidden=true};
+}
 function backupDue(hasData,last,remindAfter,now){
   if(!hasData||(remindAfter&&now<Date.parse(remindAfter)))return false;
   const t=last?Date.parse(last):NaN;
