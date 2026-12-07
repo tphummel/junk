@@ -531,7 +531,7 @@ export const recordView = (day, now) => ({ ...day, meta: { ...day.meta, views: d
 export const interactionTotal = (day) => Object.values(day.meta.interactions).reduce((a, b) => a + b, 0);
 
 /**
- * A location for storing (ADR 0011): decimal degrees to 6 places, accuracy and altitude in whole meters, speed to 0.1 meters per second,
+ * A location for storing (ADR 0005): decimal degrees to 6 places, accuracy and altitude in whole meters, speed to 0.1 meters per second,
  * fields omitted when unusable (a phone often has no altitude or speed, and a speed below zero means unknown).
  * @param {any} lat @param {any} lon @param {any} [acc] @param {any} [alt] @param {any} [speed] @returns {Loc | null} null when lat/lon are not a real position
  */
@@ -811,7 +811,7 @@ export function stampGroups(days) {
 /** A hue (0 to 359) taken from digits 5 to 8 of a stamp id, so days with the same stamp share a color, and it tells apart stamps whose first four digits (the ones shown) match. @param {string} id */
 export const stampHue = (id) => parseInt(id.slice(4, 8), 16) % 360;
 
-/** The one backup file format (ADR 0011). @param {Stamp} stamp @param {Day[]} days @param {number} now */
+/** The one backup file format (ADR 0005). @param {Stamp} stamp @param {Day[]} days @param {number} now */
 export function buildExport(stamp, days, now) {
   return { app: APP, schema: FORMAT, exportedAt: new Date(now).toISOString(), settings: { stamp }, days };
 }

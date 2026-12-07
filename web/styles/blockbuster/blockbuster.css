@@ -4,7 +4,7 @@
  * genre signs, the confetti carpet, new-release red, VHS rental cases with
  * barcodes and price stickers, and the red early-return coupon.
  *
- * Use (ADR 0009):  <link rel="stylesheet" href="/styles/blockbuster/blockbuster.css">
+ * Use (ADR 0003):  <link rel="stylesheet" href="/styles/blockbuster/blockbuster.css">
  * Docs and live examples: /styles/blockbuster/
  *
  * Everything is prefixed: classes `bb-`, custom properties `--bb-`. The only

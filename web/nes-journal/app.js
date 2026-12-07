@@ -1,5 +1,5 @@
 // NES journal page: one game at a time from the catalog, "do you know it?" and what you remember. Data stays in this
-// browser (ADR 0011). Logic is in logic.js, browser storage in storage.js, markup in index.html.
+// browser (ADR 0005). Logic is in logic.js, browser storage in storage.js, markup in index.html.
 import GAMES from "./games.js";
 import { TITLES, ago, backupDue, backupFileName, buildBackup, makeEntry, mergeEntries, nextIndex, parseBackup, stats } from "./logic.js";
 import { clearEntries, loadEntries, lsGet, lsSet, persist, saveEntries } from "./storage.js";

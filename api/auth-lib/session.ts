@@ -1,4 +1,4 @@
-// Server-side sessions (ADR 0013): the cookie is a random token, the database keeps only its SHA-256.
+// Server-side sessions (ADR 0008): the cookie is a random token, the database keeps only its SHA-256.
 import type { Context, MiddlewareHandler } from "hono";
 import { ensureSchema } from "../db/schema.ts";
 import * as store from "./store.ts";
@@ -23,7 +23,7 @@ export interface Auth {
   recovery: boolean;
 }
 
-/** First middleware of every auth route: makes sure the tables exist (ADR 0012). */
+/** First middleware of every auth route: makes sure the tables exist (ADR 0007). */
 export const schemaReady: MiddlewareHandler<Env> = async (c, next) => {
   await ensureSchema(c.env.DB);
   await next();
@@ -136,7 +136,7 @@ export const sameOriginWrites: MiddlewareHandler<Env> = async (c, next) => {
 };
 
 /**
- * Authentication guard for an API (ADR 0015): `app.use("*", requireUser)` as the first line of its
+ * Authentication guard for an API (ADR 0006): `app.use("*", requireUser)` as the first line of its
  * sub-app, then read `c.get("auth")` in handlers. 401 JSON when there is no valid session, cross-site
  * writes refused, responses never cacheable. No redirects, no CORS. It says who is calling, never
  * what they may do: authorization is up to the API.

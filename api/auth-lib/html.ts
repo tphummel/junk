@@ -1,4 +1,4 @@
-// Server-rendered HTML for /account (ADR 0013). Interpolations are escaped unless wrapped in raw().
+// Server-rendered HTML for /account (ADR 0008). Interpolations are escaped unless wrapped in raw().
 import type { Auth } from "./session.ts";
 
 class Raw {
@@ -65,7 +65,7 @@ const ERRORS: Record<string, string> = {
 export const notice = (key: string | undefined) => (key ? NOTICES[key] : undefined);
 export const errorText = (key: string | undefined) => (key ? ERRORS[key] : undefined);
 
-// Palette from the golden-angle API for seed #D22DD2 (ADR 0001), baked in at authoring time.
+// Palette from the golden-angle API for seed #D22DD2 (ADR 0003), baked in at authoring time.
 const CSS = `
 :root {
   color-scheme: light dark;

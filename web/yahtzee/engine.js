@@ -315,7 +315,7 @@ function expandRecord(rec) {
   };
 }
 
-// --- backup and weekly reminder (ADR 0011) ---
+// --- backup and weekly reminder (ADR 0005) ---
 // yahtzee:lastBackupAt  ISO time the last full export was started
 // yahtzee:remindAfter   ISO time before which the reminder stays hidden ("Remind me tomorrow")
 const BACKUP_WEEK_MS = 7 * 86400000;

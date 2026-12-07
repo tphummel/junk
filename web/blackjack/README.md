@@ -2,11 +2,11 @@
 
 A blackjack quick reference you can print, drill, and use to keep an honest record of live play. Served at `https://junk.tomhummel.com/blackjack/`.
 
-This file is the project's plan and living notes. (It sits in `web/`, so it is served as-is; ADR 0003 prefers no notes there, and this is an agreed exception.)
+This file is the project's plan and living notes. (It sits in `web/`, so it is served as-is; ADR 0002 prefers no notes there, and this is an agreed exception.)
 
 ## Decisions
 
-- **Static, offline PWA.** Vanilla ES modules, no build step ([ADR 0002](../../adr/0002-no-web-build-step.md)), icons, manifest and a service worker ([ADR 0008](../../adr/0008-pwa-for-all-offline-for-self-contained.md)).
+- **Static, offline PWA.** Vanilla ES modules, no build step ([ADR 0001](../../adr/0001-site-delivery.md)), icons, manifest and a service worker ([ADR 0002](../../adr/0002-webpages.md)).
 - **Rules are switchable.** Default is 6 decks, dealer hits soft 17, blackjack pays 3:2, double after split, late surrender, no resplit aces. Presets: 6D H17, 6D S17, 8D S17, 2D H17, 1D 6:5 (flagged "avoid").
 - **Basic strategy only.** Hi-Lo counting is an optional last phase.
 - **Printables are black and white first.** Meaning is carried by letter and texture (plain, hatch, box, black fill), never color. One 8.5×11 sheet, single-sided (home duplex alignment is unreliable), cut or folded so that every panel is 3×5 inches or smaller.

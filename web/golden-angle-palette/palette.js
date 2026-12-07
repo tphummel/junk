@@ -1,6 +1,6 @@
 // Golden-angle palette and WCAG contrast logic.
 //
-// Plain JavaScript that runs in the browser as written (no build step, see ADR 0002). It is the
+// Plain JavaScript that runs in the browser as written (no build step, see ADR 0001). It is the
 // single source of truth: web/golden-angle-palette/index.html loads it as a module and
 // api/golden-angle-palette.ts imports it (Wrangler bundles it into the Worker).
 // Colors are 6-digit hex strings without "#".

@@ -1,4 +1,4 @@
-// Database schema, applied by the Worker itself (ADR 0012). There is no deploy-time migration step:
+// Database schema, applied by the Worker itself (ADR 0007). There is no deploy-time migration step:
 // the first request that needs the database in each Worker instance runs `ensureSchema`, so production,
 // every preview branch and local dev set themselves up.
 //
@@ -8,7 +8,7 @@
 //     instances can race to apply the same migration; a migration is one atomic batch, and a loser whose
 //     batch fails is fine if the winner has recorded the migration (ALTER TABLE ADD COLUMN relies on this).
 //   - Be backwards compatible with the code still serving traffic: add, don't rename or drop in the same release.
-//   - Tables are prefixed by feature (ADR 0012).
+//   - Tables are prefixed by feature (ADR 0007).
 
 export interface Migration {
   /** Sortable, unique, never reused: `NNNN_name`. */
@@ -18,7 +18,7 @@ export interface Migration {
 
 export const MIGRATIONS: Migration[] = [
   {
-    // Passkey accounts (ADR 0013). Times are epoch milliseconds.
+    // Passkey accounts (ADR 0008). Times are epoch milliseconds.
     id: "0001_auth",
     statements: [
       `CREATE TABLE IF NOT EXISTS auth_users (

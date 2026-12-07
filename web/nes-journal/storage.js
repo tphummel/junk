@@ -1,4 +1,4 @@
-// Browser storage: small settings in localStorage, entries in IndexedDB (ADR 0011). Every call survives blocked storage.
+// Browser storage: small settings in localStorage, entries in IndexedDB (ADR 0005). Every call survives blocked storage.
 import { APP, normalizeEntry } from "./logic.js";
 
 const lsKey = (k) => `${APP}:${k}`;

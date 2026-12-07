@@ -48,7 +48,7 @@ test("the data page explains export and deletion and warns there is no undo", as
   assert.equal((await new Browser().request("/account/data/export")).status, 303);
 });
 
-test("export is one JSON download in the ADR 0011 envelope, with the account's own data only", async () => {
+test("export is one JSON download in the ADR 0005 envelope, with the account's own data only", async () => {
   await withApp(async (app) => {
     const { Browser } = setup();
     const tom = new Browser();

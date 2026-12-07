@@ -32,7 +32,7 @@ function save() {
   }
 }
 
-/** Ask the browser to keep this site's storage once there is real data (ADR 0011 item 1); a refusal is ignored. */
+/** Ask the browser to keep this site's storage once there is real data (ADR 0005); a refusal is ignored. */
 function requestPersistence() {
   if (persistAsked || !hasData()) return;
   persistAsked = true;
@@ -606,7 +606,7 @@ function cleanGame(g) {
   return ok ? { ...rest, lat, lon, ...(Number.isFinite(acc) && acc >= 0 ? { acc: Math.round(acc) } : {}) } : rest;
 }
 
-// ---------- backup (ADR 0011) ----------
+// ---------- backup (ADR 0005) ----------
 
 const SCHEMA = 1;
 const LAST_BACKUP = 'pounce:lastBackupAt';
@@ -664,7 +664,7 @@ async function exportData() {
 /** Upgrade an older file to the current shape; throws on a file we cannot read. @param {any} raw */
 function upgradeBackup(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('shape');
-  // Files exported before ADR 0011 have no app or schema field.
+  // Files exported before ADR 0005 have no app or schema field.
   if (raw.app === undefined && raw.schema === undefined) { /* legacy: players + sessions only */ }
   else if (raw.app !== 'pounce') throw new Error('app');
   else if (!Number.isInteger(raw.schema) || raw.schema > SCHEMA) throw new Error('schema');

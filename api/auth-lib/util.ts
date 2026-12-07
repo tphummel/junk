@@ -1,4 +1,4 @@
-// Small helpers shared by the auth modules (ADR 0013).
+// Small helpers shared by the auth modules (ADR 0008).
 
 export type AuthEnv = {
   DB: D1Database;

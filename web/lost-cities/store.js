@@ -1,4 +1,4 @@
-// Saved games, backup file format and reminder logic (ADR 0011). The pure functions here have no DOM or storage
+// Saved games, backup file format and reminder logic (ADR 0005). The pure functions here have no DOM or storage
 // access so they can be tested; the storage functions at the bottom are wrapped to survive blocked storage.
 import { EXPEDITIONS, artefactScore, bonusScore, diceScore, expeditionScore, playerScore, winners } from "./engine.js";
 
