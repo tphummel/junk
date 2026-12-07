@@ -235,7 +235,7 @@
   </details>
   </div>
 
-  <small id="version">2026-12-07T06:28:50Z</small>
+  <small id="version">2026-12-07T07:25:03Z</small>
 
   <script type="module">
     import { reportFileName, reportHtml } from './report.js';
@@ -479,11 +479,13 @@
     });
 
     // Only deeds you do not own are offered; the picker is rebuilt on every render so it stays current.
+    // iOS pickers ignore option styling, so each deed also leads with an emoji for its group's color.
+    const SWATCH = { 'mon-g-purple': '🟪', 'mon-g-lblue': '🟦', 'mon-g-magenta': '🩷', 'mon-g-orange': '🟧', 'mon-g-red': '🟥', 'mon-g-yellow': '🟨', 'mon-g-green': '🟩', 'mon-g-blue': '🔷', 'g-brown': '🟫' };
     function fillDeeds(g) {
       const own = new Set(g.properties.map((p) => p.name));
       const before = $('deed').value;
       const left = CARDS[g.edition].map((d, i) => ({ d, i })).filter(({ d }) => !own.has(d.name));
-      $('deed').replaceChildren(...left.map(({ d, i }) => h('option', { value: String(i), class: groupClass(g, d), text: d.name + ' ($' + d.price + ')' })));
+      $('deed').replaceChildren(...left.map(({ d, i }) => h('option', { value: String(i), class: groupClass(g, d), text: (SWATCH[groupClass(g, d)] || '⬜') + ' ' + d.name + ' ($' + d.price + ')' })));
       if (left.some(({ i }) => String(i) === before)) $('deed').value = before;
       const none = !left.length;
       $('deed').disabled = none; $('paid').disabled = none; $('quick').querySelector('button').disabled = none;
