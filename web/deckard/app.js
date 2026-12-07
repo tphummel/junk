@@ -826,6 +826,25 @@ async function pictureFile(day, ext) {
   return new File([blob], name, { type: "image/png" });
 }
 
+/** Can this browser share a PNG file (the share sheet on a phone)? Asked with an empty stand-in file, since the real one is made on tap. */
+const canSharePicture = () => safe(() => !!navigator.canShare?.({ files: [new File([], "card.png", { type: "image/png" })] }), false);
+/** A PNG already made for a share that the browser asked to be tapped again, so the second tap shares it at once. @type {File | null} */
+let sharePng = null;
+/** Hand the card's PNG to the share sheet. Cancelling the sheet is not an error. @param {import("./logic.js").Day} day @param {(t: string) => void} say */
+async function sharePicture(day, say) {
+  try {
+    const file = sharePng?.name === cardFileName(day.id, "png") ? sharePng : await pictureFile(day, "png");
+    sharePng = null;
+    await navigator.share({ files: [file], title: `Deckard card ${day.id}` });
+    say("Shared the card.");
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.name === "AbortError") return say("");
+    if (err?.name === "NotAllowedError") { sharePng = await pictureFile(day, "png").catch(() => null); return say(sharePng ? "Ready: tap Share again." : "Could not share; use a download instead."); }
+    say("Could not share; use a download instead.");
+  }
+}
+
 /** Save the card on screen as a picture, under the Card tab. */
 function pictureRow() {
   const say = (/** @type {string} */ t) => { const el = document.getElementById("picmsg"); if (el) el.textContent = t; };
@@ -840,7 +859,8 @@ function pictureRow() {
         } catch {
           say(`Could not make the ${name}; try another format.`);
         }
-      } }, name))),
+      } }, name)),
+      canSharePicture() && h("button", { class: "ghost small", "aria-label": "Share picture", onclick: () => sharePicture(currentDay(), say) }, "Share…")),
     h("div", { id: "picmsg", class: "muted", role: "status" }));
 }
 
