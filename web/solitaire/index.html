@@ -93,6 +93,7 @@ a{color:#fff}
   <button id="random" hidden>Random puzzle</button>
   <button id="daily" hidden>Today’s puzzle</button>
   <button id="statsBtn">Stats</button>
+  <button id="install" hidden>Install app</button>
 </header>
 <div id="backup" role="alert" hidden></div>
 <div id="statsPanel" hidden></div>
@@ -735,6 +736,16 @@ function startRandom(){
   S={v:1,d,r,s:null,m:[],e:null};g=newGame(d,r);note=null;sel=null;save();render();
 }
 $('random').addEventListener('click',startRandom);
+
+// Install button: only where the browser offers an install prompt (Chromium); hidden once installed.
+let installEvent=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false});
+window.addEventListener('appinstalled',()=>{installEvent=null;$('install').hidden=true});
+$('install').addEventListener('click',()=>{
+  if(!installEvent)return;
+  const e=installEvent;installEvent=null;$('install').hidden=true;
+  e.prompt(); // an event prompts once; if dismissed, the browser fires a new one later and the button returns
+});
 $('daily').addEventListener('click',newDay);
 
 // ---------- backup and weekly reminder (ADR 0005) ----------
