@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_STAMP, FORMAT, cardChecksum, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
@@ -199,7 +199,7 @@ test("stamp-only files round-trip, and full backups can supply a stamp", () => {
   assert.deepEqual(parseStampImport(JSON.stringify(buildExport(t, [], T0))).stamp, t);
   assert.match(parseImport(JSON.stringify(file)).error, /only a stamp/);
   assert.equal(parseStampImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 18, settings: {} })).error, /newer/);
+  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 19, settings: {} })).error, /newer/);
   assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no stamp/);
   assert.equal(parseStampImport("{").ok, false);
 });
@@ -844,7 +844,7 @@ test("files from an earlier version of this change, which called the stamp `sche
   assert.deepEqual(parseStampImport(only).stamp, DEFAULT_STAMP);
   assert.match(parseImport(only).error, /only a stamp/);
   // `schema` at the top of a file is still the format version, and nothing else
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 18 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 19 })).error, /newer/);
   assert.equal(parseImport(JSON.stringify({ app: "deckard", schema: "11", days: [] })).ok, false);
 });
 
@@ -1348,7 +1348,7 @@ test("a card deal item: every deal recorded with its time, logged, checked, and 
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 18 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 19 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
@@ -1548,4 +1548,36 @@ test("card files: a standalone page and an SVG, built from the card's own layout
   assert.ok(svg.includes("a &lt;b&gt;bold&lt;/b&gt;") && !svg.includes("<b>bold"));
   // an empty card still makes a file
   assert.ok(cardHtml(day("2027-01-05"), css).includes("Nothing recorded"));
+});
+
+test("required items: every day or weekdays, kept by the stamp, and completion counted from the card's own stamp", () => {
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "S", items: [
+    { id: "a", type: "line", label: "Song", required: "daily" }, { id: "b", type: "checkbox", label: "Walk", required: "weekdays" },
+    { id: "c", type: "entries", label: "Done", required: "daily" }, { id: "d", type: "text", label: "Free", required: "sometimes" },
+    { id: "e", type: "note", label: "Ref", text: "x", required: "daily" }, { id: "f", type: "counter", label: "Water", required: "weekdays" } ] }] });
+  const [a, b, c, d, e, f] = stamp.sections[0].items;
+  assert.deepEqual([a.required, b.required, c.required, d.required, e.required, f.required], ["daily", "weekdays", "daily", undefined, undefined, "weekdays"], "bad values and notes are not required");
+  // 2027-01-04 is a Monday, 2027-01-02 a Saturday
+  assert.ok(isWeekday("2027-01-04") && isWeekday("2027-01-08") && !isWeekday("2027-01-02") && !isWeekday("2027-01-03"));
+  const mon = makeDay("2027-01-04", stamp, T0, 0), sat = makeDay("2027-01-02", stamp, T0, 0);
+  assert.deepEqual([completion(mon).total, completion(mon).done], [4, 0]);
+  assert.deepEqual([completion(sat).total, completion(sat).done], [2, 0], "weekday items are not due on a weekend");
+  let d1 = setValue(mon, "a", "Fade", T0 + 1);
+  d1 = setValue(d1, "b", true, T0 + 2);
+  d1 = addEntry(d1, c, "shipped", T0 + 3, 0);
+  assert.deepEqual([completion(d1).done, completion(d1).missing.map((i) => i.label)], [3, ["Water"]]);
+  d1 = addTally(d1, f, T0 + 4, 0);
+  assert.deepEqual([completion(d1).done, completion(d1).missing.length], [4, 0]);
+  assert.equal(completion(day()).total, 0, "nothing is required by default");
+  // the stamp id changes with the requirement (so today's card follows), and old stamps keep their ids
+  const plain = normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "a", type: "line", label: "Song" }] }] });
+  const req = normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "a", type: "line", label: "Song", required: "daily" }] }] });
+  assert.notEqual(stampId(plain), stampId(req));
+  assert.equal(stampId(plain), stampId(normalizeStamp(JSON.parse(JSON.stringify(plain)))));
+  // it survives a backup round trip
+  const back = parseImport(JSON.stringify(buildExport(stamp, [d1], T0)));
+  assert.equal(back.stamp.sections[0].items[0].required, "daily");
+  assert.equal(completion(back.days[0]).done, 4);
+  // and a card keeps the stamp it was made with
+  assert.equal(completion(mergeDays([d1], [])[0]).total, 4);
 });
