@@ -461,13 +461,16 @@ function render(){
   $('daily').hidden=busy||!isRandom()||played;
   renderPanel();renderLive();tick();
 }
-// App badge: a flag on the installed app's icon while today's puzzle is unplayed. Unsupported browsers skip it.
-let badged=null;
+// App badge: the service worker sets it (see sw.js); the page clears it once today's puzzle is played
+// and tells the worker the date of the last daily played so it does not set it again.
+let sentPlayed=null;
 function updateBadge(played){
-  const want=!played;
-  if(want===badged||!('setAppBadge' in navigator))return;
-  badged=want;
-  (want?navigator.setAppBadge():navigator.clearAppBadge()).catch(()=>{badged=null});
+  if(!played)return;
+  const last=loadHistory().filter(x=>x.mode==='daily').map(x=>x.date).sort().pop();
+  if(sentPlayed===last)return;
+  sentPlayed=last;
+  if('clearAppBadge' in navigator)navigator.clearAppBadge().catch(()=>{});
+  if('serviceWorker' in navigator)navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage({type:'daily-played',date:last})).catch(()=>{});
 }
 // Live stats, all derived from the game state and move log (nothing extra is saved).
 function liveStats(){
@@ -858,6 +861,14 @@ document.addEventListener('visibilitychange',()=>{
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('/solitaire/sw.js',{scope:'/solitaire/'})
     .catch(err=>console.warn('SW registration failed:',err));
+  // Chrome on installed apps only: lets the worker wake up now and then to badge a new day's puzzle.
+  navigator.serviceWorker.ready.then(async r=>{
+    if(!r.periodicSync)return;
+    try{
+      const p=await navigator.permissions.query({name:'periodic-background-sync'});
+      if(p.state==='granted')await r.periodicSync.register('daily-badge',{minInterval:6*36e5});
+    }catch(e){}
+  });
 }
 </script>
 </body>
