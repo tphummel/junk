@@ -1,4 +1,4 @@
-// Passkey ceremonies as JSON (ADR 0013), mounted at /api/auth.
+// Passkey ceremonies as JSON (ADR 0008), mounted at /api/auth.
 //   POST signup/options|verify   create an account and its first passkey
 //   POST login/options|verify    sign in with a discoverable passkey
 //   POST add/options|verify      add a passkey (signed in, unlocked, max 2 active)

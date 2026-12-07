@@ -4,7 +4,7 @@
  * a chiseled gray name on a blue plate, and on the back a red condensed name,
  * blue contract text, red CAREER HIGHLIGHTS and a dark-headed stats table.
  *
- * Use (ADR 0009):  <link rel="stylesheet" href="/styles/donruss-1992/donruss-1992.css">
+ * Use (ADR 0003):  <link rel="stylesheet" href="/styles/donruss-1992/donruss-1992.css">
  * Docs and live examples: /styles/donruss-1992/
  *
  * Everything is prefixed: classes `don-`, custom properties `--don-`. The only

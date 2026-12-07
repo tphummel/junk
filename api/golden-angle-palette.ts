@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-// Shared with the page (web/golden-angle-palette/index.html); plain JS, no build step (ADR 0002).
+// Shared with the page (web/golden-angle-palette/index.html); plain JS, no build step (ADR 0001).
 import { contrastRatio, fitContrast, palette } from "../web/golden-angle-palette/palette.js";
 
 /** Ratios are truncated, never rounded up, so a reported 4.50 really is >= 4.5. */

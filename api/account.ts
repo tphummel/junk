@@ -1,4 +1,4 @@
-// Server-rendered account pages (ADR 0013), mounted at /account/ (with the trailing slash).
+// Server-rendered account pages (ADR 0008), mounted at /account/ (with the trailing slash).
 //   GET  /               passkeys: list, add, identify, unlock
 //   GET  /login, /signup passkey sign-in and account creation
 //   POST /login/backup   sign in with username + backup code (one hour recovery session)
@@ -6,7 +6,7 @@
 //   GET  /sessions       browse sessions; POST /sessions/:id/revoke, /sessions/revoke-all
 //   GET  /backup-codes   status; POST /backup-codes/regenerate shows the new codes once
 //   GET  /events         newest 100 login, logout and account events
-//   GET  /data           export and delete (ADR 0016); GET /data/export downloads JSON, POST /data/delete deletes the account
+//   GET  /data           export and delete (ADR 0007); GET /data/export downloads JSON, POST /data/delete deletes the account
 import { Hono } from "hono";
 import * as store from "./auth-lib/store.ts";
 import { generateCodes, hashCode } from "./auth-lib/codes.ts";
@@ -419,7 +419,7 @@ app.get("/events", async (c) => {
   });
 });
 
-// ---- your data: export and delete (ADR 0016) ----
+// ---- your data: export and delete (ADR 0007) ----
 
 app.get("/data", async (c) => {
   const auth = await needAuth(c);
@@ -465,7 +465,7 @@ app.get("/data/export", async (c) => {
     store.listActiveSessions(c.env.DB, auth.user.id, now, SESSION_IDLE_MS),
     collectUserData(c.env, auth.user.id),
   ]);
-  // Same envelope as ADR 0011: app, schema, exportedAt, settings, then the app's own keys. Times are epoch ms.
+  // Same envelope as ADR 0005: app, schema, exportedAt, settings, then the app's own keys. Times are epoch ms.
   const body = {
     app: "account",
     schema: 1,

@@ -1,5 +1,5 @@
 // Blackjack rule sets: the one place that says what game is being played.
-// Plain JavaScript that runs in the browser as written (ADR 0002); tests are in api/blackjack.test.mjs.
+// Plain JavaScript that runs in the browser as written (ADR 0001); tests are in api/blackjack.test.mjs.
 
 /**
  * @typedef {object} Rules

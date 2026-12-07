@@ -1,4 +1,4 @@
-// Registry of apps that keep data owned by a user (ADR 0016). The account's Your data page asks every
+// Registry of apps that keep data owned by a user (ADR 0007). The account's Your data page asks every
 // registered app to export or delete what it holds for the signed-in user.
 import type { AuthEnv } from "./util.ts";
 
@@ -7,7 +7,7 @@ export interface UserDataOwner {
   name: string;
   /**
    * Everything the app holds for this user and nothing about anyone else, as plain JSON-serializable data,
-   * with a `schema` integer (ADR 0011). No secrets.
+   * with a `schema` integer (ADR 0005). No secrets.
    */
   export(env: AuthEnv & Record<string, any>, userId: string): Promise<unknown>;
   /** Removes everything the app holds for this user, including Durable Object storage. Safe to run again. */

@@ -1,4 +1,4 @@
-// Lost Cities: Roll & Write. Rules, scoring and computer players: pure logic with no DOM (ADR 0002: plain ES module, JSDoc types).
+// Lost Cities: Roll & Write. Rules, scoring and computer players: pure logic with no DOM (ADR 0001: plain ES module, JSDoc types).
 //
 // Each turn the active player rolls three number dice (0-9) and three colour dice (one face per expedition) and takes
 // one of each, or refuses. Everyone else then chooses one of each from the dice left in the middle, or refuses. Each

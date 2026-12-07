@@ -1,4 +1,4 @@
-// All SQL for the auth tables (ADR 0012: the binding is shared, so other code goes through here).
+// All SQL for the auth tables (ADR 0007: the binding is shared, so other code goes through here).
 import { MINUTE } from "./util.ts";
 
 export const MAX_ACTIVE_PASSKEYS = 2;
