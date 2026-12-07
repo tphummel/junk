@@ -7,6 +7,7 @@ import {
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { MODES, renderView } from "/deckard/views.js";
+import { cardHtml, cardSvg } from "/deckard/cardfile.js";
 import { clampMonth, monthLabel, monthOf, monthWeeks, shiftMonth } from "/deckard/calendar.js";
 import { dateFacts, dayPart, describeCheckpoint, describeFacts, deviceText, distanceKm, distanceText, locText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
 
@@ -795,6 +796,54 @@ function exportRow() {
     h("div", { id: "cardmsg", class: "muted", role: "status" }));
 }
 
+const PICTURE_WIDTH = 640;
+const PICTURE_PAD = 16;
+/** Only the page's rules the card uses (the colors, the page basics and the card's own), so a picture file is small. */
+function cardCss() {
+  const used = /(^|[\s,])(:root|\*|h[1-3]|\.view|\.v-card|\.cd-[\w-]+|\.cs|\.st|\.c|\.e)(?![\w-])/;
+  const keep = (/** @type {CSSRule} */ r) => (r instanceof CSSMediaRule ? /prefers-color-scheme/.test(r.conditionText) : used.test(/** @type {CSSStyleRule} */ (r).selectorText ?? ""));
+  return [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules].filter(keep).map((r) => r.cssText)).join("\n");
+}
+/** The card's picture as a file: a page, an SVG or a PNG. The page's own style sheet goes into it, and the card is measured on screen to size the SVG. @param {import("./logic.js").Day} day @param {string} ext */
+async function pictureFile(day, ext) {
+  const css = cardCss();
+  const name = cardFileName(day.id, ext);
+  if (ext === "html") return new File([cardHtml(day, css)], name, { type: "text/html;charset=utf-8" });
+  const box = h("div", { style: `position:fixed;left:-9999px;top:0;width:${PICTURE_WIDTH}px;padding:${PICTURE_PAD}px;-webkit-text-size-adjust:100%;text-size-adjust:100%` }, renderView("card", day, h));
+  document.body.append(box);
+  const height = Math.ceil(box.firstElementChild.getBoundingClientRect().height) + 2 * PICTURE_PAD; // the card itself, plus the margin around it
+  box.remove();
+  const svg = cardSvg(day, css, PICTURE_WIDTH, height);
+  if (ext === "svg") return new File([svg], name, { type: "image/svg+xml;charset=utf-8" });
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode();
+  const scale = 2;
+  const canvas = h("canvas", { width: PICTURE_WIDTH * scale, height: height * scale });
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("no png");
+  return new File([blob], name, { type: "image/png" });
+}
+
+/** Save the card on screen as a picture, under the Card tab. */
+function pictureRow() {
+  const say = (/** @type {string} */ t) => { const el = document.getElementById("picmsg"); if (el) el.textContent = t; };
+  return h("div", { class: "cardexport" },
+    h("div", { class: "row" }, h("span", { class: "muted" }, "Save this card as"),
+      ...[["HTML", "html"], ["SVG", "svg"], ["PNG", "png"]].map(([name, ext]) => h("button", { class: "ghost small", "aria-label": `Download ${name} picture`, onclick: async () => {
+        const d = currentDay();
+        try {
+          const file = await pictureFile(d, ext);
+          download(file);
+          say(`Exported ${file.name}.`);
+        } catch {
+          say(`Could not make the ${name}; try another format.`);
+        }
+      } }, name))),
+    h("div", { id: "picmsg", class: "muted", role: "status" }));
+}
+
 /** The tabs across the top of the day: Edit (not for a locked day), Card and Timeline. */
 function modeBar() {
   return h("div", { class: "modes", role: "group", "aria-label": "How to show this card" }, MODES.filter(([id]) => id !== "edit" || !locked()).map(([id, name]) =>
@@ -803,7 +852,7 @@ function modeBar() {
 
 function renderDay() {
   const day = currentDay();
-  if (shownMode() !== "edit") return [modeBar(), renderView(shownMode(), day, h), lockFooter()];
+  if (shownMode() !== "edit") return [modeBar(), renderView(shownMode(), day, h), shownMode() === "card" && pictureRow(), lockFooter()];
   return [
     modeBar(),
     !state.dbOk && h("div", { class: "banner" }, "Browser storage is blocked, so cards will not be saved after you close this page."),

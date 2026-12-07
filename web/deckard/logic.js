@@ -224,6 +224,16 @@ export function stampId(stamp) {
   return hash53(canon).toString(16).padStart(14, "0").slice(-12);
 }
 
+/**
+ * A checksum of what is written on a card: 12 hex digits from its date, its stamp and every value on it, in stamp order. Metadata (views,
+ * counts, place, device) and identity (uuid, star, emoji) are left out, so two copies with the same content have the same checksum however
+ * they got there, and a changed word, entry or roll changes it. Worked out when asked, never stored. @param {Day} day
+ */
+export function cardChecksum(day) {
+  const canon = JSON.stringify([day.id, stampId(day.stamp), allItems(day.stamp).map((i) => day.values[i.id] ?? null)]);
+  return hash53(canon).toString(16).padStart(14, "0").slice(-12);
+}
+
 /** Put a stamp on a day, and note its id in the day's metadata. @param {Day} day @param {Stamp} stamp @returns {Day} */
 const withStamp = (day, stamp) => ({ ...day, stamp: cloneStamp(stamp), meta: { ...day.meta, stampId: stampId(stamp) } });
 
@@ -928,7 +938,7 @@ function cardReadable(day, fmt) {
     }
   }
   const s = stats(day);
-  blocks.push(`${md ? "---\n_" : ""}Richness ${s.richness} characters · ${s.edits} ${s.edits === 1 ? "edit" : "edits"}${md ? "_" : ""}`);
+  blocks.push(`${md ? "---\n_" : ""}Richness ${s.richness} characters · ${s.edits} ${s.edits === 1 ? "edit" : "edits"} · Checksum ${cardChecksum(day)}${md ? "_" : ""}`);
   return blocks.join("\n\n") + "\n";
 }
 

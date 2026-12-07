@@ -1,6 +1,6 @@
 // Read views for one day card: the same data as the Day tab's edit mode, laid out to be read. Nothing here edits a card or stores anything.
 // `renderView(mode, day, h)` returns the page for a mode; `h` is the app's element builder. Two layouts: the timeline and the card.
-import { INTERACTIONS, ORIGINS, getValue, inputSummary, isFilled, stats } from "./logic.js";
+import { INTERACTIONS, cardChecksum, ORIGINS, getValue, inputSummary, isFilled, stats } from "./logic.js";
 import { cardFace, isRed } from "./deck.js";
 import { dateFacts, deviceText, locText, zoneText } from "./sky.js";
 
@@ -171,7 +171,7 @@ function card(h, day, rd) {
       inputs.length ? [" · ", h("i", {}, "Input"), ` ${inputs.join(", ")}`] : null,
       [" · ", h("i", {}, "UTC offset"), ` ${utc(day.offset)}`],
       day.meta.format ? [" · ", h("i", {}, "Made in format"), ` ${day.meta.format}`] : null,
-      " · ", h("i", {}, "Stamp"), ` ${day.meta.stampId ?? ""} · `, h("i", {}, "Id"), ` ${day.uuid}`));
+      " · ", h("i", {}, "Stamp"), ` ${day.meta.stampId ?? ""} · `, h("i", {}, "Checksum"), ` ${cardChecksum(day)} · `, h("i", {}, "Id"), ` ${day.uuid}`));
 }
 
 const VIEWS = /** @type {Record<string, (h: any, day: import("./logic.js").Day, rd: Read) => any>} */ ({ timeline, card });
