@@ -146,7 +146,7 @@ func (s *Service) BeginSignup(ctx context.Context, username string) (*protocol.C
 	pendingID := uuid.NewString()
 	wu := &webAuthnUser{user: &db.User{ID: pendingID, Username: username}}
 
-	creation, sessionData, err := s.wa.BeginRegistration(wu)
+	creation, sessionData, err := s.wa.BeginRegistration(wu, webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()))
 	if err != nil {
 		return nil, "", err
 	}
@@ -324,7 +324,8 @@ func (s *Service) BeginAddKey(ctx context.Context, userID, nickname string) (*pr
 	if err != nil {
 		return nil, "", err
 	}
-	creation, sessionData, err := s.wa.BeginRegistration(wu, webauthn.WithExclusions(existingCredentialDescriptors(wu)))
+	creation, sessionData, err := s.wa.BeginRegistration(wu, webauthn.WithExclusions(existingCredentialDescriptors(wu)),
+		webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()))
 	if err != nil {
 		return nil, "", err
 	}
@@ -385,7 +386,8 @@ func (s *Service) BeginRecovery(ctx context.Context, code, nickname string) (*pr
 	if err != nil {
 		return nil, "", err
 	}
-	creation, sessionData, err := s.wa.BeginRegistration(wu, webauthn.WithExclusions(existingCredentialDescriptors(wu)))
+	creation, sessionData, err := s.wa.BeginRegistration(wu, webauthn.WithExclusions(existingCredentialDescriptors(wu)),
+		webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()))
 	if err != nil {
 		return nil, "", err
 	}

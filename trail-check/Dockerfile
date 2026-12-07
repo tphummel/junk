@@ -7,7 +7,7 @@
 # glibc dynamic linker this was developed and tested against; SpatiaLite's
 # extension loading has enough native-library surface (proj, geos, rttopo,
 # freexl) that it isn't worth re-verifying against musl.
-FROM golang:1.25-bookworm AS builder
+FROM golang:1.27-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
