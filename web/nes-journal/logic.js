@@ -1,4 +1,4 @@
-// Journal logic, backup file format and reminder (ADR 0011). Pure functions: no DOM or storage access, so they can be tested.
+// Journal logic, backup file format and reminder (ADR 0005). Pure functions: no DOM or storage access, so they can be tested.
 import GAMES from "./games.js";
 
 export const APP = "nes-journal";
@@ -68,7 +68,7 @@ export const buildBackup = (entries, settings, now) => ({ app: APP, schema: SCHE
 /** @param {number} now */
 export const backupFileName = (now) => `${APP}-backup-${new Date(now).toISOString().slice(0, 10)}.json`;
 
-/** Upgrade an older schema to the current one. Empty until a schema 2 exists; ADR 0011 asks for it so old backups always import. @param {any} data */
+/** Upgrade an older schema to the current one. Empty until a schema 2 exists; ADR 0005 asks for it so old backups always import. @param {any} data */
 export const upgrade = (data) => data;
 
 /**

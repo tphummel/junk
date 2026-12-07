@@ -1,4 +1,4 @@
-// Test helpers for the auth APIs (ADR 0012, 0013): a D1-shaped shim over node:sqlite, a software
+// Test helpers for the auth APIs (ADR 0007, 0008): a D1-shaped shim over node:sqlite, a software
 // WebAuthn authenticator that produces real attestation/assertion data, and a cookie-keeping browser.
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";

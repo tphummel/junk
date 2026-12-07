@@ -1,4 +1,4 @@
-// Backup codes (ADR 0013): 16 Crockford base32 characters = 80 random bits, shown once, stored as SHA-256.
+// Backup codes (ADR 0008): 16 Crockford base32 characters = 80 random bits, shown once, stored as SHA-256.
 import { sha256Hex } from "./util.ts";
 
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // 32 symbols, so a byte & 31 is uniform

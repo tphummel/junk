@@ -2,7 +2,7 @@
 // Bump CACHE_NAME when a file is removed or renamed so the old entries are deleted on activate.
 const CACHE_NAME = 'monopoly-asset-manager-v1';
 const SCOPE_PATH = '/monopoly-asset-manager/';
-// Style sheet this page links (ADR 0009): cached and served like the page's own files, or it loses its styling offline.
+// Style sheet this page links (ADR 0003): cached and served like the page's own files, or it loses its styling offline.
 const SHEET_PATH = '/styles/monopoly/monopoly.css';
 
 const PRECACHE = [

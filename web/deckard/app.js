@@ -1,4 +1,4 @@
-// Deckard UI: one blank card per day built from your stamp, made the first time the app notices the date has changed. Data stays in this browser (ADR 0011):
+// Deckard UI: one blank card per day built from your stamp, made the first time the app notices the date has changed. Data stays in this browser (ADR 0005):
 // days in IndexedDB, stamp and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
@@ -181,7 +181,7 @@ function duration(ms) {
 /** @type {Set<string>} cards we already asked about this session, so a refusal is not retried on every edit */
 const located = new Set();
 /**
- * Record where the first edit of a card happened (ADR 0011 item 6): only from a user edit, never on load, skipped when the browser
+ * Record where the first edit of a card happened (ADR 0005): only from a user edit, never on load, skipped when the browser
  * already says no, in the background with a short timeout, and the browser's own prompt is the opt-in. Nothing leaves the device.
  * @param {string} id the card
  */
@@ -772,7 +772,7 @@ async function copyText(text) {
   return !!ok;
 }
 
-/** Export just the card on screen. Partial exports do not count as a backup (ADR 0011), and read-only cards can be exported too. */
+/** Export just the card on screen. Partial exports do not count as a backup (ADR 0005), and read-only cards can be exported too. */
 function exportRow() {
   const say = (/** @type {string} */ t) => { const el = document.getElementById("cardmsg"); if (el) el.textContent = t; };
   /** @type {[string, string, string, (d: import("./logic.js").Day, now: number) => string][]} */
@@ -1036,7 +1036,7 @@ function download(file) {
   a.click();
   a.remove();
 }
-/** Stamp-only export: a partial export, so it does not count as a backup (ADR 0011). */
+/** Stamp-only export: a partial export, so it does not count as a backup (ADR 0005). */
 function exportStamp() {
   const now = Date.now();
   download(new File([JSON.stringify(buildStampExport(state.stamp, now), null, 2)], stampExportName(now), { type: "application/json" }));
@@ -1061,7 +1061,7 @@ function applyStampImport() {
   render();
 }
 
-/** A file picker that is also a drop target (ADR 0011). @param {string} id @param {string} text @param {(f: File) => void} onFile */
+/** A file picker that is also a drop target (ADR 0005). @param {string} id @param {string} text @param {(f: File) => void} onFile */
 function fileDrop(id, text, onFile) {
   const box = h("div", { class: "section", tabindex: "0" },
     h("label", { for: id, class: "label" }, text),

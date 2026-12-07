@@ -1,6 +1,6 @@
 // Metroid 3: pure logic for the Super Metroid 100% tracker.
 //
-// Plain JavaScript that runs in the browser as written (no build step, see ADR 0002). No DOM and
+// Plain JavaScript that runs in the browser as written (no build step, see ADR 0001). No DOM and
 // no storage here, so api/metroid-3.test.mjs can import it under Node.
 
 import { ROUTE } from "./route.js";

@@ -1,4 +1,4 @@
-// WebAuthn glue (ADR 0013): relying party config, origin checks and the four ceremonies.
+// WebAuthn glue (ADR 0008): relying party config, origin checks and the four ceremonies.
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,

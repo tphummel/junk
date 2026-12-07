@@ -725,7 +725,7 @@ function startRandom(){
 $('random').addEventListener('click',startRandom);
 $('daily').addEventListener('click',newDay);
 
-// ---------- backup and weekly reminder (ADR 0011) ----------
+// ---------- backup and weekly reminder (ADR 0005) ----------
 // solitaire-lastBackupAt: ISO time the last full export was started. solitaire-remindAfter: reminder hidden until then.
 const LAST_BACKUP_KEY='solitaire-lastBackupAt',REMIND_AFTER_KEY='solitaire-remindAfter',WEEK_MS=7*864e5;
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};

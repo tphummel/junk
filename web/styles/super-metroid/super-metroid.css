@@ -4,7 +4,7 @@
  * orange bullet copy, grey stripes) and the in-game HUD (pink item slots,
  * energy tanks, riveted green-grey metal).
  *
- * Use (ADR 0009):  <link rel="stylesheet" href="/styles/super-metroid/super-metroid.css">
+ * Use (ADR 0003):  <link rel="stylesheet" href="/styles/super-metroid/super-metroid.css">
  * Docs and live examples: /styles/super-metroid/
  *
  * Everything is prefixed: classes `sm-`, custom properties `--sm-`. The only
