@@ -853,7 +853,11 @@ if(S.a&&document.visibilityState==='visible')setPause(false); // reloaded after 
 // (then the panel offers the swap).
 document.addEventListener('visibilitychange',()=>{
   // hiding the page pauses the clock; coming back resumes it unless the player paused by hand
-  if(document.visibilityState==='hidden')setPause(true,true);
+  if(document.visibilityState==='hidden'){
+    setPause(true,true);
+    // leaving with today's puzzle unplayed: badge the icon (the worker covers the app being closed, where supported)
+    if(!dailyPlayed()&&'setAppBadge' in navigator)navigator.setAppBadge().catch(()=>{});
+  }
   else if(S.a)setPause(false);
   if(document.visibilityState!=='visible'||busy||!isStale())return;
   if(!S.m.length||ended())newDay();else render();
