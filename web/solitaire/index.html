@@ -456,9 +456,18 @@ function render(){
   $('board').classList.toggle('paused',paused());
   $('auto').hidden=ended()||busy||paused()||g.tab.some(p=>p.some(x=>!x.up));
   const played=dailyPlayed();
+  updateBadge(played);
   $('random').hidden=busy||!played;
   $('daily').hidden=busy||!isRandom()||played;
   renderPanel();renderLive();tick();
+}
+// App badge: a flag on the installed app's icon while today's puzzle is unplayed. Unsupported browsers skip it.
+let badged=null;
+function updateBadge(played){
+  const want=!played;
+  if(want===badged||!('setAppBadge' in navigator))return;
+  badged=want;
+  (want?navigator.setAppBadge():navigator.clearAppBadge()).catch(()=>{badged=null});
 }
 // Live stats, all derived from the game state and move log (nothing extra is saved).
 function liveStats(){
