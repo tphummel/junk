@@ -456,9 +456,21 @@ function render(){
   $('board').classList.toggle('paused',paused());
   $('auto').hidden=ended()||busy||paused()||g.tab.some(p=>p.some(x=>!x.up));
   const played=dailyPlayed();
+  updateBadge(played);
   $('random').hidden=busy||!played;
   $('daily').hidden=busy||!isRandom()||played;
   renderPanel();renderLive();tick();
+}
+// App badge: the service worker sets it (see sw.js); the page clears it once today's puzzle is played
+// and tells the worker the date of the last daily played so it does not set it again.
+let sentPlayed=null;
+function updateBadge(played){
+  if(!played)return;
+  const last=loadHistory().filter(x=>x.mode==='daily').map(x=>x.date).sort().pop();
+  if(sentPlayed===last)return;
+  sentPlayed=last;
+  if('clearAppBadge' in navigator)navigator.clearAppBadge().catch(()=>{});
+  if('serviceWorker' in navigator)navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage({type:'daily-played',date:last})).catch(()=>{});
 }
 // Live stats, all derived from the game state and move log (nothing extra is saved).
 function liveStats(){
@@ -841,7 +853,11 @@ if(S.a&&document.visibilityState==='visible')setPause(false); // reloaded after 
 // (then the panel offers the swap).
 document.addEventListener('visibilitychange',()=>{
   // hiding the page pauses the clock; coming back resumes it unless the player paused by hand
-  if(document.visibilityState==='hidden')setPause(true,true);
+  if(document.visibilityState==='hidden'){
+    setPause(true,true);
+    // leaving with today's puzzle unplayed: badge the icon (the worker covers the app being closed, where supported)
+    if(!dailyPlayed()&&'setAppBadge' in navigator)navigator.setAppBadge().catch(()=>{});
+  }
   else if(S.a)setPause(false);
   if(document.visibilityState!=='visible'||busy||!isStale())return;
   if(!S.m.length||ended())newDay();else render();
@@ -849,6 +865,14 @@ document.addEventListener('visibilitychange',()=>{
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('/solitaire/sw.js',{scope:'/solitaire/'})
     .catch(err=>console.warn('SW registration failed:',err));
+  // Chrome on installed apps only: lets the worker wake up now and then to badge a new day's puzzle.
+  navigator.serviceWorker.ready.then(async r=>{
+    if(!r.periodicSync)return;
+    try{
+      const p=await navigator.permissions.query({name:'periodic-background-sync'});
+      if(p.state==='granted')await r.periodicSync.register('daily-badge',{minInterval:6*36e5});
+    }catch(e){}
+  });
 }
 </script>
 </body>
