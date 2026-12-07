@@ -40,7 +40,8 @@
     .card:not([class*="mon-g-"]):not(.g-brown) { --mon-bar: var(--mon-ink-muted); } /* railroads and utilities have no color group */
     .card { background: var(--mon-paper); border: 1px solid var(--mon-ink); border-left: 10px solid var(--mon-bar); border-radius: var(--mon-radius); padding: .4rem .8rem; margin: .6rem 0; box-shadow: var(--mon-shadow); }
     .groupbar { border-left: 10px solid var(--mon-bar, var(--mon-ink-muted)); padding-left: .8rem; margin: .6rem 0 -.2rem; } /* the group's bulk buttons, with the same color edge as its deeds */
-    .g-brown { --mon-bar: #8B5A2B; } /* 5.7:1 on the card paper */
+    #deed option[class*="g-"] { background: var(--mon-bar); color: var(--mon-on-bar, #fff); } /* native pickers that allow styled options */
+    .g-brown { --mon-bar: #8B5A2B; --mon-on-bar: #fff; } /* 5.7:1 on the card paper */
     .card.mortgaged { background-image: repeating-linear-gradient(135deg, #12171214 0 6px, transparent 6px 12px); }
     .card h3 { margin: 0; font-size: 1rem; }
     .head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .75rem; }
@@ -234,7 +235,7 @@
   </details>
   </div>
 
-  <small id="version">2026-11-28T07:00:31Z</small>
+  <small id="version">2026-12-07T06:28:50Z</small>
 
   <script type="module">
     import { reportFileName, reportHtml } from './report.js';
@@ -482,7 +483,7 @@
       const own = new Set(g.properties.map((p) => p.name));
       const before = $('deed').value;
       const left = CARDS[g.edition].map((d, i) => ({ d, i })).filter(({ d }) => !own.has(d.name));
-      $('deed').replaceChildren(...left.map(({ d, i }) => h('option', { value: String(i), text: d.name + ' ($' + d.price + ')' })));
+      $('deed').replaceChildren(...left.map(({ d, i }) => h('option', { value: String(i), class: groupClass(g, d), text: d.name + ' ($' + d.price + ')' })));
       if (left.some(({ i }) => String(i) === before)) $('deed').value = before;
       const none = !left.length;
       $('deed').disabled = none; $('paid').disabled = none; $('quick').querySelector('button').disabled = none;
