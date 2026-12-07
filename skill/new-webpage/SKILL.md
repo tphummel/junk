@@ -7,13 +7,13 @@ metadata:
 
 # New webpage
 
-Rules are in [ADR 0003](../../adr/0003-webpages.md) (structure), [0002](../../adr/0002-no-web-build-step.md) (no build step), [0001](../../adr/0001-web-styling.md) (colors) and [0008](../../adr/0008-pwa-for-all-offline-for-self-contained.md) (icons, manifest, service worker; supersedes 0007) and [0010](../../adr/0010-page-version-string.md) (version string). This is the procedure.
+Rules are in [ADR 0003](../../adr/0003-webpages.md) (structure), [0002](../../adr/0002-no-web-build-step.md) (no build step), [0001](../../adr/0001-web-styling.md) (colors) and [0008](../../adr/0008-pwa-for-all-offline-for-self-contained.md) (icons, manifest, service worker; supersedes 0007) [0010](../../adr/0010-page-version-string.md) (version string), [0017](../../adr/0017-interface-restraint.md) (what the interface may contain) and [0018](../../adr/0018-interface-copy.md) (what it may say). This is the procedure.
 
 ## Steps
 
 1. **Branch.** `git switch -c <name>` from an up-to-date `main`. Name is lowercase kebab-case.
-2. **Create `web/<name>/index.html`** from the template below. Put every other file the page needs (scripts, modules, data, images) in the same directory and reference it relatively.
-3. **Style it** with the [`golden-angle-styling` skill](../golden-angle-styling/SKILL.md): random seed, light and dark variables. Migrated webpages are exempt until they are next changed.
+2. **Write the `h1` and the button labels first,** in plain words about the user's task (ADR 0018). If you cannot, you do not yet know what the page does. Then **create `web/<name>/index.html`** from the template below. Put every other file the page needs (scripts, modules, data, images) in the same directory and reference it relatively.
+3. **Style it** with the [`golden-angle-styling` skill](../golden-angle-styling/SKILL.md): random seed, light and dark variables. Migrated webpages are exempt until they are next changed. Keep it restrained (ADR 0017): structure with space, type and rules rather than cards; flat colors; no eyebrows, status badges, blur or glow; one identity emoji (the icon from step 4) and no emoji in headings or buttons.
 4. **Icons and manifest, and a service worker if self-contained** (ADR 0008, which supersedes ADR 0007). Icons, manifest and head tags are required for every page, including ones that call an API or load code from a CDN; migrated pages are exempt until next changed. The service worker is only for pages with no external dependencies (no API or other-origin calls, no CDN code); a page with one ships no `sw.js` and does not register one. Pick an emoji, then:
    ```sh
    node skill/new-webpage/scripts/make-icons.mjs <name> 🚀 [#background]   # needs Playwright + Chromium
@@ -31,7 +31,8 @@ Rules are in [ADR 0003](../../adr/0003-webpages.md) (structure), [0002](../../ad
    date -u +%Y-%m-%dT%H:%M:%SZ
    ```
 8. **Check locally:** do the one-time setup in the [README](../../README.md#site-and-api) if needed, then `npm run dev` and open `http://localhost:8787/<name>/`. Pages that import ES modules do not work from `file://`.
-9. **Push and open a PR.** Open the preview at `https://<branch>.junk.tomhummel.com/<name>/`, exercise the page, and view it in light and dark mode (browser or OS setting). Fix console errors and 404s.
+9. **Audit the interface.** Run the ADR 0017 checklist (motivation, eyebrows, badges, effects, motion, containers, emoji) and read every visible string as the person using the page (ADR 0018): delete anything about how it was built or what you were asked to do, and any sentence that repeats a button.
+10. **Push and open a PR.** Open the preview at `https://<branch>.junk.tomhummel.com/<name>/`, exercise the page, and view it in light and dark mode (browser or OS setting). Fix console errors and 404s.
 
 ## Template
 
@@ -146,6 +147,7 @@ self.addEventListener('fetch', event => {
 - Put tests, notes, or drafts in `web/`; everything there is served as-is. Tests for shared logic go in `api/<name>.test.mjs`.
 - Import from another webpage's directory, or add a shared layout or stylesheet.
 - Create a project folder or `notes.md` for this work.
+- Put what you were told to build into page text ("100% client-side", "built with ..."), or add marketing copy, status badges for normal states, or emoji outside the project's identity icon (ADR 0017, 0018).
 - Let `sw.js` cache or replay requests outside `/<name>/` (the page's own `fetch()` calls, `/api/*`), or share one service worker between pages (ADR 0007).
 
 ## Migrating from tomhummel.com
@@ -163,5 +165,6 @@ Source: `https://github.com/tphummel/blog/tree/main/static/<name>/`.
 - `/<name>/` loads in the PR preview with no console errors, in both color schemes.
 - The entry is under the right heading in `web/index.html`, in order.
 - For a self-contained page: the service worker installs (DevTools > Application), every `PRECACHE` file exists, and with the network off (DevTools > Network > Offline) a reload still loads the page. A page with external dependencies has no service worker.
+- The ADR 0017 checklist and ADR 0018 copy review pass.
 - The manifest has no errors in DevTools > Application, and the icons show there.
 - `npm run types && npm run typecheck && npm test` pass (if an API or shared module is involved).

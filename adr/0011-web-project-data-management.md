@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-25
+- Amended by: [ADR 0018](0018-interface-copy.md) (data-location notes sit beside the control they affect)
 
 ## Context
 

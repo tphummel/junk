@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-21
+- Amended by: [ADR 0017](0017-interface-restraint.md) (emoji are allowed as a project's identity icon only) and [ADR 0018](0018-interface-copy.md) (offline notes sit beside the control they affect)
 
 ## Context
 

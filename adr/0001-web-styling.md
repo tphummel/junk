@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-14
+- Amended by: [ADR 0017](0017-interface-restraint.md) (palette colors are flat and the accent is used sparingly)
 
 ## Context
 
