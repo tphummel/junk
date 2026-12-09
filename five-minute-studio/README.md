@@ -8,7 +8,20 @@ A local page for recording short talking-head videos: your webcam, an HTML slide
 docker compose up
 ```
 
+Compose builds the image from this folder and mounts `app/` and `upload/` from the host, so edits need no rebuild. Without Compose:
+
+```sh
+docker build -t five-minute-studio .
+docker run --rm -p 8000:8000 -v "$PWD/upload:/srv/upload:ro" five-minute-studio
+```
+
+The image is published as `ghcr.io/tphummel/five-minute-studio` (`main`, a `v1.2.3` release tag, or a commit SHA) with the sample deck and bar built in.
+
 Open <http://localhost:8000> in Chrome or Edge and allow the camera and microphone. `http://localhost:8000/health` returns `ok`.
+
+## Configuration and data
+
+There are no environment variables and no stored data. Mount your own `upload/` at `/srv/upload`, and optionally `app/` at `/srv/app` to change `config.json`. The container runs as a non-root user and listens on port 8000; change the host port in the `-p` or `ports` mapping. Camera and microphone access need a `localhost` origin or HTTPS, and the site answers only to the host name `localhost`, so use it on the machine you record on. The image has no TLS and is not meant to sit behind a proxy.
 
 ## Your content
 
@@ -42,6 +55,10 @@ Convert a take with FFmpeg:
 ```sh
 ./export.sh take_2026-12-09_10-00-00.webm   # writes take_2026-12-09_10-00-00.mp4
 ```
+
+## Tests
+
+CI (`.github/workflows/five-minute-studio.yml`) checks `app.js` syntax and `config.json`, validates the Caddyfile, then builds the image and fetches the page, the health check and the sample files. Locally: `node --check app/app.js`, then `docker compose up --build` and open `/health`.
 
 ## Not implemented
 

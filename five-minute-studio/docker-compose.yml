@@ -1,8 +1,8 @@
 services:
   caddy:
-    image: caddy:2-alpine
+    build: .
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Edit these on the host and reload the page; no rebuild needed.
       - ./app:/srv/app:ro
       - ./upload:/srv/upload:ro
     ports:
