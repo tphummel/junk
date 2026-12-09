@@ -1,0 +1,9 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./app:/srv/app:ro
+      - ./upload:/srv/upload:ro
+    ports:
+      - "8000:8000"
