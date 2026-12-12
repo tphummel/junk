@@ -2,8 +2,9 @@
 """Score a face-analysis JSON result from 0 to 100 against a personal "perfect" target.
 
 Runs offline on the JSON that `analyze_face.py` or the HTTP API produces; it is not part of
-the service. Perfect (100) means: head pose at 0/0/0 degrees, a neutral expression, and no
-facial hair. The score is the weighted mean of those three parts, each 0-100.
+the service. Perfect (100) means: head pose at 0/0/0 degrees and a neutral expression. The
+score is the mean of those two parts, each 0-100. It is the same definition the web app
+(web/face-guide/score.js) uses live.
 
 Usage:
     python score_face.py analysis.json                  # one file: full breakdown
@@ -23,8 +24,8 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
-# Weights of the three parts (normalized, so they need not sum to 1).
-WEIGHTS = {"pose": 1.0, "expression": 1.0, "facial_hair": 1.0}
+# Weights of the two parts (normalized, so they need not sum to 1).
+WEIGHTS = {"pose": 1.0, "expression": 1.0}
 
 # Pose: full marks within POSE_FULL degrees of 0, falling linearly to zero at POSE_ZERO.
 POSE_FULL = 2.0
@@ -40,7 +41,6 @@ NEUTRAL_BLENDSHAPES = {
     "mouth_open": ["jawOpen"],
     "pucker": ["mouthPucker"],
     "blink": ["eyeBlinkLeft", "eyeBlinkRight"],
-    "squint": ["eyeSquintLeft", "eyeSquintRight"],
     "brow_down": ["browDownLeft", "browDownRight"],
 }
 
@@ -73,19 +73,11 @@ def score_expression(result):
     return 100 * sum(parts.values()) / len(parts), parts
 
 
-def score_facial_hair(result):
-    fh = result.get("facial_hair_indicators") or {}
-    mustache = fh.get("mustache_probability", 0.0)
-    beard = fh.get("beard_probability", 0.0)
-    parts = {"mustache": 1.0 - mustache, "beard": 1.0 - beard}
-    return 100 * sum(parts.values()) / len(parts), parts
-
-
 def score_result(result):
     """Return {"total": float, "parts": {name: {"score": float, "detail": {...}}}}."""
     if not result.get("face_detected"):
         raise ValueError(result.get("error") or "no face detected")
-    scorers = {"pose": score_pose, "expression": score_expression, "facial_hair": score_facial_hair}
+    scorers = {"pose": score_pose, "expression": score_expression}
     parts = {}
     for name, fn in scorers.items():
         value, detail = fn(result)
@@ -135,17 +127,17 @@ def append_log(path, rows):
     with path.open("a", newline="") as fh:
         writer = csv.writer(fh)
         if new:
-            writer.writerow(["date", "file", "total", "pose", "expression", "facial_hair"])
+            writer.writerow(["date", "file", "total", "pose", "expression"])
         for day, name, scored in rows:
             if (day, name) in seen:
                 continue
             parts = scored["parts"]
             writer.writerow([day, name, f"{scored['total']:.1f}", f"{parts['pose']['score']:.1f}",
-                             f"{parts['expression']['score']:.1f}", f"{parts['facial_hair']['score']:.1f}"])
+                             f"{parts['expression']['score']:.1f}"])
 
 
 def summarize_days(rows):
-    """Median score per day -> [{date, shots, total, pose, expression, facial_hair}], by date."""
+    """Median score per day -> [{date, shots, total, pose, expression}], by date."""
     by_day = {}
     for day, _, scored in rows:
         by_day.setdefault(day, []).append(scored)
@@ -161,10 +153,10 @@ def summarize_days(rows):
 
 
 def format_trend(days):
-    lines = [f"{'date':<11}{'shots':>5}{'total':>8}{'pose':>7}{'expr':>7}{'hair':>7}"]
+    lines = [f"{'date':<11}{'shots':>5}{'total':>8}{'pose':>7}{'expr':>7}"]
     for d in days:
         lines.append(f"{d['date']:<11}{d['shots']:>5}{d['total']:>8.1f}{d['pose']:>7.1f}"
-                     f"{d['expression']:>7.1f}{d['facial_hair']:>7.1f}")
+                     f"{d['expression']:>7.1f}")
     totals = [d["total"] for d in days]
     best = max(days, key=lambda d: d["total"])
     summary = [f"days: {len(days)}   latest: {totals[-1]:.1f}   best: {best['total']:.1f} ({best['date']})"]

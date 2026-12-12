@@ -14,8 +14,7 @@ def perfect():
     return {
         "face_detected": True,
         "head_pose": {"pitch_degrees": 0, "yaw_degrees": 0, "roll_degrees": 0},
-        "blendshapes": {"mouthSmileLeft": 0, "jawOpen": 0, "browDownLeft": 0},
-        "facial_hair_indicators": {"mustache_probability": 0, "beard_probability": 0},
+        "blendshapes": {"mouthSmileLeft": 0, "jawOpen": 0, "browDownLeft": 0, "eyeSquintLeft": 0.9},
     }
 
 
@@ -35,18 +34,27 @@ def test_pose_is_symmetric_and_penalised():
     r["head_pose"] = {"pitch_degrees": -15, "yaw_degrees": 0, "roll_degrees": 0}
     scored = sf.score_result(r)
     assert scored["parts"]["pose"]["score"] == pytest.approx(200 / 3)
+    assert scored["total"] == pytest.approx((200 / 3 + 100) / 2)
     r["head_pose"]["pitch_degrees"] = 15
     assert sf.score_result(r)["parts"]["pose"]["score"] == pytest.approx(200 / 3)
 
 
-def test_facial_hair_and_expression_lower_score():
+def test_expression_lowers_score():
     r = perfect()
-    r["facial_hair_indicators"] = {"mustache_probability": 1, "beard_probability": 1}
     r["blendshapes"]["jawOpen"] = 0.5
     scored = sf.score_result(r)
-    assert scored["parts"]["facial_hair"]["score"] == 0
     assert scored["parts"]["expression"]["score"] == pytest.approx(200 / 3)
-    assert scored["total"] == pytest.approx((100 + 200 / 3 + 0) / 3)
+    assert scored["total"] == pytest.approx((100 + 200 / 3) / 2)
+
+
+def test_squint_and_facial_hair_are_ignored():
+    # Same as the web app: squint is not scored, and there is no facial hair part.
+    r = perfect()  # fixture has eyeSquintLeft at 0.9
+    r["facial_hair_indicators"] = {"mustache_probability": 1, "beard_probability": 1}
+    scored = sf.score_result(r)
+    assert scored["total"] == pytest.approx(100)
+    assert set(scored["parts"]) == {"pose", "expression"}
+    assert "squint" not in scored["parts"]["expression"]["detail"]
 
 
 def test_no_face_raises():
@@ -68,9 +76,9 @@ def write_day(directory, name, **overrides):
 
 
 def test_directory_trend_groups_by_day_with_median(tmp_path, capsys):
-    bad_hair = {"mustache_probability": 1, "beard_probability": 1}
-    write_day(tmp_path, "2026-11-01_a.json", facial_hair_indicators=bad_hair)
-    write_day(tmp_path, "2026-11-01_b.json", facial_hair_indicators=bad_hair)
+    bad = {"mouthSmileLeft": 0.5, "jawOpen": 0.5, "browDownLeft": 0.5}  # expression scores 0
+    write_day(tmp_path, "2026-11-01_a.json", blendshapes=bad)
+    write_day(tmp_path, "2026-11-01_b.json", blendshapes=bad)
     write_day(tmp_path, "2026-11-01_c.json")  # median of the 3 shots is still the bad one
     write_day(tmp_path, "20261102.json")
     (tmp_path / "notes.txt").write_text("ignored")
@@ -79,7 +87,7 @@ def test_directory_trend_groups_by_day_with_median(tmp_path, capsys):
 
     out = capsys.readouterr().out
     assert "2026-11-01     3" in out and "2026-11-02     1" in out
-    assert "days: 2" in out and "change since first day: +33.3" in out
+    assert "days: 2" in out and "change since first day: +50.0" in out
 
 
 def test_date_from_name_or_mtime(tmp_path):
