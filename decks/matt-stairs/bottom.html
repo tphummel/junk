@@ -1,0 +1,13 @@
+<style>
+  /* golden-angle seed: #2DD28B cw */
+  .bb { height: 100%; display: flex; align-items: center; justify-content: space-between;
+        padding: 0 24px; box-sizing: border-box; background: #111111; color: #FFFFFF;
+        border-top: 2px solid #6DAA8F; font: 20px system-ui, sans-serif; }
+</style>
+<div class="bb">
+  <span data-widget="text">Your name · Matt Stairs</span>
+  <span data-widget="text" id="bb-date"></span>
+</div>
+<script>
+  document.getElementById("bb-date").textContent = new Date().toLocaleDateString();
+</script>
