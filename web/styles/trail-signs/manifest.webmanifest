@@ -1,0 +1,14 @@
+{
+  "name": "trail-signs style sheet",
+  "short_name": "trail-signs",
+  "description": "A brown and white style sheet inspired by National Historic Trail road signs, with a storybook.",
+  "start_url": "/styles/trail-signs/",
+  "scope": "/styles/trail-signs/",
+  "display": "standalone",
+  "background_color": "#17110C",
+  "theme_color": "#693E21",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
