@@ -9,6 +9,7 @@ A place for things without a home: unfinished, out of date, broken things. Inspi
 | `<project>/` | One experiment or tool per folder, each with its own `README.md`. Some have a workflow in `.github/workflows/`. |
 | `web/` | Static webpages, served at `https://junk.tomhummel.com/<name>/`. Style sheets other pages can link live in `web/styles/<name>/` ([ADR 0003](adr/0003-look.md)). |
 | `api/` | The Worker behind `https://junk.tomhummel.com/api/<name>/`. |
+| `decks/` | Slide decks for [five-minute-studio](five-minute-studio/README.md), one folder per deck: `index.html`, `bottom.html` and media ([ADR 0010](adr/0010-slide-decks.md)). |
 | `adr/` | [Architecture decision records](https://adr.github.io/): short documents that record one decision, its context and consequences. |
 | `skill/` | [Agent skills](https://agentskills.io/): instructions an AI agent loads for a specific task. `.claude/skills` links here so Claude Code loads them automatically. |
 | `AGENTS.md` | Pointer for agents to this README, `skill/` and `adr/`. |
