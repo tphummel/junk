@@ -1,0 +1,26 @@
+{
+    admin off
+    auto_https off
+}
+
+http://localhost:8000 {
+    root * /srv/app
+
+    # Edits to app/ and upload/ show up on reload.
+    header Cache-Control "no-store"
+
+    handle /health {
+        respond "ok"
+    }
+
+    @upload path /upload/*
+    handle @upload {
+        root * /srv/upload
+        uri strip_prefix /upload
+        file_server
+    }
+
+    handle {
+        file_server
+    }
+}

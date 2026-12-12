@@ -5,7 +5,7 @@
  * road lines and thin property lines, hatched fills for building areas, a
  * boxed legend, numbered gates, and small spaced caps for labels.
  *
- * Use (ADR 0009):  <link rel="stylesheet" href="/styles/ford-1940s/ford-1940s.css">
+ * Use (ADR 0003):  <link rel="stylesheet" href="/styles/ford-1940s/ford-1940s.css">
  * Docs and live examples: /styles/ford-1940s/
  *
  * Everything is prefixed: classes `fd-`, custom properties `--fd-`. The only

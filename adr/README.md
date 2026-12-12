@@ -1,24 +1,37 @@
 # Architecture decision records
 
-How the site (`web/`), API (`api/`) and Docker image projects are built and shipped. Read these before changing them; they exist so parallel sessions make the same choices.
+How the site (`web/`), API (`api/`) and Docker image projects are built and shipped. Read these before changing them; they exist so parallel sessions make the same choices. Each is under about 500 words and states the current rule; step-by-step detail lives in the [`skill/`](../skill/) files and folder READMEs they link.
 
 | # | Decision |
 | --- | --- |
-| [0001](0001-web-styling.md) | Each webpage gets its own random-seed palette, in light and dark mode, with contrast checked per mode |
-| [0002](0002-no-web-build-step.md) | No build step for `web/`; what is committed is what is served |
-| [0003](0003-webpages.md) | How a static webpage is structured, linked and migrated |
-| [0004](0004-apis.md) | How an API is structured, validated, tested and given state |
-| [0005](0005-cloudflare-workers-deployment.md) | `web/` and `api/` deploy to Cloudflare as one Worker through Workers Builds; previews per branch; config in `wrangler.jsonc` |
-| [0006](0006-docker-image-projects.md) | Docker image projects: one folder and workflow each, tested then built, tagged by metadata-action, pushed to GHCR; no deploy from the repo |
-| [0007](0007-web-icons-and-offline.md) | Superseded by 0008: icons, manifest and service worker for self-contained pages only |
-| [0008](0008-pwa-for-all-offline-for-self-contained.md) | Every webpage ships icons and a manifest so it installs; only pages with no external dependencies add a service worker and work offline |
-| [0009](0009-style-sheets.md) | Style sheets: a named, hand-designed look in `web/styles/<name>/` with a sheet other pages can link and a storybook page that documents it |
-| [0010](0010-page-version-string.md) | Every webpage shows a version string (an ISO UTC timestamp to the second, `2026-11-22T14:37:09Z`) in `#version` at the end of the page, rewritten by hand with any change to the page |
-| [0011](0011-web-project-data-management.md) | Browser-stored page data: one JSON export/import format, a weekly backup reminder with last backup time, an `id`, time and UTC offset on each record, and location opted into through the browser's permission prompt where the use case needs it |
+| [0001](0001-site-delivery.md) | One Worker serves `web/` and `api/`; no build step for `web/`; Workers Builds deploys, previews per branch, config in `wrangler.jsonc`; CI checks only |
+| [0002](0002-webpages.md) | A webpage is one self-contained directory, registered in the index, installable, offline only if self-contained, with a hand-rewritten `#version` timestamp |
+| [0003](0003-look.md) | Each page gets a random-seed palette in light and dark mode with contrast checked, in flat sparing color; named hand-designed style sheets are the one shared exception |
+| [0004](0004-interface.md) | Every visual element must communicate state or hierarchy; plain copy about the user's task; emoji only as a project's identity icon |
+| [0005](0005-browser-data.md) | Browser-stored data: one JSON export and import format, weekly backup reminder, record ids and times, opt-in location |
+| [0006](0006-worker-routes.md) | Worker routes: JSON APIs and session-dependent rendered pages; public by default, sign-in with one line, cross-site writes refused |
+| [0007](0007-server-data.md) | Server data: one D1 database with migrations the Worker applies; per-user data owner-scoped, exportable and deletable, capped |
+| [0008](0008-accounts.md) | Passkey accounts for the whole site: server-side sessions, unlock for sensitive actions, backup codes |
+| [0009](0009-docker-images.md) | Docker image projects: one folder and workflow each, tested then built, tagged by metadata-action, pushed to GHCR |
 
-## Adding one
+## Adding or changing one
 
-1. Take the next number and write `NNNN-short-name.md` with Status, Date, Context, Decision, Consequences and Alternatives considered.
-2. Status is `Proposed`, `Accepted` or `Superseded by NNNN`.
-3. Don't change an accepted decision: write a new ADR that supersedes it, and update the old one's status.
-4. Add it to the table above.
+1. Statuses are `Proposed`, `Accepted` or `Superseded by NNNN`.
+2. While a decision still holds, edit the ADR in place, in the same change as the code or skill that depends on it. Supersede it with a new ADR only when you reverse it.
+3. Keep each ADR to about 500 words of Context, Decision, Consequences and Alternatives. Move procedures, templates, limits and recipes to a skill or a README next to the code.
+4. Take the next number, `NNNN-short-name.md`, and add it to the table above.
+
+## Numbers before 2026-12-07
+
+In December 2026 eighteen ADRs were consolidated into the nine above. Old commit messages and PRs use the old numbers; git history has the old text.
+
+| Old | Now | Old | Now |
+| --- | --- | --- | --- |
+| 0001 web styling | 0003 | 0010 version string | 0002 |
+| 0002 no build step | 0001 | 0011 browser data | 0005 |
+| 0003 webpages | 0002 | 0012 D1 storage | 0007 |
+| 0004 APIs | 0006 | 0013 passkeys | 0008 |
+| 0005 deployment | 0001 | 0014 rendered pages | 0006 |
+| 0006 Docker images | 0009 | 0015 requiring sign-in | 0006 |
+| 0007, 0008 icons, PWA, offline | 0002 | 0016 owner-scoped data | 0007 |
+| 0009 style sheets | 0003 | 0017, 0018 interface restraint, copy | 0004 |

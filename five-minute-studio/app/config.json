@@ -1,0 +1,17 @@
+{
+  "bottomBar": {
+    "height": 56
+  },
+  "pip": {
+    "width": 320,
+    "height": 180,
+    "right": 16,
+    "gapFromBottomBar": 16
+  },
+  "inset": {
+    "width": 360,
+    "height": 240,
+    "right": 16,
+    "gapFromBottomBar": 16
+  }
+}

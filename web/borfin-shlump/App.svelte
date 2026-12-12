@@ -4,6 +4,7 @@
   let error = '';
   let updatedAt;
   let nightAir = false;
+  let loading = true;
   const lastLoaded = new Date();
   const id = 'borfin-shlump';
   const base = 'https://bumpkit.tphummel.workers.dev/bumper';
@@ -57,6 +58,8 @@
     } catch (e) {
       const body = e.data ?? data;
       error = e.message + (body ? ` ${JSON.stringify(body)}` : '');
+    } finally {
+      loading = false;
     }
   }
 
@@ -107,11 +110,16 @@
 {#if nightAir}
   <p class="warning">Beware the local night air</p>
 {/if}
-<p>Status: {status}</p>
+<p>Status: {loading ? 'loading…' : status}</p>
 {#if updatedAt}
   <p>unshlumped at {updatedAt.toLocaleString()}</p>
 {/if}
-{#if status === 'shlumped'}
+{#if loading}
+  <svg width="160" height="120" viewBox="0 0 160 120" aria-label="Loading Borfin" aria-busy="true">
+    <!-- neutral placeholder blob -->
+    <path d="M60 20 C20 20, 10 80, 60 100 H120 C150 70, 140 30, 100 20 Z" fill="var(--support)" opacity="0.35" />
+  </svg>
+{:else if status === 'shlumped'}
   <svg width="160" height="120" viewBox="0 0 160 120" aria-label="Borfin shlumped">
     <!-- blob body -->
     <path d="M60 20 C20 20, 10 80, 60 100 H120 C150 70, 140 30, 100 20 Z" fill="#8d6e63" />

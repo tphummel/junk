@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -489,5 +490,32 @@ func TestAllPagesRender(t *testing.T) {
 	}
 	if body := e.get("/api/map?minLat=0&maxLat=5&minLon=0&maxLon=5").Body.String(); !strings.Contains(body, `"checkins":[{`) {
 		t.Errorf("map api: %s", body)
+	}
+}
+
+func TestRegistrationOffersMLDSA(t *testing.T) {
+	e := newEnv(t, false)
+	e.register("alice")
+	rec := e.do("POST", "/passkeys/begin", []byte(`{"name":"pq"}`), map[string]string{"X-CSRF-Token": e.csrf()})
+	if rec.Code != 200 {
+		t.Fatalf("begin: %d %s", rec.Code, rec.Body)
+	}
+	var out struct {
+		PublicKey struct {
+			Params []struct {
+				Alg int `json:"alg"`
+			} `json:"pubKeyCredParams"`
+		} `json:"publicKey"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	var algs []int
+	for _, p := range out.PublicKey.Params {
+		algs = append(algs, p.Alg)
+	}
+	want := []int{-48, -49, -50, -8, -7, -257}
+	if fmt.Sprint(algs) != fmt.Sprint(want) {
+		t.Fatalf("pubKeyCredParams algs = %v, want %v", algs, want)
 	}
 }

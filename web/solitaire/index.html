@@ -35,7 +35,12 @@ button.danger{background:#ffcdd2}
 button.accent{background:#ffeeb3}
 button:hover{filter:brightness(.93)}
 a{color:#fff}
-.board{width:calc(var(--cw)*7 + var(--gap)*6);margin:8px auto 40px}
+.boardwrap{position:relative;width:calc(var(--cw)*7 + var(--gap)*6);margin:8px auto 40px}
+.board{width:100%}
+.board.unstarted{filter:blur(12px);opacity:.6;pointer-events:none;user-select:none}
+#startOverlay{position:absolute;inset:0;display:flex;justify-content:center;align-items:flex-start;padding-top:calc(var(--ch)*1.2);z-index:100}
+#startOverlay[hidden]{display:none}
+#startOverlay button{font-size:22px;font-weight:600;padding:14px 36px;border-radius:12px;background:#ffeeb3;box-shadow:0 6px 20px rgba(0,0,0,.45)}
 .top,.tab{display:grid;grid-template-columns:repeat(7,var(--cw));gap:var(--gap)}
 .top{height:var(--ch);margin-bottom:calc(var(--gap)*2)}
 .waste{grid-column:2/4}
@@ -68,6 +73,10 @@ a{color:#fff}
 .sgrid b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
 #statsPanel table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;margin-top:8px}
 #statsPanel td,#statsPanel th{text-align:left;padding:2px 6px 2px 0}
+#backup{max-width:560px;margin:0 auto 16px;padding:10px 16px;background:rgba(0,0,0,.45);border:2px solid var(--sel);border-radius:10px}
+#iosInstall{max-width:560px;margin:0 auto 16px;padding:10px 16px;background:rgba(0,0,0,.45);border:2px solid var(--sel);border-radius:10px}
+#iosInstall .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#backup .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .hint{font-size:13px;opacity:.75;text-align:center;padding:0 16px}
 </style>
 </head>
@@ -86,11 +95,14 @@ a{color:#fff}
   <button id="random" hidden>Random puzzle</button>
   <button id="daily" hidden>Today’s puzzle</button>
   <button id="statsBtn">Stats</button>
+  <button id="install" hidden>Install app</button>
 </header>
+<div id="iosInstall" hidden><div>To install: tap Share, then Add to Home Screen.</div><div class="row"><button id="iosInstallHide">Dismiss</button></div></div>
+<div id="backup" role="alert" hidden></div>
 <div id="statsPanel" hidden></div>
 <div id="panel" hidden></div>
-<div class="board" id="board"></div>
-<p class="hint" id="hint">Drag a card to where it goes, or tap it and then tap the destination. Tap a selected card again to send it to a foundation. Once every tableau card is face up, Auto-solve can finish the game. Once you have played the daily puzzle you can start random ones. Your progress and stats are saved in this browser only.</p>
+<div class="boardwrap"><div class="board" id="board"></div><div id="startOverlay" hidden><button id="start">Start</button></div></div>
+<p class="hint" id="hint">Drag a card to where it goes, or tap it and then tap the destination. Tap a selected card again to send it to a foundation. Once every tableau card is face up, Auto-solve can finish the game. Once you have played the daily puzzle you can start random ones. Your progress and stats are saved in this browser only; export them from Stats to keep a backup.</p>
 <div id="toast"></div>
 <script src="/solitaire/efficiency.js"></script>
 <script>
@@ -329,6 +341,7 @@ let sel=null; // {addr, idx, n}
 let busy=false; // true while Auto-solve is playing
 const $=id=>document.getElementById(id);
 const ended=()=>!!S.e;
+const started=()=>S.s!=null||!!S.e; // the deal stays hidden until Start is clicked
 const paused=()=>S.p!=null&&!S.e; // S.p = when the clock was paused; resuming shifts S.s forward by the pause
 const nowT=()=>S.p!=null?S.p:Date.now();
 const isRandom=()=>S.r!=null;
@@ -361,8 +374,8 @@ function save(){
   try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){}
 }
 function act(mv){
-  if(ended()||paused())return false;
-  const now=Date.now();if(S.s==null)S.s=now;
+  if(ended()||paused()||!started())return false;
+  const now=Date.now();
   mv.t=now-S.s;
   if(!apply(g,mv))return false;
   g.log[g.log.length-1].at=new Date(now).toISOString();
@@ -407,6 +420,7 @@ function onClick(e){
 
 // ---------- rendering ----------
 function cardHTML(c,style,extra='',idx){
+  if(!started())return `<div class="card down" style="${style}"></div>`; // never put hidden faces in the DOM
   return `<div class="card ${isRed(c)?'red':''} ${extra}" style="${style}" data-idx="${idx}"><span class="tl">${RANKS[rankOf(c)]}${SUITS[suitOf(c)]}</span><span class="mid">${SUITS[suitOf(c)]}</span></div>`;
 }
 const isSel=(addr,idx,n=1)=>sel&&sel.addr===addr&&idx>=sel.idx&&idx<sel.idx+sel.n;
@@ -438,15 +452,29 @@ function render(){
   $('title').textContent=`${isRandom()?'Random':'Daily'} Klondike · Draw ${DRAW}`;
   $('date').textContent=isRandom()?`Deal ${S.r}`:S.d+(isStale()?' (past)':'');
   $('moves').textContent=g.log.length;
-  $('surrender').hidden=ended()||busy;
+  $('surrender').hidden=ended()||busy||!started();
+  $('board').classList.toggle('unstarted',!started());
+  $('startOverlay').hidden=started();
   $('pause').hidden=ended()||busy||S.s==null;
   $('pause').textContent=paused()?'Resume':'Pause';
   $('board').classList.toggle('paused',paused());
   $('auto').hidden=ended()||busy||paused()||g.tab.some(p=>p.some(x=>!x.up));
   const played=dailyPlayed();
+  updateBadge(played);
   $('random').hidden=busy||!played;
   $('daily').hidden=busy||!isRandom()||played;
   renderPanel();renderLive();tick();
+}
+// App badge: the service worker sets it (see sw.js); the page clears it once today's puzzle is played
+// and tells the worker the date of the last daily played so it does not set it again.
+let sentPlayed=null;
+function updateBadge(played){
+  if(!played)return;
+  const last=loadHistory().filter(x=>x.mode==='daily').map(x=>x.date).sort().pop();
+  if(sentPlayed===last)return;
+  sentPlayed=last;
+  if('clearAppBadge' in navigator)navigator.clearAppBadge().catch(()=>{});
+  if('serviceWorker' in navigator)navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage({type:'daily-played',date:last})).catch(()=>{});
 }
 // Live stats, all derived from the game state and move log (nothing extra is saved).
 function liveStats(){
@@ -665,6 +693,7 @@ document.addEventListener('pointerup',e=>{if(drag&&e.pointerId===drag.id)endDrag
 document.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.id)endDrag(e.clientX,e.clientY,true)});
 $('board').addEventListener('contextmenu',e=>e.preventDefault()); // no long-press menu on a card
 $('surrender').addEventListener('click',surrender);
+$('start').addEventListener('click',()=>{if(started())return;S.s=Date.now();save();render()});
 // auto=true when the page itself paused the game (S.a), so only that kind is auto-resumed
 function setPause(on,auto){
   if(ended()||busy||S.s==null||on===paused())return;
@@ -710,7 +739,63 @@ function startRandom(){
   S={v:1,d,r,s:null,m:[],e:null};g=newGame(d,r);note=null;sel=null;save();render();
 }
 $('random').addEventListener('click',startRandom);
+
+// Install button: only where the browser offers an install prompt (Chromium); hidden once installed.
+let installEvent=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false});
+window.addEventListener('appinstalled',()=>{installEvent=null;$('install').hidden=true});
+$('install').addEventListener('click',()=>{
+  if(!installEvent)return;
+  const e=installEvent;installEvent=null;$('install').hidden=true;
+  e.prompt(); // an event prompts once; if dismissed, the browser fires a new one later and the button returns
+});
 $('daily').addEventListener('click',newDay);
+
+// ---------- backup and weekly reminder (ADR 0005) ----------
+// solitaire-lastBackupAt: ISO time the last full export was started. solitaire-remindAfter: reminder hidden until then.
+const LAST_BACKUP_KEY='solitaire-lastBackupAt',REMIND_AFTER_KEY='solitaire-remindAfter',WEEK_MS=7*864e5;
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+
+// iOS has no install prompt: in Safari, outside the installed app, point to the Share menu once.
+// Other iOS browsers are skipped; their menus differ. iPadOS reports itself as a Mac with a touch screen.
+const IOS_HINT_KEY='solitaire-iosInstallDismissed';
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const isIOSSafari=isIOS&&!/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
+if(isIOSSafari&&!navigator.standalone&&!lsGet(IOS_HINT_KEY)){
+  $('iosInstall').hidden=false;
+  $('iosInstallHide').onclick=()=>{lsSet(IOS_HINT_KEY,'1');$('iosInstall').hidden=true};
+}
+function backupDue(hasData,last,remindAfter,now){
+  if(!hasData||(remindAfter&&now<Date.parse(remindAfter)))return false;
+  const t=last?Date.parse(last):NaN;
+  return !Number.isFinite(t)||now-t>WEEK_MS;
+}
+function backupAgo(iso,now){
+  const t=iso?Date.parse(iso):NaN;
+  if(!Number.isFinite(t))return 'never';
+  const d=Math.floor((now-t)/864e5);
+  return d<=0?'today':d===1?'1 day ago':d+' days ago';
+}
+function backupStatus(){
+  const last=lsGet(LAST_BACKUP_KEY),t=last?Date.parse(last):NaN;
+  return 'Last backup: '+(Number.isFinite(t)?`${new Date(t).toLocaleString()} (${backupAgo(last,Date.now())})`:'never')+'.';
+}
+function exportHistory(){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(loadHistory(),null,2)],{type:'application/json'}));
+  a.download=`solitaire-backup-${pacificDate()}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  lsSet(LAST_BACKUP_KEY,new Date().toISOString());
+  renderBackup();
+}
+function renderBackup(){
+  const el=$('backup'),last=lsGet(LAST_BACKUP_KEY),now=Date.now();
+  el.hidden=!backupDue(loadHistory().length>0,last,lsGet(REMIND_AFTER_KEY),now);
+  const st=$('backupStatus');if(st)st.textContent=backupStatus();
+  if(el.hidden){el.innerHTML='';return}
+  el.innerHTML=`<div>Last backup: ${backupAgo(last,now)}. Export now.</div><div class="row"><button id="backupExport" class="accent">Export</button><button id="backupLater">Remind me tomorrow</button></div>`;
+  $('backupExport').onclick=exportHistory;
+  $('backupLater').onclick=()=>{lsSet(REMIND_AFTER_KEY,new Date(Date.now()+864e5).toISOString());renderBackup()};
+}
 
 // ---------- stats ----------
 function computeStats(h){
@@ -740,17 +825,15 @@ function renderStats(){
       ${cell(n(st.fewest),'Fewest moves')}${cell(n(st.avgMoves),'Avg win moves')}</div>
         ${st.played?`<table><tr><th>Game</th><th>Result</th><th>Time</th><th>Moves</th></tr>${
       month.map(x=>`<tr><td>${x.date}${x.mode==='daily'?'':' random'} #${x.deal}</td><td>${x.end==='abandoned'?'abandoned':x.result}${x.result==='won'?'':' ('+(x.foundation||0)+')'}</td><td>${fmtTime(x.durationMs)}</td><td>${x.moves}</td></tr>`).join('')}</table>`:'<div>No finished games yet.</div>'}
-    <div class="row"><button id="statsClose">Close</button><button id="statsExport">Export JSON</button><button id="statsImport">Import JSON</button><input type="file" id="statsFile" accept=".json,application/json" hidden></div>`;
+    <div class="row"><button id="statsClose">Close</button><button id="statsExport">Export JSON</button><button id="statsImport">Import JSON</button><input type="file" id="statsFile" accept=".json,application/json" hidden></div>
+    <p id="backupStatus" class="hint">${backupStatus()}</p>`;
   p.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{statsTab=b.dataset.tab;renderStats()});
   $('statsClose').onclick=()=>{p.hidden=true};
-  $('statsExport').onclick=()=>{
-    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(loadHistory(),null,2)],{type:'application/json'}));
-    a.download='solitaire-history.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  };
+  $('statsExport').onclick=exportHistory;
   $('statsImport').onclick=()=>$('statsFile').click();
   $('statsFile').onchange=async e=>{
     const f=e.target.files[0];e.target.value='';if(!f)return;
-    try{const r=importHistory(JSON.parse(await f.text()));toast(r.added?`Imported ${r.added} game${r.added>1?'s':''}${r.skipped?`, ${r.skipped} skipped`:''}`:`Nothing new to import${r.skipped?` (${r.skipped} skipped)`:''}`);renderStats()}
+    try{const r=importHistory(JSON.parse(await f.text()));toast(r.added?`Imported ${r.added} game${r.added>1?'s':''}${r.skipped?`, ${r.skipped} skipped`:''}`:`Nothing new to import${r.skipped?` (${r.skipped} skipped)`:''}`);renderStats();renderBackup()}
     catch(err){toast(err.message==='format'?'Not a solitaire export':'Could not read that file')}
   };
 }
@@ -786,6 +869,7 @@ function importHistory(data){
 }
 $('statsBtn').addEventListener('click',()=>{const p=$('statsPanel');if(p.hidden){renderStats();p.hidden=false}else p.hidden=true});
 recordResult(); // backfill a game that finished before history existed
+renderBackup();
 save();
 render();
 if(S.a&&document.visibilityState==='visible')setPause(false); // reloaded after an auto-pause
@@ -793,7 +877,11 @@ if(S.a&&document.visibilityState==='visible')setPause(false); // reloaded after 
 // (then the panel offers the swap).
 document.addEventListener('visibilitychange',()=>{
   // hiding the page pauses the clock; coming back resumes it unless the player paused by hand
-  if(document.visibilityState==='hidden')setPause(true,true);
+  if(document.visibilityState==='hidden'){
+    setPause(true,true);
+    // leaving with today's puzzle unplayed: badge the icon (the worker covers the app being closed, where supported)
+    if(!dailyPlayed()&&'setAppBadge' in navigator)navigator.setAppBadge().catch(()=>{});
+  }
   else if(S.a)setPause(false);
   if(document.visibilityState!=='visible'||busy||!isStale())return;
   if(!S.m.length||ended())newDay();else render();
@@ -801,6 +889,14 @@ document.addEventListener('visibilitychange',()=>{
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('/solitaire/sw.js',{scope:'/solitaire/'})
     .catch(err=>console.warn('SW registration failed:',err));
+  // Chrome on installed apps only: lets the worker wake up now and then to badge a new day's puzzle.
+  navigator.serviceWorker.ready.then(async r=>{
+    if(!r.periodicSync)return;
+    try{
+      const p=await navigator.permissions.query({name:'periodic-background-sync'});
+      if(p.state==='granted')await r.periodicSync.register('daily-badge',{minInterval:6*36e5});
+    }catch(e){}
+  });
 }
 </script>
 </body>

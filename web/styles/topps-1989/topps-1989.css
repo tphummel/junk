@@ -5,7 +5,7 @@
  * panels, a numbered circle, serif name, stat table, trivia strip and the
  * monthly scoreboard. The page around them is the binder table.
  *
- * Use (ADR 0009):  <link rel="stylesheet" href="/styles/topps-1989/topps-1989.css">
+ * Use (ADR 0003):  <link rel="stylesheet" href="/styles/topps-1989/topps-1989.css">
  * Docs and live examples: /styles/topps-1989/
  *
  * Everything is prefixed: classes `tp-`, custom properties `--tp-`. The only

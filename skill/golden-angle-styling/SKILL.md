@@ -7,7 +7,9 @@ metadata:
 
 # Golden-angle styling for webpages
 
-Each webpage under `web/` gets its own color scheme, generated from one random **seed color** by the golden-angle palette API, and it must work in **both light and dark mode**. See [ADR 0001](../../adr/0001-web-styling.md) for why.
+Each webpage under `web/` gets its own color scheme, generated from one random **seed color** by the golden-angle palette API, and it must work in **both light and dark mode**. See [ADR 0003](../../adr/0003-look.md) for why.
+
+Apply the colors as flat solids, with the accent doing one job (the main action or a state), per [ADR 0003](../../adr/0003-look.md). No diagonal gradients or blurred color blobs.
 
 ## How the palette works
 

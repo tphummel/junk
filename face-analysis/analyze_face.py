@@ -10,6 +10,34 @@ from contextlib import redirect_stdout, redirect_stderr
 from insightface.app import FaceAnalysis
 
 
+def available_cpu_count():
+    """Number of CPUs this process may actually run on.
+
+    Uses the scheduler affinity mask where the platform exposes it (Linux), which
+    reflects container/LXC CPU limits. os.cpu_count() reports the host's CPUs, so in
+    a 1-core container on a 6-core host it says 6. Falls back to the host count where
+    affinity isn't available (e.g. macOS).
+    """
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        return max(1, os.cpu_count() or 1)
+
+
+def onnx_session_options():
+    """ONNX Runtime session options with intra-op threads sized to the usable CPUs.
+
+    Left to its default, ONNX Runtime sizes its thread pool from the host CPU count and
+    tries to pin threads to CPUs outside the container's affinity mask
+    (pthread_setaffinity_np fails with EINVAL), oversubscribing the cores it has.
+    """
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = available_cpu_count()
+    return options
+
+
 def resolve_model_path():
     """Resolve the MediaPipe face landmarker model path."""
     env_path = os.environ.get("FACE_LANDMARKER_MODEL")
@@ -389,13 +417,33 @@ def analyze_facial_expression(blendshapes):
     }
 
 
+_insightface_app = None
+
+
+def get_insightface_app():
+    """Return the shared InsightFace app, building it on first use.
+
+    Loading buffalo_l (5 ONNX models) takes ~1.5 s, so it is done once per process
+    rather than on every request.
+    """
+    global _insightface_app
+    if _insightface_app is None:
+        # Suppress verbose output during model load
+        with open(os.devnull, 'w') as devnull:
+            with redirect_stdout(devnull), redirect_stderr(devnull):
+                app = FaceAnalysis(
+                    name='buffalo_l',
+                    providers=['CPUExecutionProvider'],
+                    sess_options=onnx_session_options(),
+                )
+                app.prepare(ctx_id=0, det_size=(640, 640))
+        _insightface_app = app
+    return _insightface_app
+
+
 def analyze_with_insightface(image):
     """Analyze face using InsightFace for gender, age, and embeddings."""
-    # Initialize InsightFace with buffalo_l model (suppress verbose output)
-    with open(os.devnull, 'w') as devnull:
-        with redirect_stdout(devnull), redirect_stderr(devnull):
-            app = FaceAnalysis(name='buffalo_l', providers=['CPUExecutionProvider'])
-            app.prepare(ctx_id=0, det_size=(640, 640))
+    app = get_insightface_app()
 
     # Detect faces
     faces = app.get(image)

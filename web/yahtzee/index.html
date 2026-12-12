@@ -11,9 +11,13 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/yahtzee/icon-192.png">
   <link rel="apple-touch-icon" href="/yahtzee/apple-touch-icon.png">
   <style>
-    :root { --bg:#fafafa; --fg:#222; --muted:#777; --line:#ccc; --accent:#2a6; --card:#fff; }
+    :root { --bg:#fafafa; --fg:#222; --muted:#777; --line:#ccc; --accent:#2a6; --card:#fff;
+      --die-face:#f1c744; --die-edge:#a8872a; --die-pip:#000; --die-empty:#999;
+      --alert-bg:#fff3d6; --alert-fg:#5c3d00; --alert-line:#e0a100; }
     @media (prefers-color-scheme: dark) {
-      :root { --bg:#161616; --fg:#e8e8e8; --muted:#999; --line:#444; --accent:#4c8; --card:#202020; }
+      :root { --bg:#161616; --fg:#e8e8e8; --muted:#999; --line:#444; --accent:#4c8; --card:#202020;
+        --die-face:#f5cd4c; --die-edge:#a8872a; --die-pip:#000; --die-empty:#777;
+        --alert-bg:#3a2d0a; --alert-fg:#ffe2a0; --alert-line:#c99700; }
     }
     * { box-sizing: border-box; }
     body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui, sans-serif; }
@@ -23,9 +27,29 @@
     button:disabled { opacity:.4; cursor:default; }
     button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
     .dice { display:flex; gap:8px; justify-content:space-between; margin:12px 0; }
-    .die { flex:1; font-size:3.2rem; line-height:1.1; padding:4px 0; text-align:center; }
-    .die.held { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent) inset; }
-    .die.empty { color:var(--muted); }
+    .dice { gap:clamp(6px, 2vw, 12px); }
+    .die { flex:1; max-width:110px; aspect-ratio:1; padding:clamp(8px, 3vw, 14px); position:relative;
+      display:grid; grid-template:repeat(3, 1fr) / repeat(3, 1fr); place-items:center;
+      background:var(--die-face); border:0; border-radius:22%; box-shadow:0 5px 0 var(--die-edge), 0 8px 12px rgba(0,0,0,.3);
+      transition:transform .15s, box-shadow .15s; }
+    .die:disabled { opacity:1; }
+    .pip { width:92%; aspect-ratio:1; border-radius:50%; background:var(--die-pip); }
+    .p1{grid-area:1/1}.p2{grid-area:1/3}.p3{grid-area:2/1}.p4{grid-area:2/2}.p5{grid-area:2/3}.p6{grid-area:3/1}.p7{grid-area:3/3}.p8{grid-area:1/2}.p9{grid-area:3/2}
+    .die.held { transform:translateY(-8px); box-shadow:0 5px 0 var(--die-edge), 0 0 0 4px var(--accent), 0 12px 14px rgba(0,0,0,.3); }
+    .die.empty { background:transparent; border:2px dashed var(--die-empty); box-shadow:none; }
+    button.copy-failed { background:#ffcdd2; color:#7f1d1d; }
+    .die.rolling { animation:spin .4s linear infinite; }
+    .die.land { animation:land .45s cubic-bezier(.2,.9,.3,1.2); }
+    @keyframes spin {
+      from { transform:rotate(0) scale(1.05); }
+      50%  { transform:rotate(180deg) scale(1.15); }
+      to   { transform:rotate(360deg) scale(1.05); }
+    }
+    @keyframes land {
+      from { transform:rotate(300deg) scale(1.2); }
+      to   { transform:rotate(0) scale(1); }
+    }
+    @media (prefers-reduced-motion: reduce) { .die.rolling, .die.land { animation:none; } }
     .bar { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
     .muted { color:var(--muted); }
     [role=tablist] { display:flex; border-bottom:1px solid var(--line); margin-top:20px; }
@@ -41,6 +65,10 @@
     ol.log li { padding:6px 0; border-bottom:1px solid var(--line); }
     ol.log li:first-child { font-weight:600; }
     a { color:var(--accent); }
+    .banner { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; border:2px solid var(--accent); border-radius:8px; padding:8px 12px; margin-bottom:12px; }
+    .alert { border:2px solid var(--alert-line); background:var(--alert-bg); color:var(--alert-fg); border-radius:8px; padding:8px 12px; margin:0 0 12px; }
+    .alert b { display:block; }
+    #version { display:block; margin-top:24px; color:var(--muted); font-size:.75rem; }
     .glyphs { font-size:1.3rem; letter-spacing:2px; }
   </style>
 </head>
@@ -48,6 +76,7 @@
 <main>
   <h1>Yahtzee</h1>
   <div id="app"></div>
+  <small id="version">2026-12-06T22:11:38Z</small>
 </main>
 <script src="/yahtzee/engine.js"></script>
 <script>
@@ -82,6 +111,7 @@ function load() {
   tokens = r.tokens;
   game = r.s;
   held = heldFrom(tokens);
+  anim = null;
 }
 
 // dice kept for the last re-roll stay frozen until the player changes them
@@ -153,8 +183,23 @@ function shareCard() {
   };
 }
 
+// Button feedback that survives re-renders: a message is remembered per button and
+// re-applied by render(), so a re-render during the async copy can't swallow it.
+const flashes = {};
+function applyFlash(act) {
+  const b = document.querySelector(`[data-act=${act}]`);
+  if (!b) return;
+  if (b.dataset.label === undefined) b.dataset.label = b.textContent;
+  b.textContent = flashes[act] ? flashes[act].msg : b.dataset.label;
+  b.classList.toggle('copy-failed', !!flashes[act] && flashes[act].msg.startsWith('Copy failed'));
+}
+function flash(act, msg, ms) {
+  const me = (flashes[act] = { msg });
+  applyFlash(act);
+  setTimeout(() => { if (flashes[act] === me) { delete flashes[act]; applyFlash(act); } }, ms);
+}
+
 async function copyCard(act, label, card) {
-  const btn = document.querySelector(`[data-act=${act}]`);
   let ok = true;
   try {
     await navigator.clipboard.write([new ClipboardItem({
@@ -164,16 +209,13 @@ async function copyCard(act, label, card) {
   } catch (e) {
     try { await navigator.clipboard.writeText(card.text); } catch (e2) { ok = false; }
   }
-  if (btn) btn.textContent = ok ? 'Copied!' : 'Copy failed';
-  setTimeout(() => { const b = document.querySelector(`[data-act=${act}]`); if (b) b.textContent = label; }, 1500);
+  flash(act, ok ? 'Copied!' : 'Copy failed. Tap to retry', ok ? 1500 : 5000);
 }
 
 async function copyToClipboard(act, label, text) {
-  const btn = document.querySelector(`[data-act=${act}]`);
   let ok = true;
   try { await navigator.clipboard.writeText(text); } catch (e) { ok = false; }
-  if (btn) btn.textContent = ok ? 'Copied!' : 'Copy failed';
-  setTimeout(() => { const b = document.querySelector(`[data-act=${act}]`); if (b) b.textContent = label; }, 1500);
+  flash(act, ok ? 'Copied!' : 'Copy failed. Tap to retry', ok ? 1500 : 5000);
 }
 
 function downloadJson() {
@@ -185,10 +227,44 @@ function downloadJson() {
   URL.revokeObjectURL(url);
 }
 
+// the roll is committed at once; the animation only reveals it one die at a time
+let anim = null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const PIPS = [[], [3], [0, 6], [0, 3, 6], [0, 1, 5, 6], [0, 1, 3, 5, 6], [0, 1, 2, 4, 5, 6]];
+// pip slots: p1 top-left, p2 top-right, p3 mid-left, p4 center, p5 mid-right, p6 bottom-left, p7 bottom-right
+const PIP_SLOT = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
+const pipsHtml = (d) => (PIPS[d] || []).map((k) => `<span class="pip ${PIP_SLOT[k]}"></span>`).join('');
+const randFace = () => 1 + Math.floor(Math.random() * 6);
+
+async function reveal(indices) {
+  if (!indices.length || matchMedia('(prefers-reduced-motion: reduce)').matches) { render(); return; }
+  const me = (anim = { pending: new Set(indices) });
+  render();
+  const flicker = setInterval(() => {
+    document.querySelectorAll('.die.rolling').forEach((el) => { el.innerHTML = pipsHtml(randFace()); });
+  }, 80);
+  for (const i of indices) {
+    await sleep(320);
+    if (anim !== me) { clearInterval(flicker); return; }
+    me.pending.delete(i);
+    const el = document.querySelector(`[data-die="${i}"]`);
+    if (el) {
+      el.innerHTML = pipsHtml(game.dice[i]);
+      el.classList.remove('rolling');
+      el.classList.add('land');
+      el.setAttribute('aria-label', `Die ${i + 1}: ${game.dice[i]}`);
+    }
+  }
+  await sleep(320);
+  clearInterval(flicker);
+  if (anim === me) { anim = null; render(); }
+}
+
 function roll() {
-  if (game.over) return;
+  if (game.over || anim) return;
   if (game.rolls === 0) {
     commit('r' + [0, 1, 2, 3, 4].map((i) => tapeDie(puzzle, game.turn, 1, i)).join(''));
+    reveal([0, 1, 2, 3, 4]);
     return;
   }
   if (game.rolls >= 3) return;
@@ -199,6 +275,7 @@ function roll() {
   });
   if (mask === 31) return;
   commit('x' + mask.toString(32) + dice.join(''));
+  reveal([0, 1, 2, 3, 4].filter((i) => !held[i]));
 }
 
 function score(cat) { commit('s' + CAT_CHARS[cat]); }
@@ -214,10 +291,24 @@ function renderDice() {
   for (let i = 0; i < 5; i++) {
     const d = game.dice[i];
     const can = game.rolls > 0 && game.rolls < 3;
-    out.push(`<button class="die ${d ? '' : 'empty'} ${held[i] ? 'held' : ''}" data-die="${i}" ` +
-      `aria-pressed="${held[i]}" aria-label="Die ${i + 1}: ${d || 'not rolled'}" ${can ? '' : 'disabled'}>${FACES[d] || '⚀'}</button>`);
+    const rolling = anim && anim.pending.has(i);
+    out.push(`<button class="die ${d ? '' : 'empty'} ${held[i] ? 'held' : ''} ${rolling ? 'rolling' : ''}" data-die="${i}" ` +
+      `aria-pressed="${held[i]}" aria-label="Die ${i + 1}: ${rolling ? 'rolling' : d || 'not rolled'}" ${can && !anim ? '' : 'disabled'}>${rolling ? pipsHtml(randFace()) : pipsHtml(d)}</button>`);
   }
   return `<div class="dice">${out.join('')}</div>`;
+}
+
+function renderJokerAlert() {
+  if (game.over || game.rolls < 1 || anim || !isJoker(game)) return '';
+  const face = game.dice[0];
+  const upper = face - 1;
+  const where = game.scores[upper] === null
+    ? `Score it in <b style="display:inline">${CATS[upper]}</b>.`
+    : legalCats(game).some((i) => i >= 6)
+      ? 'Its upper box is full, so score it in an open lower box. Full house, small straight and large straight pay full value.'
+      : 'No lower boxes are open, so you must zero an open upper box.';
+  const bonus = game.scores[YAHTZEE] === 50 ? ' +100 Yahtzee bonus.' : ' No bonus: Yahtzee was not scored 50.';
+  return `<div class="alert" role="status"><b>🃏 Joker rule in effect</b>Extra Yahtzee. ${where}${bonus}</div>`;
 }
 
 function renderControls() {
@@ -253,7 +344,8 @@ function renderExport() {
 
 function renderScorecard() {
   const t = totals(game);
-  const legal = game.rolls > 0 ? legalCats(game) : [];
+  // no options (or point previews) until the dice have landed, so the roll keeps its suspense
+  const legal = game.rolls > 0 && !anim ? legalCats(game) : [];
   const joker = isJoker(game);
   const row = (i) => {
     const v = game.scores[i];
@@ -271,8 +363,7 @@ function renderScorecard() {
   for (let i = 6; i < 13; i++) rows.push(row(i));
   rows.push(`<tr class="sum"><td>Yahtzee bonuses (×${game.bonus})</td><td class="n">${t.yb}</td></tr>`);
   rows.push(`<tr class="total"><td>Total</td><td class="n">${t.total}</td></tr>`);
-  const hint = joker ? '<p class="muted">Joker rule in effect: bonus Yahtzee must go in its upper box if open.</p>' : '';
-  return `${hint}<table>${rows.join('')}</table>`;
+  return `<table>${rows.join('')}</table>`;
 }
 
 function renderLog() {
@@ -284,14 +375,16 @@ function render() {
   const tabBtn = (id, text) =>
     `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${text}</button>`;
   document.getElementById('app').innerHTML =
-    renderMode() + renderDice() + renderControls() +
+    backupReminderHtml() + renderMode() + renderDice() + renderJokerAlert() + renderControls() +
     `<div role="tablist">${tabBtn('log', 'Transcript')}${tabBtn('score', 'Scorecard')}</div>` +
     `<div role="tabpanel">${tab === 'score' ? renderScorecard() : renderLog()}${renderExport()}</div>`;
+  Object.keys(flashes).forEach(applyFlash);
 }
 
 document.getElementById('app').addEventListener('click', (e) => {
   const el = e.target.closest('button');
   if (!el || el.disabled) return;
+  if (anim && !el.dataset.tab) return; // wait for the dice to land
   if (el.dataset.die !== undefined) {
     const i = Number(el.dataset.die);
     held[i] = !held[i];
@@ -300,6 +393,8 @@ document.getElementById('app').addEventListener('click', (e) => {
   else if (el.dataset.act === 'copy') copyToClipboard('copy', 'Copy full transcript text', exportText());
   else if (el.dataset.act === 'share') copyCard('share', 'Copy emoji share', shareCard());
   else if (el.dataset.act === 'json') downloadJson();
+  else if (el.dataset.act === 'backup-export') { exportHistory(); render(); }
+  else if (el.dataset.act === 'backup-later') { remindTomorrow(); render(); }
   else if (el.dataset.tab) setTab(el.dataset.tab);
   else if (el.dataset.score !== undefined) score(Number(el.dataset.score));
 });
