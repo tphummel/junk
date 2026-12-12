@@ -279,28 +279,18 @@ function renderBrush() {
 $("skip").onclick = skip;
 $("stop").onclick = stopEarly;
 $("reset").onclick = reset;
-// Floss and mouthwash are separate events stamped when tapped. Tapping again undoes that tap.
-/** Ids logged from this screen for the current routine. @type {{ floss: string | null, mouthwash: string | null }} */
-const logged = { floss: null, mouthwash: null };
+// Floss and mouthwash are separate events stamped when tapped. Every tap adds one; deleting is done in the calendar.
+// The button fills in after its first tap this routine, as a cue only.
 function clearLogged() {
-  for (const type of ["floss", "mouthwash"]) {
-    logged[type] = null;
-    $(type).setAttribute("aria-pressed", "false");
-  }
+  for (const type of ["floss", "mouthwash"]) $(type).setAttribute("aria-pressed", "false");
 }
 for (const type of ["floss", "mouthwash"]) {
   $(type).addEventListener("click", () => {
-    if (logged[type]) {
-      state.events = state.events.filter((e) => e.id !== logged[type]);
-      logged[type] = null;
-    } else {
-      const e = makeEvent(state.events, type, Date.now());
-      state.events = mergeEvents(state.events, [e]).events;
-      logged[type] = e.id;
-      setPlace(e.id, locate());
-      cue(false);
-    }
-    $(type).setAttribute("aria-pressed", String(!!logged[type]));
+    const e = makeEvent(state.events, type, Date.now());
+    state.events = mergeEvents(state.events, [e]).events;
+    setPlace(e.id, locate());
+    cue(false);
+    $(type).setAttribute("aria-pressed", "true");
     save();
   });
 }
