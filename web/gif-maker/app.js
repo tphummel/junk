@@ -19,6 +19,11 @@ let baseName = "clip";
 let cancelled = false;
 let busy = false;
 let previewing = false;
+/** Bytes per pixel per frame measured on the last GIF made from this video, and its color count. */
+let measured = /** @type {{ bpp: number, colors: number } | null} */ (null);
+
+// Rough bytes per pixel per frame by palette size, used until a GIF has been made from this video.
+const BPP = /** @type {Record<number, number>} */ ({ 256: 0.35, 128: 0.3, 64: 0.25, 32: 0.2, 16: 0.15 });
 
 const fmt = (/** @type {number} */ t) => t.toFixed(2) + "s";
 
@@ -43,6 +48,7 @@ function loadFile(/** @type {File | undefined} */ file) {
   stopPreview();
   if (videoUrl) URL.revokeObjectURL(videoUrl);
   videoUrl = URL.createObjectURL(file);
+  measured = null;
   baseName = file.name.replace(/\.[^.]+$/, "") || "clip";
   $("fileName").textContent = file.name;
   $("editor").hidden = true;
@@ -156,12 +162,17 @@ function plan() {
   return { times, order, fps, w, h, colors: +colorsEl.value };
 }
 
+function estimateBytes(/** @type {ReturnType<typeof plan>} */ p) {
+  const bpp = measured ? measured.bpp * (BPP[p.colors] / BPP[measured.colors]) : BPP[p.colors];
+  return bpp * p.w * p.h * p.order.length;
+}
+
 function summarize() {
   if (!video.videoWidth) return;
   const p = plan();
   const tooMany = p.times.length > MAX_FRAMES;
   $("summary").textContent =
-    `${p.order.length} frames at ${p.w}x${p.h}, ${fmt(p.order.length / p.fps)} long.` +
+    `${p.order.length} frames at ${p.w}x${p.h}, ${fmt(p.order.length / p.fps)} long, about ${formatSize(estimateBytes(p))}.` +
     (tooMany ? ` Too many frames (max ${MAX_FRAMES}): shorten the clip or lower the frame rate.` : "");
   makeBtn.disabled = busy || tooMany;
 }
@@ -232,6 +243,8 @@ async function make() {
     $("out").src = gifUrl;
     $("download").href = gifUrl;
     $("download").download = `${baseName}.gif`;
+    measured = { bpp: blob.size / (p.w * p.h * p.order.length), colors: p.colors };
+    summarize();
     const size = formatSize(blob.size);
     $("download").textContent = `Download GIF (${size})`;
     $("outInfo").textContent = `${p.w}x${p.h}, ${p.order.length} frames, ${size}`;
