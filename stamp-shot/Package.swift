@@ -5,6 +5,7 @@ let package = Package(
     name: "StampShot",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "StampShot", path: "Sources/StampShot")
+        .executableTarget(name: "StampShot", path: "Sources/StampShot"),
+        .testTarget(name: "StampShotTests", dependencies: ["StampShot"], path: "Tests/StampShotTests"),
     ]
 )

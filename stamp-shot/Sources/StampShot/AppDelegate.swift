@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsWindow: NSWindow?
     private var toggleItem: NSMenuItem!
     private var taking = false
+    private let hotKeys = HotKeyCenter()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Prefs.register()
@@ -21,7 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let menu = NSMenu()
         menu.delegate = self
-        menu.addItem(withTitle: "Take Stamp", action: #selector(takeStampAction), keyEquivalent: "t").target = self
+        let takeItem = menu.addItem(withTitle: "Take Stamp", action: #selector(takeStampAction), keyEquivalent: "7")
+        takeItem.keyEquivalentModifierMask = [.command, .shift]
+        takeItem.target = self
         toggleItem = menu.addItem(withTitle: "Hide Stamp", action: #selector(toggleStamp), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(.separator())
@@ -29,6 +32,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Stamp Shot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
+
+        if !hotKeys.register(.stampShot, action: { [weak self] in self?.takeStamp() }) {
+            NSLog("Stamp Shot: could not register ⇧⌘7; another app may be using it")
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

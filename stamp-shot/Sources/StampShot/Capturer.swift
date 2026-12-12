@@ -14,6 +14,14 @@ enum CaptureError: LocalizedError {
 }
 
 enum Capturer {
+    /// Converts a rect in global AppKit coordinates (bottom-left origin) to
+    /// ScreenCaptureKit's display-relative coordinates (top-left origin).
+    static func sourceRect(photoFrame: CGRect, screenFrame: CGRect) -> CGRect {
+        CGRect(x: photoFrame.minX - screenFrame.minX,
+               y: screenFrame.maxY - photoFrame.maxY,
+               width: photoFrame.width, height: photoFrame.height)
+    }
+
     /// Captures `photoFrame` (global AppKit coordinates) from `screen`,
     /// leaving this app's own windows out, and returns the finished stamp.
     @MainActor
@@ -31,9 +39,7 @@ enum Capturer {
         let scale = screen.backingScaleFactor
         let config = SCStreamConfiguration()
         // ScreenCaptureKit wants a top-left origin relative to the display.
-        config.sourceRect = CGRect(x: photoFrame.minX - screen.frame.minX,
-                                   y: screen.frame.maxY - photoFrame.maxY,
-                                   width: photoFrame.width, height: photoFrame.height)
+        config.sourceRect = sourceRect(photoFrame: photoFrame, screenFrame: screen.frame)
         config.width = Int((photoFrame.width * scale).rounded())
         config.height = Int((photoFrame.height * scale).rounded())
         config.showsCursor = false
