@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matt Stairs</title>
+<style>
+  :root {
+    /* golden-angle seed: #2DD28B cw */
+    /* >= 7:1 on #111111 */
+    --primary: #2DD28B;
+    --support: #6DAA8F;
+    --accent:  #D47CE3;
+    --bg: #111111;
+    --text: #FFFFFF;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+               font-family: system-ui, sans-serif; }
+  section { display: none; height: 100%; box-sizing: border-box; padding: 6vh 6vw; }
+  section.on { display: flex; flex-direction: column; justify-content: center; }
+  h1 { font-size: 7vmin; line-height: 1.1; margin: 0 0 3vmin; color: var(--primary); }
+  h2 { font-size: 4.4vmin; font-weight: 400; margin: 0 0 3vmin; color: var(--support); }
+  p, li { font-size: 4.6vmin; line-height: 1.4; margin: 0 0 1.5vmin; }
+  p.label { font-size: 3.6vmin; color: var(--support); margin: 0; }
+  hr { border: 0; border-top: 0.4vmin solid var(--support); width: 12vmin; margin: 0 0 3vmin; }
+  img { max-width: 100%; max-height: 52vh; object-fit: contain; }
+  .pic { display: flex; align-items: center; gap: 5vw; }
+  .pic div { flex: 1; }
+  table { border-collapse: collapse; font-size: 4.4vmin; width: min(100%, 70vmin); }
+  th, td { padding: 1.4vmin 2vmin; text-align: left; border-bottom: 0.3vmin solid var(--support); }
+  th { color: var(--support); font-weight: 400; }
+  th:last-child, td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.me td { color: var(--accent); font-weight: 700; }
+</style>
+</head>
+<body>
+<section><h1>Matt Stairs</h1></section>
+<section>
+  <div class="pic">
+    <div>
+      <p class="label">Nickname</p>
+      <h1>"The Wonder Hamster"</h1>
+    </div>
+    <img src="stairs-1.jpg" alt="Matt Stairs batting for the Oakland Athletics, on a poster">
+  </div>
+</section>
+<section>
+  <div class="pic">
+    <div>
+      <p class="label">Nickname</p>
+      <h1>Matt "in case of emergency use" Stairs</h1>
+    </div>
+    <img src="stairs-2.webp" alt="Signed photo of Matt Stairs batting for the Oakland Athletics">
+  </div>
+</section>
+<section><h1>Played for 12 clubs over 19 seasons</h1></section>
+<section>
+  <h1>Won the World Series with the Phillies in 2008</h1>
+  <p>Appeared in 17 career postseason games</p>
+</section>
+<section>
+  <h1>14.1 career WAR</h1>
+  <p>Career .262/.356/.477</p>
+</section>
+<section><h1>One of the best Canadian hitters of all time</h1></section>
+<section>
+  <h1>Most career MLB plate appearances</h1>
+  <h2>Canadian-born players, as of 6/30/2024</h2>
+  <table>
+    <thead><tr><th>Name</th><th>PA</th></tr></thead>
+    <tbody>
+          <tr><td>Joey Votto</td><td>8,746</td></tr>
+          <tr><td>Larry Walker</td><td>8,030</td></tr>
+          <tr><td>Russell Martin</td><td>6,648</td></tr>
+          <tr><td>Justin Morneau</td><td>6,392</td></tr>
+          <tr class="me"><td>Matt Stairs</td><td>6,024</td></tr>
+    </tbody>
+  </table>
+</section>
+<section>
+  <h1>Most career MLB home runs</h1>
+  <h2>Canadian-born players, as of 6/30/2024</h2>
+  <table>
+    <thead><tr><th>Name</th><th>HR</th></tr></thead>
+    <tbody>
+          <tr><td>Larry Walker</td><td>383</td></tr>
+          <tr><td>Joey Votto</td><td>356</td></tr>
+          <tr class="me"><td>Matt Stairs</td><td>265</td></tr>
+          <tr><td>Justin Morneau</td><td>247</td></tr>
+          <tr><td>Jason Bay</td><td>222</td></tr>
+    </tbody>
+  </table>
+</section>
+<script>
+  const slides = [...document.querySelectorAll("section")];
+  let i = 0;
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, j) => s.classList.toggle("on", j === i));
+    location.hash = i + 1;
+  }
+  const keys = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 };
+  addEventListener("keydown", (e) => {
+    if (e.key in keys) show(i + keys[e.key]);
+    else if (e.key === "Home") show(0);
+    else if (e.key === "End") show(slides.length - 1);
+  });
+  show((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>
