@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stamp Shot settings</title>
+<style>
+  body { font: 13px/1.4 -apple-system, system-ui, sans-serif; margin: 16px; min-width: 340px; }
+  label { display: block; margin: 8px 0; }
+  input[type=text] { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 4px 6px; }
+  .hint { color: #666; font-size: 12px; margin: 4px 0; }
+  .error { color: #b00020; }
+</style>
+</head>
+<body>
+  <p class="hint">Stamps are always copied to the clipboard.</p>
+  <label><input type="checkbox" id="save"> Also save each stamp to a folder in Downloads</label>
+  <label>Folder name
+    <input type="text" id="folder" placeholder="Stamps" spellcheck="false">
+  </label>
+  <p class="hint" id="where"></p>
+  <p class="hint error" id="error" role="alert"></p>
+  <script src="stamp-core.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
