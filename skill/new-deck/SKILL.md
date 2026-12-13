@@ -7,7 +7,7 @@ metadata:
 
 # New slide deck
 
-Rules are in [ADR 0010](../../adr/0010-slide-decks.md), with the palette from [ADR 0003](../../adr/0003-look.md) and the copy rules of [ADR 0004](../../adr/0004-interface.md). A deck is not a webpage: do not put it in `web/`, register it, or add icons, a manifest or a service worker. This is the procedure.
+Rules are in [ADR 0010](../../adr/0010-slide-decks.md), with the palette from [ADR 0003](../../adr/0003-look.md) and the copy rules of [ADR 0004](../../adr/0004-interface.md). A deck is not a webpage: do not put it in `web/` or add icons, a manifest or a service worker. This is the procedure.
 
 ## Layout
 
@@ -37,7 +37,8 @@ To record it, copy the folder's `index.html` and `bottom.html` and its media int
 6. **Add media** beside the files. Use `<img>` with `alt` text, sized with `max-height` in `vh`, so a slide never overflows.
 7. **Check it.** Open `decks/<name>/index.html` in a browser from `file://` (it needs no server). Step through every slide with the arrow keys at 1280x720 and at 1920x1080; nothing may scroll or clip. Open the console: no errors and no network requests. Read every visible string as the audience (ADR 0004).
 8. **Check the bar** by loading `bottom.html` in a page with a 64px-high container: `<div style="height:64px"><!-- bottom.html --></div>`.
-9. **Push** and open a PR. Do not register the deck anywhere.
+9. **List it.** Add one `<li>` under the Decks heading in `web/index.html`, alphabetical, linking to `https://github.com/tphummel/junk/tree/main/decks/<name>` with a one-line description, and refresh that page's `#version` string. Decks are not served, so the link goes to GitHub.
+10. **Push** and open a PR.
 
 ## Template: `index.html`
 

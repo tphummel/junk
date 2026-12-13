@@ -5,7 +5,7 @@
 
 ## Context
 
-[Five Minute Studio](../five-minute-studio/README.md) records a talking-head video over an HTML slide deck (`upload/deck.html`) and a bottom bar (`upload/bottom.html`). Decks were written by hand each time, in whatever style the session defaulted to, and the sample's cream background is low contrast on a recording. Decks are not webpages: they are not served from `web/`, not registered, not installed. They are authored here and uploaded to the studio. Procedure and templates: the [`new-deck` skill](../skill/new-deck/SKILL.md).
+[Five Minute Studio](../five-minute-studio/README.md) records a talking-head video over an HTML slide deck (`upload/deck.html`) and a bottom bar (`upload/bottom.html`). Decks were written by hand each time, in whatever style the session defaulted to, and the sample's cream background is low contrast on a recording. Decks are not webpages: they are not served from `web/` and not installed. Each is listed under Decks in the site index, linking to its folder on GitHub. They are authored here and uploaded to the studio. Procedure and templates: the [`new-deck` skill](../skill/new-deck/SKILL.md).
 
 ## Decision
 
@@ -33,5 +33,5 @@
 
 - **A slide framework (reveal.js and similar).** Needs a library, which a single file should not.
 - **Light and dark modes per deck.** Doubles the contrast checks for a setting nobody toggles while recording.
-- **Decks under `web/`.** Would publish them, add icons and a service worker ([ADR 0002](0002-webpages.md)), and list them in the index.
+- **Decks under `web/`.** Would publish them, add icons and a service worker ([ADR 0002](0002-webpages.md)), and serve them from the Worker. The index links to the source on GitHub instead.
 - **A shared bar script.** Couples decks and breaks copying a folder into `upload/`.
