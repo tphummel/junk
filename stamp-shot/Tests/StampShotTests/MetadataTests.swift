@@ -35,6 +35,21 @@ final class MetadataTests: XCTestCase {
         XCTAssertNil(properties[kCGImagePropertyGPSDictionary])
     }
 
+    func testSwitchedOffDetailsAreLeftOut() throws {
+        var info = makeInfo()
+        info.window = .init(app: "Safari", bundleID: nil, title: "Private title")
+        info.remove(windowTitle: true, computer: true)
+
+        XCTAssertEqual(info.window?.app, "Safari")
+        let json = try StampMetadata.json(for: info)
+        XCTAssertFalse(json.contains("Private title"))
+        XCTAssertFalse(json.contains("Test Mac"))
+
+        let png = try StampMetadata.pngData(from: try redImage(), info: info)
+        XCTAssertNil(png.range(of: Data("Private title".utf8)))
+        XCTAssertNil(png.range(of: Data("Test Mac".utf8)))
+    }
+
     func testPicksTheFrontmostOrdinaryWindowUnderTheStamp() {
         let bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
         let windows = [

@@ -71,9 +71,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { taking = false }
             do {
                 let stamp = try await Capturer.captureStamp(photoFrame: photoFrame, on: screen)
+                let defaults = UserDefaults.standard
                 var info = shutter
+                info.remove(windowTitle: !defaults.bool(forKey: Prefs.recordWindowTitle),
+                            computer: !defaults.bool(forKey: Prefs.recordComputer))
                 info.colors = StampMetadata.dominantColors(in: stamp)
-                info.text = await StampMetadata.recognizedText(in: stamp)
+                if defaults.bool(forKey: Prefs.recordText) {
+                    info.text = await StampMetadata.recognizedText(in: stamp)
+                }
                 if let fix = await LocationProvider.shared.current() {
                     info.location = StampInfo.Place(
                         latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude,

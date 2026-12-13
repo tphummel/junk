@@ -6,6 +6,9 @@ enum Prefs {
     static let panelOrigin = "panelOrigin"
     static let locationEnabled = "locationEnabled"
     static let stampCount = "stampCount"
+    static let recordWindowTitle = "recordWindowTitle"
+    static let recordText = "recordText"
+    static let recordComputer = "recordComputer"
 
     static var defaultFolder: String {
         (NSHomeDirectory() as NSString).appendingPathComponent("Pictures/Stamps")
@@ -16,6 +19,9 @@ enum Prefs {
             saveEnabled: true,
             folderPath: defaultFolder,
             locationEnabled: false,
+            recordWindowTitle: true,
+            recordText: true,
+            recordComputer: true,
         ])
     }
 }

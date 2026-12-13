@@ -9,7 +9,7 @@ A Mac menu bar app that screenshots through a postage-stamp-shaped frame.
 
 ## Metadata
 
-Each PNG carries EXIF/TIFF date, software, computer and description tags, plus the whole record as JSON in the XMP field `stampshot:data`: stamp id and number, time and time zone, app and macOS versions, computer, screen, scale and position, the app and window title under the stamp, text recognized in the picture and its main colors. **Add my location** in Settings (off by default) adds GPS tags and coordinates. The TIFF copy on the clipboard has no metadata, so what survives a paste depends on the receiving app; the saved file always has it.
+Each PNG carries EXIF/TIFF date, software, computer and description tags, plus the whole record as JSON in the XMP field `stampshot:data`: stamp id and number, time and time zone, app and macOS versions, computer, screen, scale and position, the app and window title under the stamp, text recognized in the picture and its main colors. In Settings you can leave out the window title, the recognized text or the computer name (all recorded by default), and **Add my location** (off by default) adds GPS tags and coordinates. The TIFF copy on the clipboard has no metadata, so what survives a paste depends on the receiving app; the saved file always has it.
 
 Read it with `exiftool stamp-….png`.
 
@@ -29,6 +29,8 @@ On first use macOS asks for Screen Recording permission; after enabling it, quit
 ```
 swift test
 ```
+
+Tests need full Xcode: the Command Line Tools alone don't include `XCTest`.
 
 Covers the stamp geometry and perforations, the rendered image's pixels (picture to the edge, transparent notches), coordinate conversion for capture, file naming and saving, and the hot key choice. The clipboard, the actual screen capture, the global hot key registration and launch at login talk to the system and are checked by hand.
 
@@ -53,4 +55,4 @@ Covers the stamp geometry and perforations, the rendered image's pixels (picture
 
 ## Status
 
-First draft, written without access to a Mac: it has not been compiled or run, and the tests have not been run, so expect small fixes on first build. See `notes.md` for decisions and what's missing (notarization).
+Builds, runs and passes its tests on a Mac. Not notarized, so it's only set up for running on the machine that built it. See `notes.md` for decisions.

@@ -7,6 +7,9 @@ struct SettingsView: View {
     @AppStorage(Prefs.folderPath) private var folderPath = Prefs.defaultFolder
 
     @AppStorage(Prefs.locationEnabled) private var locationEnabled = false
+    @AppStorage(Prefs.recordWindowTitle) private var recordWindowTitle = true
+    @AppStorage(Prefs.recordText) private var recordText = true
+    @AppStorage(Prefs.recordComputer) private var recordComputer = true
 
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var launchError: String?
@@ -42,6 +45,9 @@ struct SettingsView: View {
             }
             .disabled(!saveEnabled)
             Divider()
+            Toggle("Record the window title", isOn: $recordWindowTitle)
+            Toggle("Record text found in the picture", isOn: $recordText)
+            Toggle("Record this computer's name", isOn: $recordComputer)
             Toggle("Add my location to each stamp", isOn: $locationEnabled)
                 .onChange(of: locationEnabled) { _, on in
                     if on { LocationProvider.shared.requestAccess() }
@@ -51,7 +57,7 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
-            Text("Each stamp file records the time, this computer, the window title, any text in the picture and its colors. Anyone you send the file to can read them.")
+            Text("Stamp files also record the time, screen, app and colors. Anyone you send a file to can read what it records.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

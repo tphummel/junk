@@ -12,7 +12,7 @@ struct StampInfo: Codable, Equatable {
     struct Window: Codable, Equatable {
         let app: String
         let bundleID: String?
-        let title: String?
+        var title: String?
     }
 
     struct Place: Codable, Equatable {
@@ -26,7 +26,7 @@ struct StampInfo: Codable, Equatable {
     let timeZone: String
     let appVersion: String
     let macOS: String
-    let computer: String
+    var computer: String?
     let screen: String
     let scale: Double
     /// Where the stamp was on the desktop, in AppKit coordinates.
@@ -35,6 +35,12 @@ struct StampInfo: Codable, Equatable {
     var text: [String] = []
     var colors: [String] = []
     var location: Place?
+
+    /// Removes the details that have been switched off in Settings.
+    mutating func remove(windowTitle: Bool, computer removeComputer: Bool) {
+        if windowTitle { window?.title = nil }
+        if removeComputer { computer = nil }
+    }
 }
 
 /// A window on screen, with bounds measured from the top left of the main display.
@@ -148,7 +154,9 @@ enum StampMetadata {
         set(kCGImagePropertyTIFFDictionary, kCGImagePropertyTIFFDateTime, date)
         set(kCGImagePropertyTIFFDictionary, kCGImagePropertyTIFFSoftware,
             "Stamp Shot \(info.appVersion)" as CFString)
-        set(kCGImagePropertyTIFFDictionary, kCGImagePropertyTIFFHostComputer, info.computer as CFString)
+        if let computer = info.computer, !computer.isEmpty {
+            set(kCGImagePropertyTIFFDictionary, kCGImagePropertyTIFFHostComputer, computer as CFString)
+        }
 
         let description = [info.window?.app, info.window?.title]
             .compactMap { $0 }
