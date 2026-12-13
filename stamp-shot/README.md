@@ -7,6 +7,12 @@ A Mac menu bar app that screenshots through a postage-stamp-shaped frame.
 - Take a stamp with **⇧⌘7** (the next free number after macOS's own ⇧⌘3/4/5/6 screenshot shortcuts; not configurable yet), from the menu bar icon, by double-clicking the edge band, or from the stamp's right-click menu.
 - Settings: open at login, turn saving on or off, and choose the folder (default `~/Pictures/Stamps`). Files are named `stamp-YYYY-MM-DD-HHMMSS.png`.
 
+## Metadata
+
+Each PNG carries EXIF/TIFF date, software, computer and description tags, plus the whole record as JSON in the XMP field `stampshot:data`: stamp id and number, time and time zone, app and macOS versions, computer, screen, scale and position, the app and window title under the stamp, text recognized in the picture and its main colors. **Add my location** in Settings (off by default) adds GPS tags and coordinates. The TIFF copy on the clipboard has no metadata, so what survives a paste depends on the receiving app; the saved file always has it.
+
+Read it with `exiftool stamp-….png`.
+
 ## Build
 
 Needs macOS 14 or later and the Swift toolchain (Xcode or Command Line Tools).
@@ -36,6 +42,8 @@ Covers the stamp geometry and perforations, the rendered image's pixels (picture
 - `Sources/StampShot/StampPanel.swift` the draggable overlay
 - `Sources/StampShot/Capturer.swift` ScreenCaptureKit capture
 - `Sources/StampShot/Output.swift` clipboard and file output
+- `Sources/StampShot/Metadata.swift` what's recorded in each PNG and how it's written
+- `Sources/StampShot/LocationProvider.swift` the optional location lookup
 - `Sources/StampShot/HotKey.swift` the fixed global shortcut
 - `Sources/StampShot/LaunchAtLogin.swift` open at login via `SMAppService`
 - `Sources/StampShot/SettingsView.swift`, `Prefs.swift`, `AppDelegate.swift`, `main.swift`

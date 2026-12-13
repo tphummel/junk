@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Prefs.register()
+        if UserDefaults.standard.bool(forKey: Prefs.locationEnabled) {
+            LocationProvider.shared.requestAccess()
+        }
 
         panel = StampPanel { [weak self] in self?.takeStamp() }
         panel.orderFrontRegardless()
@@ -61,11 +64,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         taking = true
         let photoFrame = panel.frame
+        let number = UserDefaults.standard.integer(forKey: Prefs.stampCount) + 1
+        // Read the window title before anything can move.
+        let shutter = StampInfo.now(number: number, frame: photoFrame, screen: screen)
         Task {
             defer { taking = false }
             do {
                 let stamp = try await Capturer.captureStamp(photoFrame: photoFrame, on: screen)
-                try Output.deliver(stamp)
+                var info = shutter
+                info.colors = StampMetadata.dominantColors(in: stamp)
+                info.text = await StampMetadata.recognizedText(in: stamp)
+                if let fix = await LocationProvider.shared.current() {
+                    info.location = StampInfo.Place(
+                        latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude,
+                        horizontalAccuracy: fix.horizontalAccuracy,
+                        altitude: fix.verticalAccuracy > 0 ? fix.altitude : nil)
+                }
+                try Output.deliver(stamp, info: info)
+                UserDefaults.standard.set(number, forKey: Prefs.stampCount)
                 NSSound(named: "Tink")?.play()
                 panel.flash()
             } catch {

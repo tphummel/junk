@@ -27,8 +27,8 @@ enum Output {
     /// Puts the stamp on the clipboard and, if enabled in settings, saves it as a PNG.
     /// Returns the saved file's URL, if any.
     @discardableResult
-    static func deliver(_ image: CGImage) throws -> URL? {
-        let png = try pngData(from: image)
+    static func deliver(_ image: CGImage, info: StampInfo) throws -> URL? {
+        let png = try StampMetadata.pngData(from: image, info: info)
 
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()

@@ -1,9 +1,12 @@
 import AppKit
 import SwiftUI
 
+@MainActor
 struct SettingsView: View {
     @AppStorage(Prefs.saveEnabled) private var saveEnabled = true
     @AppStorage(Prefs.folderPath) private var folderPath = Prefs.defaultFolder
+
+    @AppStorage(Prefs.locationEnabled) private var locationEnabled = false
 
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var launchError: String?
@@ -38,6 +41,21 @@ struct SettingsView: View {
                 }
             }
             .disabled(!saveEnabled)
+            Divider()
+            Toggle("Add my location to each stamp", isOn: $locationEnabled)
+                .onChange(of: locationEnabled) { _, on in
+                    if on { LocationProvider.shared.requestAccess() }
+                }
+            if locationEnabled && LocationProvider.shared.isDenied {
+                Text("Turn on Stamp Shot in System Settings › Privacy & Security › Location Services.")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            Text("Each stamp file records the time, this computer, the window title, any text in the picture and its colors. Anyone you send the file to can read them.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
             Text("Stamps are always copied to the clipboard. Shortcut: ⇧⌘7")
                 .font(.caption)
                 .foregroundStyle(.secondary)
