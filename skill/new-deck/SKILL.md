@@ -94,6 +94,7 @@ To record it, copy the folder's `index.html` and `bottom.html` and its media int
   addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
   addEventListener("pointerup", (e) => {
     if (!down) return;
+    if (e.target.closest("a")) { down = null; return; }
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     down = null;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) show(i + (dx < 0 ? 1 : -1));

@@ -16,12 +16,14 @@
   }
   html, body { margin: 0; height: 100%; touch-action: none; user-select: none; background: var(--bg); color: var(--text);
                font-family: system-ui, sans-serif; }
-  section { display: none; height: 100%; box-sizing: border-box; padding: 6vh 6vw; }
+  section { display: none; position: relative; height: 100%; box-sizing: border-box; padding: 6vh 6vw; }
   section.on { display: flex; flex-direction: column; justify-content: center; }
   h1 { font-size: 7vmin; line-height: 1.1; margin: 0 0 3vmin; color: var(--primary); }
   h2 { font-size: 4.4vmin; font-weight: 400; margin: 0 0 3vmin; color: var(--support); }
   p, li { font-size: 4.6vmin; line-height: 1.4; margin: 0 0 1.5vmin; }
   p.label { font-size: 3.6vmin; color: var(--support); margin: 0; }
+  p.src { position: absolute; left: 6vw; bottom: 4vh; font-size: 3.2vmin; color: var(--support); margin: 0; }
+  p.src a { color: var(--support); }
   hr { border: 0; border-top: 0.4vmin solid var(--support); width: 12vmin; margin: 0 0 3vmin; }
   img { max-width: 100%; max-height: 46vh; object-fit: contain; align-self: flex-start; }
   table { border-collapse: collapse; font-size: 4.4vmin; width: min(100%, 70vmin); }
@@ -70,12 +72,13 @@
   <h1>9th most pinch-hit appearances since 1969</h1>
   <h2>The divisional era</h2>
   <p>490 appearances</p>
-  <p class="label">Source: Stathead</p>
+  <p class="src">Source: <a href="https://www.sports-reference.com/stathead/tiny/sOfut" target="_blank" rel="noopener">Stathead</a></p>
 </section>
 <section>
-  <h1>Pinch-hit home run leader since at least 1969</h1>
+  <h1>Pinch-hit home run leader since 1974</h1>
+  <h2>Data limits the search to 1974 and later</h2>
   <p>23 pinch-hit home runs</p>
-  <p class="label">Source: Stathead</p>
+  <p class="src">Source: <a href="https://www.sports-reference.com/stathead/tiny/9J6rL" target="_blank" rel="noopener">Stathead</a></p>
 </section>
 <section><h1>One of the best Canadian hitters of all time</h1></section>
 <section>
@@ -125,6 +128,7 @@
   addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
   addEventListener("pointerup", (e) => {
     if (!down) return;
+    if (e.target.closest("a")) { down = null; return; }
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     down = null;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) show(i + (dx < 0 ? 1 : -1));
