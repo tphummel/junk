@@ -35,7 +35,7 @@ To record it, copy the folder's `index.html` and `bottom.html` and its media int
 4. **Apply the colors** in the template's `:root`, with the seed comment. `primary` colors headings, `support` colors rules and secondary text, `accent` has one job (the current emphasis, such as the slide counter or a highlighted word). Flat fills only.
 5. **Write `bottom.html`** from the template and give it the same seed comment and colors, since the studio injects it into its own page.
 6. **Add media** beside the files. Use `<img>` with `alt` text, sized with `max-height` in `vh`, so a slide never overflows.
-7. **Check it.** Open `web/decks/<name>/index.html` in a browser from `file://` (it needs no server). Step through every slide with the arrow keys at 1280x720 and at 1920x1080; nothing may scroll or clip. Open the console: no errors and no network requests. Read every visible string as the audience (ADR 0004).
+7. **Check it.** Open `web/decks/<name>/index.html` in a browser from `file://` (it needs no server). Step through every slide with the arrow keys, and by swipe and tap in a phone-sized window, at 1280x720 and at 1920x1080; nothing may scroll or clip. Open the console: no errors and no network requests. Read every visible string as the audience (ADR 0004).
 8. **Check the bar** by loading `bottom.html` in a page with a 64px-high container: `<div style="height:64px"><!-- bottom.html --></div>`.
 9. **List it.** Add one `<li>` under the Decks heading in `web/index.html`, alphabetical, linking to `/decks/<name>/` with a one-line description, and refresh that page's `#version` string.
 10. **Push** and open a PR.
@@ -59,7 +59,7 @@ To record it, copy the folder's `index.html` and `bottom.html` and its media int
     --bg: #111111;
     --text: #FFFFFF;
   }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+  html, body { margin: 0; height: 100%; touch-action: none; user-select: none; background: var(--bg); color: var(--text);
                font-family: system-ui, sans-serif; }
   section { display: none; height: 100%; box-sizing: border-box; padding: 6vh 6vw; }
   section.on { display: flex; flex-direction: column; justify-content: center; }
@@ -89,6 +89,17 @@ To record it, copy the folder's `index.html` and `bottom.html` and its media int
     else if (e.key === "Home") show(0);
     else if (e.key === "End") show(slides.length - 1);
   });
+  // Touch and mouse: swipe left or tap the right side for next; swipe right or tap the left third for previous.
+  let down = null;
+  addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
+  addEventListener("pointerup", (e) => {
+    if (!down) return;
+    const dx = e.clientX - down.x, dy = e.clientY - down.y;
+    down = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) show(i + (dx < 0 ? 1 : -1));
+    else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) show(i + (e.clientX < innerWidth / 3 ? -1 : 1));
+  });
+  addEventListener("pointercancel", () => { down = null; });
   show((parseInt(location.hash.slice(1), 10) || 1) - 1);
 </script>
 </body>
@@ -135,6 +146,6 @@ A bar is a row of slots; each slot is an element with `data-widget="<kind>"`. To
 - [ ] API called with `ratio=7`, every `meets` true, one mode only, no `prefers-color-scheme`
 - [ ] Heading and body text 4.5:1 or better against the background (7:1 for palette colors); text on any fill checked
 - [ ] Body text at least 3.4vmin; no slide scrolls or clips at 1280x720 and 1920x1080
-- [ ] Arrow, Page and Home/End keys work; Space, `L`, `D` and Esc are unbound
+- [ ] Arrow, Page and Home/End keys work, swiping and tapping move between slides (checked with touch emulation); Space, `L`, `D` and Esc are unbound
 - [ ] No console errors, no network requests
 - [ ] Every visible string reads as content for the audience (ADR 0004)
