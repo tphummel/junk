@@ -1,0 +1,26 @@
+name: stamp-shot
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "stamp-shot/**"
+      - ".github/workflows/stamp-shot.yml"
+  pull_request:
+    paths:
+      - "stamp-shot/**"
+      - ".github/workflows/stamp-shot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: stamp-shot
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - run: ./build.sh
