@@ -15,16 +15,6 @@ final class StampTests: XCTestCase {
         XCTAssertEqual(box.height, Stamp.size.height, accuracy: 0.001)
     }
 
-    func testPhotoRectIsCenteredInsideThePaper() {
-        let photo = Stamp.photoRect
-        XCTAssertEqual(photo.minX, Stamp.margin)
-        XCTAssertEqual(photo.minY, Stamp.margin)
-        XCTAssertEqual(photo.maxX, Stamp.size.width - Stamp.margin)
-        XCTAssertEqual(photo.maxY, Stamp.size.height - Stamp.margin)
-        XCTAssertTrue(Stamp.paperPath().contains(CGPoint(x: photo.minX, y: photo.minY)))
-        XCTAssertTrue(Stamp.paperPath().contains(CGPoint(x: photo.maxX, y: photo.maxY)))
-    }
-
     func testPaperContainsCentreAndExcludesOutside() {
         let path = Stamp.paperPath()
         XCTAssertTrue(path.contains(CGPoint(x: 72, y: 90)))
@@ -70,9 +60,9 @@ final class StampTests: XCTestCase {
         XCTAssertEqual(at(72, 90).r, 255)
         XCTAssertEqual(at(72, 90).g, 0)
         XCTAssertEqual(at(72, 90).a, 255)
-        // Paper margin is opaque white.
-        let margin = at(Stamp.margin / 2, 90)
-        XCTAssertEqual([margin.r, margin.g, margin.b, margin.a], [255, 255, 255, 255])
+        // The picture runs to the edge, with no white border.
+        let edge = at(1, Stamp.size.height / (Stamp.size.height / Stamp.perforationPitch).rounded())
+        XCTAssertEqual([edge.r, edge.g, edge.b, edge.a], [255, 0, 0, 255])
         // A perforation notch is transparent.
         let w = Stamp.size.width
         let notchX = (w / (w / Stamp.perforationPitch).rounded()) / 2

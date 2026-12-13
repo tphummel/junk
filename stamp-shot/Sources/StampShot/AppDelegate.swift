@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let screen = panel.screen ?? NSScreen.main else { return }
 
         taking = true
-        let photoFrame = panel.photoFrame
+        let photoFrame = panel.frame
         Task {
             defer { taking = false }
             do {

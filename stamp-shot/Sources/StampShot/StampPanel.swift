@@ -1,8 +1,8 @@
 import AppKit
 
 /// The draggable, fixed-size stamp frame that floats above everything.
-/// The paper border can be grabbed to move it; the middle is transparent
-/// so you can see what will be captured.
+/// Everything inside the outline is captured. The tinted band around the edge
+/// can be grabbed to move it; the middle is transparent.
 final class StampPanel: NSPanel {
     init(onTake: @escaping () -> Void) {
         super.init(contentRect: NSRect(origin: .zero, size: Stamp.size),
@@ -25,13 +25,6 @@ final class StampPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
-
-    /// The part of the screen that gets captured, in global AppKit coordinates.
-    var photoFrame: NSRect {
-        NSRect(x: frame.minX + Stamp.photoRect.minX,
-               y: frame.minY + Stamp.photoRect.minY,
-               width: Stamp.photoRect.width, height: Stamp.photoRect.height)
-    }
 
     /// A quick dip in opacity as shutter feedback.
     func flash() {
@@ -73,21 +66,22 @@ final class StampView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let paper = Stamp.paperPath()
 
-        // Paper with the picture area cut out.
+        // A light tint on the grip band, thin enough to see the picture through.
+        // Fully transparent pixels would let clicks through, so it can't be clear.
         ctx.saveGState()
         ctx.addPath(paper)
-        ctx.addRect(Stamp.photoRect)
-        ctx.setFillColor(CGColor(gray: 1, alpha: 0.92))
+        ctx.addRect(bounds.insetBy(dx: Stamp.gripWidth, dy: Stamp.gripWidth))
+        ctx.setFillColor(CGColor(gray: 1, alpha: 0.25))
         ctx.fillPath(using: .evenOdd)
         ctx.restoreGState()
 
-        ctx.addPath(paper)
-        ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.35))
-        ctx.setLineWidth(0.75)
-        ctx.strokePath()
-
-        ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.25))
-        ctx.stroke(Stamp.photoRect)
+        // Dark under light, so the outline shows on any background.
+        for (gray, width) in [(CGFloat(0), CGFloat(2)), (CGFloat(1), CGFloat(1))] {
+            ctx.addPath(paper)
+            ctx.setStrokeColor(CGColor(gray: gray, alpha: 0.8))
+            ctx.setLineWidth(width)
+            ctx.strokePath()
+        }
     }
 
     override func mouseDown(with event: NSEvent) {

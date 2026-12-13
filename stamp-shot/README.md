@@ -2,9 +2,9 @@
 
 A Mac menu bar app that screenshots through a postage-stamp-shaped frame.
 
-- A fixed-size, portrait stamp (144 x 180 pt) floats over your screen. Drag it by its paper border; it can't be resized. It remembers where you left it.
-- **Take Stamp** captures what's inside the frame, puts a perforated-edge PNG with transparent corners on the clipboard, and optionally saves it to a folder.
-- Take a stamp with **⇧⌘7** (the next free number after macOS's own ⇧⌘3/4/5/6 screenshot shortcuts; not configurable yet), from the menu bar icon, by double-clicking the paper border, or from the stamp's right-click menu.
+- A fixed-size, portrait stamp (144 x 180 pt) floats over your screen. Drag it by the tinted band around its edge; it can't be resized. It remembers where you left it.
+- **Take Stamp** captures everything inside the outline, edge to edge, and puts a perforated-edge PNG with transparent corners on the clipboard, and optionally saves it to a folder.
+- Take a stamp with **⇧⌘7** (the next free number after macOS's own ⇧⌘3/4/5/6 screenshot shortcuts; not configurable yet), from the menu bar icon, by double-clicking the edge band, or from the stamp's right-click menu.
 - Settings: open at login, turn saving on or off, and choose the folder (default `~/Pictures/Stamps`). Files are named `stamp-YYYY-MM-DD-HHMMSS.png`.
 
 ## Build
@@ -24,7 +24,7 @@ On first use macOS asks for Screen Recording permission; after enabling it, quit
 swift test
 ```
 
-Covers the stamp geometry and perforations, the rendered image's pixels (picture, paper margin, transparent notches), coordinate conversion for capture, file naming and saving, and the hot key choice. The clipboard, the actual screen capture, the global hot key registration and launch at login talk to the system and are checked by hand.
+Covers the stamp geometry and perforations, the rendered image's pixels (picture to the edge, transparent notches), coordinate conversion for capture, file naming and saving, and the hot key choice. The clipboard, the actual screen capture, the global hot key registration and launch at login talk to the system and are checked by hand.
 
 ## Icon
 

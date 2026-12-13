@@ -5,15 +5,10 @@ import CoreGraphics
 enum Stamp {
     /// Portrait, roughly the proportions of a commemorative stamp (4:5).
     static let size = CGSize(width: 144, height: 180)
-    /// Paper border around the picture.
-    static let margin: CGFloat = 12
+    /// Width of the band around the edge of the on-screen frame that you drag it by.
+    static let gripWidth: CGFloat = 12
     static let perforationRadius: CGFloat = 3.5
     static let perforationPitch: CGFloat = 11
-
-    /// The area of the screen that ends up inside the stamp, relative to the stamp.
-    static var photoRect: CGRect {
-        CGRect(origin: .zero, size: size).insetBy(dx: margin, dy: margin)
-    }
 
     /// Outline of the paper: a rectangle whose edges are scalloped with
     /// semicircular perforation notches.
@@ -52,8 +47,8 @@ enum Stamp {
         return path
     }
 
-    /// Composes the final stamp: white perforated paper with the captured
-    /// picture in the middle and transparent pixels outside the paper.
+    /// Composes the final stamp: the captured picture runs to the edges and is
+    /// cut to the perforated outline, with transparent pixels outside it.
     static func render(photo: CGImage, scale: CGFloat) -> CGImage? {
         let pixelsW = Int((size.width * scale).rounded())
         let pixelsH = Int((size.height * scale).rounded())
@@ -66,13 +61,8 @@ enum Stamp {
         ctx.scaleBy(x: scale, y: scale)
         ctx.addPath(paperPath())
         ctx.clip()
-        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
-        ctx.fill(CGRect(origin: .zero, size: size))
         ctx.interpolationQuality = .high
-        ctx.draw(photo, in: photoRect)
-        ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.15))
-        ctx.setLineWidth(0.5)
-        ctx.stroke(photoRect)
+        ctx.draw(photo, in: CGRect(origin: .zero, size: size))
         return ctx.makeImage()
     }
 }
