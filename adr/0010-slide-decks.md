@@ -5,11 +5,11 @@
 
 ## Context
 
-[Five Minute Studio](../five-minute-studio/README.md) records a talking-head video over an HTML slide deck (`upload/deck.html`) and a bottom bar (`upload/bottom.html`). Decks were written by hand each time, in whatever style the session defaulted to, and the sample's cream background is low contrast on a recording. Decks are not webpages: they are not served from `web/` and not installed. Each is listed under Decks in the site index, linking to its folder on GitHub. They are authored here and uploaded to the studio. Procedure and templates: the [`new-deck` skill](../skill/new-deck/SKILL.md).
+[Five Minute Studio](../five-minute-studio/README.md) records a talking-head video over an HTML slide deck (`upload/deck.html`) and a bottom bar (`upload/bottom.html`). Decks were written by hand each time, in whatever style the session defaulted to, and the sample's cream background is low contrast on a recording. Decks are not webpages: they are served as static files from `web/decks/` so they can be opened and previewed in a browser, but they are not installed, and are exempt from the icon, manifest, service worker and version string rules of [ADR 0002](0002-webpages.md). Each is listed under Decks in the site index. They are authored here and uploaded to the studio. Procedure and templates: the [`new-deck` skill](../skill/new-deck/SKILL.md).
 
 ## Decision
 
-1. **Layout.** `decks/<name>/`, `<name>` in lowercase kebab-case, one directory per deck:
+1. **Layout.** `web/decks/<name>/`, `<name>` in lowercase kebab-case, one directory per deck:
    - `index.html`: the deck, one file with inline CSS and script, modeled on the studio's sample `upload/deck.html`.
    - `bottom.html`: the bottom bar snippet, modeled on the studio's sample `upload/bottom.html`.
    - Supporting media (images, looping GIFs, logos) beside them, referenced relatively. Media stays under 2 MB each.
@@ -33,5 +33,6 @@
 
 - **A slide framework (reveal.js and similar).** Needs a library, which a single file should not.
 - **Light and dark modes per deck.** Doubles the contrast checks for a setting nobody toggles while recording.
-- **Decks under `web/`.** Would publish them, add icons and a service worker ([ADR 0002](0002-webpages.md)), and serve them from the Worker. The index links to the source on GitHub instead.
+- **Decks outside `web/`.** Would not be served, so no browser or branch preview; the index could only link to GitHub. The Worker serves a single assets directory, so another one would need a copy step ([ADR 0001](0001-site-delivery.md)).
+- **Treating decks as full webpages.** Would add icons, a manifest and a service worker to something that is recorded, not installed.
 - **A shared bar script.** Couples decks and breaks copying a folder into `upload/`.

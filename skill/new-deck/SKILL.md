@@ -1,18 +1,18 @@
 ---
 name: new-deck
-description: Add or change a slide deck under decks/ in the junk repo, a single-file index.html plus a bottom.html bar and media, for uploading to five-minute-studio. Use when asked to create, write, restyle or extend a slide deck or presentation, or its bottom bar.
+description: Add or change a slide deck under web/decks/ in the junk repo, a single-file index.html plus a bottom.html bar and media, for uploading to five-minute-studio. Use when asked to create, write, restyle or extend a slide deck or presentation, or its bottom bar.
 metadata:
   version: "1.0.0"
 ---
 
 # New slide deck
 
-Rules are in [ADR 0010](../../adr/0010-slide-decks.md), with the palette from [ADR 0003](../../adr/0003-look.md) and the copy rules of [ADR 0004](../../adr/0004-interface.md). A deck is not a webpage: do not put it in `web/` or add icons, a manifest or a service worker. This is the procedure.
+Rules are in [ADR 0010](../../adr/0010-slide-decks.md), with the palette from [ADR 0003](../../adr/0003-look.md) and the copy rules of [ADR 0004](../../adr/0004-interface.md). A deck lives in `web/decks/` but is not a webpage: do not add icons, a manifest, a service worker or a version string. This is the procedure.
 
 ## Layout
 
 ```
-decks/<name>/        lowercase kebab-case
+web/decks/<name>/    lowercase kebab-case
   index.html         the deck: one file, inline CSS and script
   bottom.html        the bottom bar snippet
   logo.svg, ...      images, looping GIFs, logos (each under 2 MB), referenced relatively
@@ -23,7 +23,7 @@ To record it, copy the folder's `index.html` and `bottom.html` and its media int
 ## Steps
 
 1. **Branch.** `git switch -c deck-<name>` from an up-to-date `main`.
-2. **Write the slide text first,** a title and the points the audience should leave with, in plain words (ADR 0004). Keep a slide to one idea and about 25 words. Then create `decks/<name>/index.html` from the template below.
+2. **Write the slide text first,** a title and the points the audience should leave with, in plain words (ADR 0004). Keep a slide to one idea and about 25 words. Then create `web/decks/<name>/index.html` from the template below.
 3. **Roll a seed and generate the palette** at 7:1:
    ```bash
    node skill/golden-angle-styling/scripts/random-seed.mjs        # prints e.g. #E4572E
@@ -35,9 +35,9 @@ To record it, copy the folder's `index.html` and `bottom.html` and its media int
 4. **Apply the colors** in the template's `:root`, with the seed comment. `primary` colors headings, `support` colors rules and secondary text, `accent` has one job (the current emphasis, such as the slide counter or a highlighted word). Flat fills only.
 5. **Write `bottom.html`** from the template and give it the same seed comment and colors, since the studio injects it into its own page.
 6. **Add media** beside the files. Use `<img>` with `alt` text, sized with `max-height` in `vh`, so a slide never overflows.
-7. **Check it.** Open `decks/<name>/index.html` in a browser from `file://` (it needs no server). Step through every slide with the arrow keys at 1280x720 and at 1920x1080; nothing may scroll or clip. Open the console: no errors and no network requests. Read every visible string as the audience (ADR 0004).
+7. **Check it.** Open `web/decks/<name>/index.html` in a browser from `file://` (it needs no server). Step through every slide with the arrow keys at 1280x720 and at 1920x1080; nothing may scroll or clip. Open the console: no errors and no network requests. Read every visible string as the audience (ADR 0004).
 8. **Check the bar** by loading `bottom.html` in a page with a 64px-high container: `<div style="height:64px"><!-- bottom.html --></div>`.
-9. **List it.** Add one `<li>` under the Decks heading in `web/index.html`, alphabetical, linking to `https://github.com/tphummel/junk/tree/main/decks/<name>` with a one-line description, and refresh that page's `#version` string. Decks are not served, so the link goes to GitHub.
+9. **List it.** Add one `<li>` under the Decks heading in `web/index.html`, alphabetical, linking to `/decks/<name>/` with a one-line description, and refresh that page's `#version` string.
 10. **Push** and open a PR.
 
 ## Template: `index.html`
@@ -129,7 +129,7 @@ A bar is a row of slots; each slot is an element with `data-widget="<kind>"`. To
 
 ## Validate
 
-- [ ] `decks/<name>/index.html` and `bottom.html` exist; media sits beside them with bare relative paths
+- [ ] `web/decks/<name>/index.html` and `bottom.html` exist; media sits beside them with bare relative paths
 - [ ] No `<script src>`, `<link>`, `@import`, `@font-face`, remote `src` or `url(http...)`
 - [ ] Seed comment `golden-angle seed: #RRGGBB cw|ccw` in both files, with the same colors
 - [ ] API called with `ratio=7`, every `meets` true, one mode only, no `prefers-color-scheme`
