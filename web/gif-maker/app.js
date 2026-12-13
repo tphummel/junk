@@ -22,6 +22,10 @@ let previewing = false;
 
 const fmt = (/** @type {number} */ t) => t.toFixed(2) + "s";
 
+function formatSize(/** @type {number} */ bytes) {
+  return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+}
+
 function showError(/** @type {string} */ msg) {
   errEl.textContent = msg;
   errEl.hidden = !msg;
@@ -228,7 +232,9 @@ async function make() {
     $("out").src = gifUrl;
     $("download").href = gifUrl;
     $("download").download = `${baseName}.gif`;
-    $("outInfo").textContent = `${p.w}x${p.h}, ${p.order.length} frames, ${(blob.size / 1024 / 1024).toFixed(2)} MB`;
+    const size = formatSize(blob.size);
+    $("download").textContent = `Download GIF (${size})`;
+    $("outInfo").textContent = `${p.w}x${p.h}, ${p.order.length} frames, ${size}`;
     $("result").hidden = false;
     statusEl.textContent = "Done.";
     $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
