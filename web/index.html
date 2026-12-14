@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>junk</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2D9BD2 cw */
+      /* primary/support/accent >= 4.5:1 on --bg (#FFFFFF light, #111111 dark) */
+      --primary: #257EAB;
+      --support: #547C90;
+      --accent:  #D22D6B;
+      --bg: #FFFFFF;
+      --surface: #FFFFFF;
+      --line: #D5E2EA;
+      --text: #10181D;
+      --muted: #4B6370;
+      --tint: 0%; /* light keeps links at 4.5:1 on the featured cards */
+      --shadow: 0 1px 2px #0002, 0 8px 24px -12px #257EAB66;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #2D9BD2;
+        --support: #5F8BA1;
+        --accent:  #D7447C;
+        --bg: #111111;
+        --surface: #1A2126;
+        --line: #2A353C;
+        --text: #EEF3F6;
+        --muted: #9DB2BF;
+        --tint: 12%;
+        --shadow: 0 1px 2px #0008, 0 8px 24px -12px #2D9BD288;
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1rem 4rem; }
+    header { padding: 3rem 0 1.5rem; }
+    h1 { font-size: clamp(2.5rem, 8vw, 4.5rem); line-height: 1; margin: 0; letter-spacing: -0.04em; }
+    h1 span { color: var(--primary); }
+    .sub { color: var(--muted); margin: 0.5rem 0 0; max-width: 36rem; }
+    a { color: var(--primary); }
+    a:hover, a:focus-visible { color: var(--accent); }
+    h2 { font-size: 0.85rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin: 2rem 0 0.75rem; display: flex; gap: 0.5rem; align-items: center; }
+    h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { margin: 0.25rem 0; }
+
+    /* enhanced view: only when script has run (body.js) */
+    .bar { display: none; }
+    .js .bar { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); margin-top: 1.5rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
+    .search { flex: 1 1 16rem; position: relative; }
+    .search input { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.7rem 3rem 0.7rem 1rem; }
+    .search input:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+    kbd { font: 0.8rem ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 0.35rem; padding: 0 0.4rem; color: var(--muted); }
+    .search kbd { position: absolute; right: 0.7rem; top: 50%; transform: translateY(-50%); }
+    .chips { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+    .chip { font: inherit; font-size: 0.9rem; cursor: pointer; color: var(--text); background: none; border: 1px solid var(--line); border-radius: 99px; padding: 0.3rem 0.8rem; }
+    .chip[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: var(--bg); }
+    .chip:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .count { color: var(--muted); font-size: 0.9rem; margin-left: auto; }
+    h2 small { font-weight: 400; letter-spacing: 0; }
+
+    .js ul.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.75rem; }
+    .js ul.grid li { margin: 0; }
+    .card { display: flex; gap: 0.8rem; align-items: flex-start; height: 100%; text-decoration: none; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; padding: 0.9rem; transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+    .card:hover, .card:focus-visible { transform: translateY(-3px); box-shadow: var(--shadow); border-color: var(--primary); }
+    .ico { flex: none; width: 3rem; height: 3rem; border-radius: 0.85rem; display: grid; place-items: center; overflow: hidden; font-weight: 700; font-size: 1.4rem; color: var(--primary); background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 25%, var(--bg)), color-mix(in srgb, var(--accent) 22%, var(--bg))); }
+    .ico img { width: 72%; height: 72%; object-fit: contain; }
+    .name { font-weight: 600; line-height: 1.25; color: var(--primary); }
+    .desc { font-size: 0.85rem; color: var(--muted); margin-top: 0.2rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .badge { display: inline-block; margin: 0.35rem 0.35rem 0 0; font: 0.7rem ui-monospace, monospace; border: 1px solid var(--accent); color: var(--accent); border-radius: 0.3rem; padding: 0 0.35rem; text-decoration: none; }
+    a.badge:hover, a.badge:focus-visible { background: var(--accent); color: var(--bg); }
+
+    /* featured: larger, accent-tinted */
+    .js ul.featured { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
+    .featured .card { padding: 1.1rem; border-color: color-mix(in srgb, var(--primary) 45%, var(--line)); background: linear-gradient(135deg, color-mix(in srgb, var(--primary) var(--tint), var(--surface)), var(--surface)); }
+    .featured .ico { width: 3.75rem; height: 3.75rem; font-size: 1.8rem; border-radius: 1rem; }
+    .featured .name { font-size: 1.15rem; }
+    .featured .desc { -webkit-line-clamp: 2; font-size: 0.9rem; }
+    h2.star { color: var(--accent); }
+
+    .empty { display: none; text-align: center; color: var(--muted); padding: 4rem 0; }
+    footer { margin-top: 3rem; color: var(--muted); font-size: 0.85rem; }
+    @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover, .card:focus-visible { transform: none; } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>junk<span>.</span></h1>
+    <p class="sub">Tools, games, and toys.</p>
+  </header>
+
+  <div class="bar">
+    <div class="search"><input id="q" type="search" placeholder="Search…" autocomplete="off" aria-label="Search projects"><kbd>/</kbd></div>
+    <div class="chips" id="chips"></div>
+    <span class="count" id="count" aria-live="polite"></span>
+  </div>
+
+  <!--
+    Add each new project as one <li> under the heading for its class.
+    Decks live in web/decks/<name>/ and are listed under Decks, linked as /decks/<name>/.
+    Alphabetical by name within a section. One line per project: the main link
+    first, then extra links (api, image) after it. data-icon is the icon file in
+    the project's folder (icon.svg for new pages); leave it off if there is none.
+      <li data-icon="icon.svg"><a href="/name/">name</a> <a href="/api/name/">api</a>: short description</li>
+    Featured is for the things used every day; list them here as well as under their class.
+  -->
+
+  <main id="main">
+  <h2 class="star" data-featured>Featured</h2>
+  <ul data-featured>
+    <li data-icon="icon.svg"><a href="/deckard/">Deckard</a>: Day cards tracker app</li>
+    <li data-icon="icon-192.png"><a href="/solitaire/">daily solitaire</a>: daily Klondike, everyone gets the same deal each day, plus random practice deals</li>
+    <li data-icon="icon.svg"><a href="/toothup/">toothup</a>: offline toothbrushing timer that guides you through each quadrant, with flossing, calendar history and JSON import/export</li>
+    <li data-icon="icon-192.png"><a href="/yahtzee/">daily yahtzee</a>: one game a day, saved in your browser</li>
+  </ul>
+
+  <h2>Tools</h2>
+  <ul>
+    <li><a href="/account/">account</a> <a href="/api/auth/me">api</a>: passkey sign-in for the whole site, with sessions, backup codes and an event log</li>
+    <li data-icon="icon.svg"><a href="/annual-journal/">annual journal layout</a></li>
+    <li data-icon="icon.svg"><a href="/blackjack/">blackjack basic strategy</a>: charts computed for your table rules, with house edge and the EV of every play</li>
+    <li data-icon="icon.svg"><a href="/checklist/">kids weekly checklist</a></li>
+    <li data-icon="icon.svg"><a href="/controller-lab/">controller lab</a>: register two or more game controllers and log every button and stick input</li>
+    <li data-icon="icon.svg"><a href="/deckard/">Deckard</a>: Day cards tracker app</li>
+    <li data-icon="icon.svg"><a href="/dungeons-and-dragons/">Dungeons and Dragons</a>: printable 5th edition character sheet</li>
+    <li data-icon="icon.svg"><a href="/face-guide/">face guide</a>: selfie camera with live tips to line up head angle and expression, all on your device</li>
+    <li data-icon="icon.svg"><a href="/farmers-almanac/">farmers almanac</a>: sunrise and sunset for every day of a year you pick at your location, computed offline</li>
+    <li data-icon="icon.svg"><a href="/five-minute-journal-prompt-generator/">5 minute journal prompt generator</a></li>
+    <li data-icon="icon.svg"><a href="/gif-maker/">gif maker</a>: trim a video with a scrubber and download it as a GIF, all in your browser</li>
+    <li data-icon="icon.svg"><a href="/golden-angle-palette/">golden angle palette</a> <a href="/api/golden-angle-palette/e4572e">api</a>: light and dark color palette from a seed color</li>
+    <li><a href="/api/health">health</a>: status and current time</li>
+    <li data-icon="icon.svg"><a href="/http-rocket/">HTTP Rocket</a>: browser-only HTTP client with saved requests in folders, variables, import/export and an audit log</li>
+    <li data-icon="icon.svg"><a href="/mario-3-journal/">Mario 3 journal</a>: Super Mario Bros. 3 level journal with coins, points, difficulty, attempts and notes per playthrough</li>
+    <li data-icon="icon.svg"><a href="/mario-64-journal/">Mario 64 journal</a>: Super Mario 64 star journal with coins, difficulty, attempts and notes per playthrough</li>
+    <li data-icon="icon.svg"><a href="/metroid-3/">Metroid 3 journal</a>: Super Metroid 100% checklist tracker and journal, with print and static HTML export</li>
+    <li data-icon="icon.svg"><a href="/mlb-scoreboard/">MLB scoreboard</a></li>
+    <li data-icon="icon.svg"><a href="/monopoly-asset-manager/">Monopoly asset manager</a>: track owned Monopoly and Monopoly Mega properties, with rent, mortgages, improvements, ROI and break-even</li>
+    <li data-icon="icon.svg"><a href="/nes-journal/">NES journal</a>: step through the NES catalog in a fixed random order, noting whether you know each game and what you remember</li>
+    <li data-icon="icon.svg"><a href="/nomie-daily-counts/">Nomie 5 daily counts</a>: counts of #tracker, @person and +context tags per day, week, month and year from a Nomie 5 JSON export, all in your browser</li>
+    <li data-icon="icon.svg"><a href="/perfect-form/">perfect form</a>: mobile web form fields for testing iOS autofill, password managers and passkeys</li>
+    <li data-icon="icon.svg"><a href="/toothup/">toothup</a>: offline toothbrushing timer that guides you through each quadrant, with flossing, calendar history and JSON import/export</li>
+  </ul>
+
+  <h2>Games</h2>
+  <ul>
+    <li data-icon="icon.svg"><a href="/charades/">charades and pictionary</a>: team scoring, a clue picker and a timer</li>
+    <li data-icon="icon.svg"><a href="/craps/">craps simulator</a>: simulate hands with betting strategies from node-craps</li>
+    <li data-icon="icon.svg"><a href="/mario-kart-double-dash-tracker/">Mario Kart: Double Dash!! tracker</a></li>
+    <li data-icon="icon.svg"><a href="/lost-cities/">Lost Cities: Roll and Write</a>: the dice game against three computer players, works offline, with history and JSON backup</li>
+    <li data-icon="icon.svg"><a href="/math-game/">math game</a></li>
+    <li data-icon="icon.svg"><a href="/pounce/">pounce</a>: scoreboard with a game timer, fluid roster, head-to-head and session reports</li>
+    <li data-icon="icon.svg"><a href="/roll-and-cover/">roll and cover</a>: roll d6 or 2d6 until every number has come up, with stats, history and JSON import/export</li>
+    <li data-icon="icon-192.png"><a href="/rps/">rock paper scissors tracker</a></li>
+    <li data-icon="icon-192.png"><a href="/solitaire/">daily solitaire</a>: daily Klondike, everyone gets the same deal each day, plus random practice deals</li>
+    <li data-icon="icon.svg"><a href="/tetris/">tetris</a>: gold and silver squares score bonuses on line clears, with a seeded 7-bag, hold and wall kicks; keyboard or controller</li>
+    <li data-icon="icon.svg"><a href="/timecat/">timecat</a></li>
+    <li data-icon="icon-192.png"><a href="/yahtzee/">daily yahtzee</a></li>
+  </ul>
+
+  <h2>Toys</h2>
+  <ul>
+    <li data-icon="icon.svg"><a href="/borfin-shlump/">borfin shlump</a></li>
+    <li><a href="/card-shuffle-svelte/">card shuffle</a></li>
+    <li data-icon="icon.svg"><a href="/daniels-maneuver-generator/">the daniels maneuver generator</a></li>
+    <li data-icon="icon.svg"><a href="/dice-flurry/">dice flurry</a>: roll 100 d6 or repeated groups of d6 and see the distribution of outcomes</li>
+    <li data-icon="icon.svg"><a href="/eight-ball/">magic eight ball</a></li>
+    <li><a href="/fidget/">fidget toy</a></li>
+    <li><a href="/fidget-v2/">fidget toy v2</a></li>
+    <li data-icon="icon.svg"><a href="/lumon-department-generator/">lumon department generator</a></li>
+    <li data-icon="icon.svg"><a href="/pixel-wall-svelte/">pixel wall</a></li>
+  </ul>
+  <h2>Decks</h2>
+  <ul>
+    <li><a href="/decks/matt-stairs/">Matt Stairs</a>: a great Canadian hitter</li>
+  </ul>
+  <h2>Style sheets</h2>
+  <ul>
+    <li data-icon="icon.svg"><a href="/styles/blockbuster/">blockbuster</a>: royal blue ticket stub, yellow walls, confetti carpet, new-release red and VHS rental cases, inspired by a 1990s Blockbuster Video; link /styles/blockbuster/blockbuster.css</li>
+    <li data-icon="icon.svg"><a href="/styles/celebration/">celebration</a>: red, white and gold style sheet inspired by the Sierra Nevada Celebration can, with ruled grids and spaced caps; link /styles/celebration/celebration.css</li>
+    <li data-icon="icon.svg"><a href="/styles/donruss-1992/">donruss 1992</a>: white card stock, sky-blue gradient bars, chiseled name plates and red-and-blue stat backs, inspired by 1992 Donruss baseball cards; link /styles/donruss-1992/donruss-1992.css</li>
+    <li data-icon="icon.svg"><a href="/styles/fleer-1991/">fleer 1991</a>: bright yellow cards with triple black rules, heavy serif names, a blue and red card back with light blue stat lines and binder pages, inspired by the 1991 Fleer baseball set; link /styles/fleer-1991/fleer-1991.css</li>
+    <li data-icon="icon.svg"><a href="/styles/fleer-tradition-2000/">fleer tradition 2000</a>: team-color card fronts in a cream border, wide black-caps names, kraft-cardboard backs with a home-plate number, cartoon and stat table, and binder pages, inspired by the 2000 Fleer Tradition baseball cards; link /styles/fleer-tradition-2000/fleer-tradition-2000.css
+    <li data-icon="icon.svg"><a href="/styles/ford-1940s/">ford 1940s</a>: black ink on white paper, stencil title bar, heavy roads, hatched building areas, boxed legend and numbered gates, inspired by a 1940s Ford Motor Company plant-tour map; link /styles/ford-1940s/ford-1940s.css</li>
+    <li data-icon="icon.svg"><a href="/styles/los-angeles/">los angeles</a>: blue city and street signs with a round seal, green freeway guide signs with route shields and arrows, double yellow lines and white hillside letters, inspired by Los Angeles; link /styles/los-angeles/los-angeles.css</li>
+    <li data-icon="icon.svg"><a href="/styles/monopoly/">monopoly</a>: mint board, black ink, color-group bars, cream title deeds, Chance and Community Chest cards, paper money and dice, inspired by a vintage Monopoly set; link /styles/monopoly/monopoly.css</li>
+    <li data-icon="icon.svg"><a href="/styles/super-metroid/">super metroid</a>: black box art, chiseled red-to-yellow title, pink HUD slots, energy tanks and riveted metal, inspired by Super Metroid; link /styles/super-metroid/super-metroid.css</li>
+    <li data-icon="icon.svg"><a href="/styles/topps-1989/">topps 1989</a>: white card stock, team-color frames, script team names and name ribbons, pink stat-line backs with trivia strip and monthly scoreboard, and binder pages, inspired by 1989 Topps baseball cards; link /styles/topps-1989/topps-1989.css</li>
+    <li data-icon="icon.svg"><a href="/styles/trail-signs/">trail signs</a>: brown road-sign panels with a white inset border, white highway-gothic legend, gold arrowhead, direction and site signs, inspired by National Historic Trails signs; link /styles/trail-signs/trail-signs.css</li>
+  </ul>
+  <h2>RPS bots</h2>
+  <ul>
+    <li><a href="/api/rps-bot/calvin">calvin</a></li>
+  </ul>
+  </main>
+  <p class="empty" id="empty">Nothing matches.</p>
+  <footer></footer>
+</div>
+<script>
+(() => {
+  document.body.classList.add('js');
+  const main = document.getElementById('main'), q = document.getElementById('q'), chips = document.getElementById('chips');
+  const sections = [];
+  for (const h of main.querySelectorAll('h2')) {
+    const ul = h.nextElementSibling, featured = h.hasAttribute('data-featured');
+    const items = [...ul.children].map(li => {
+      const [a, ...extra] = li.querySelectorAll('a');
+      const desc = li.textContent.replace(a.textContent, '').replace(extra.map(e => e.textContent).join(' '), '').replace(/^[\s:]+/, '').trim();
+      const card = document.createElement('a'); card.className = 'card'; card.href = a.getAttribute('href');
+      const ico = document.createElement('span'); ico.className = 'ico'; ico.setAttribute('aria-hidden', 'true');
+      const letter = () => { ico.textContent = a.textContent.trim()[0].toUpperCase(); };
+      if (li.dataset.icon) { const img = new Image(); img.alt = ''; img.src = card.href + li.dataset.icon; img.onerror = () => { img.remove(); letter(); }; ico.append(img); } else letter();
+      const txt = document.createElement('span');
+      const name = document.createElement('div'); name.className = 'name'; name.textContent = a.textContent;
+      txt.append(name);
+      if (desc) { const d = document.createElement('div'); d.className = 'desc'; d.textContent = desc; txt.append(d); }
+      card.append(ico, txt);
+      const out = document.createElement('li'); out.append(card);
+      for (const e of extra) { const b = document.createElement('a'); b.className = 'badge'; b.href = e.getAttribute('href'); b.textContent = e.textContent; txt.append(b); }
+      return { li: out, text: (a.textContent + ' ' + desc).toLowerCase() };
+    });
+    ul.replaceChildren(...items.map(i => i.li)); ul.classList.add('grid'); if (featured) ul.classList.add('featured');
+    const count = document.createElement('small'); h.append(count);
+    sections.push({ name: featured ? 'Featured' : h.firstChild.textContent.trim(), h, ul, items, count, featured });
+  }
+  const classes = sections.filter(s => !s.featured).map(s => s.name);
+  let active = null;
+  for (const c of ['All', ...classes]) {
+    const b = document.createElement('button'); b.className = 'chip'; b.textContent = c; b.setAttribute('aria-pressed', c === 'All');
+    b.onclick = () => { active = c === 'All' ? null : c; for (const x of chips.children) x.setAttribute('aria-pressed', x === b); render(); };
+    chips.append(b);
+  }
+  function render() {
+    const t = q.value.trim().toLowerCase(); let n = 0;
+    for (const s of sections) {
+      const show = s.featured ? !t && !active : !active || active === s.name;
+      let k = 0;
+      for (const i of s.items) { const m = show && (!t || i.text.includes(t)); i.li.hidden = !m; if (m && !s.featured) k++; }
+      s.h.hidden = s.ul.hidden = !show || !s.items.some(i => !i.li.hidden);
+      s.count.textContent = s.featured ? '' : ' ' + k; n += k;
+    }
+    document.getElementById('count').textContent = n + ' shown';
+    document.getElementById('empty').style.display = n ? 'none' : 'block';
+  }
+  q.addEventListener('input', render);
+  q.addEventListener('keydown', e => {
+    if (e.key === 'Enter') main.querySelector('li:not([hidden]) .card')?.click();
+    if (e.key === 'Escape') { q.value = ''; render(); q.blur(); }
+  });
+  addEventListener('keydown', e => { if (e.key === '/' && document.activeElement !== q) { e.preventDefault(); q.focus(); } });
+  document.querySelector('footer').innerHTML = '<kbd>/</kbd> focuses search, Enter opens the first match.';
+  render();
+})();
+</script>
+</body>
+</html>

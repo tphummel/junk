@@ -45,6 +45,8 @@ Replace `photo.jpg` with your image filename. The analysis results will be writt
 ```
 face-analysis/
 ├── analyze_face.py           # Main analysis CLI
+├── api.py                    # FastAPI service
+├── index.html                # Upload form and report page served at /
 ├── visualize_landmarks.sh    # ImageMagick script to overlay landmarks on images
 ├── requirements.txt          # Python dependencies (MediaPipe, InsightFace, OpenCV)
 ├── Dockerfile                # Container build (includes MediaPipe + InsightFace models)
@@ -83,6 +85,8 @@ Run a local API server that accepts an image upload and returns the JSON analysi
 ```bash
 uvicorn api:app --host 0.0.0.0 --port 8000
 ```
+
+Open <http://localhost:8000/> for an upload page (file picker or drag and drop) that calls the endpoints below and renders a report.
 
 Send an image for analysis:
 ```bash
@@ -140,7 +144,7 @@ The script:
 The repository ships with a GitHub Actions workflow that:
 1. Installs Python dependencies and performs a basic compilation check on every push/pull request that touches the `face-analysis` directory.
 2. Builds the Docker image using Buildx to ensure the Dockerfile remains valid.
-3. Publishes the container to GitHub Container Registry (`ghcr.io/<owner>/face-analysis:latest` and `ghcr.io/<owner>/face-analysis:<short-sha>`) whenever the `main` branch is updated.
+3. Publishes the container to GitHub Container Registry (`ghcr.io/<owner>/face-analysis` tagged `latest`, `main` and `sha-<short-sha>`) whenever the `main` branch is updated.
 
 ## Output
 The CLI prints a JSON document with comprehensive facial analysis data:
