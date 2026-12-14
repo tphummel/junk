@@ -1,0 +1,14 @@
+{
+  "name": "Stamp Shot",
+  "short_name": "Stamp Shot",
+  "description": "Frame part of a picture in a postage stamp and download it as a PNG.",
+  "start_url": "/stamp-shot/",
+  "scope": "/stamp-shot/",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
