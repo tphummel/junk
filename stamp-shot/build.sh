@@ -2,15 +2,19 @@
 # Builds build/StampShot.app. Run on a Mac with Xcode or the Swift toolchain.
 # Set SIGN_IDENTITY to a stable code-signing identity so the Screen Recording
 # permission survives rebuilds; the default ad-hoc signature changes every build.
+# Set ARCHS="arm64 x86_64" for a universal binary (the release workflow does).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-swift build -c release
+args=(-c release)
+for arch in ${ARCHS:-}; do args+=(--arch "$arch"); done
+swift build "${args[@]}"
+BIN="$(swift build "${args[@]}" --show-bin-path)/StampShot"
 
 APP=build/StampShot.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/StampShot "$APP/Contents/MacOS/StampShot"
+cp "$BIN" "$APP/Contents/MacOS/StampShot"
 cp bundle/Info.plist "$APP/Contents/Info.plist"
 cp bundle/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --sign "${SIGN_IDENTITY:--}" "$APP"
