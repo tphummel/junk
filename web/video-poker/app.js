@@ -1,6 +1,7 @@
 import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
-  handInfo, payout, deal, draw, evaluate, heldMask, computeStats, parseBackup, mergeById, toCsv,
+  handInfo, payout, deal, draw, evaluate, heldMask, computeStats, parseBackup, mergeById, mergeSessions,
+  activeSession, lastActivity, sessionStats, SESSION_GAP, toCsv,
 } from '/video-poker/game.js';
 
 const NAME = 'video-poker';
@@ -10,6 +11,11 @@ const $ = (id) => document.getElementById(id);
 let hands = [];
 /** @type {import('/video-poker/game.js').BuyIn[]} */
 let buyIns = [];
+/** @type {import('/video-poker/game.js').Session[]} */
+let sessions = [];
+/** Which numbers the stats show: all hands, or the session picked (the current one unless `viewId` is set). */
+let scope = 'session';
+let viewId = null;
 let bet = MAX_BET;
 /** The hand in play: dealt cards, the rest of the deck, which cards are held. Null between hands. */
 let round = null;
@@ -35,10 +41,10 @@ let db = null;
 function openDb() {
   return new Promise((resolve) => {
     try {
-      const req = indexedDB.open(`${NAME}:db`, 1);
+      const req = indexedDB.open(`${NAME}:db`, 2);
       req.onupgradeneeded = () => {
-        req.result.createObjectStore('hands', { keyPath: 'id' });
-        req.result.createObjectStore('buyins', { keyPath: 'id' });
+        const names = req.result.objectStoreNames;
+        for (const n of ['hands', 'buyins', 'sessions']) if (!names.contains(n)) req.result.createObjectStore(n, { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
@@ -56,8 +62,9 @@ const readAll = (store) => new Promise((resolve) => {
 async function writeRecords(records, replace = false) {
   if (!db) { saveBroken = true; return; }
   try {
-    const tx = db.transaction(['hands', 'buyins'], 'readwrite');
-    if (replace) { tx.objectStore('hands').clear(); tx.objectStore('buyins').clear(); }
+    const tx = db.transaction(['hands', 'buyins', 'sessions'], 'readwrite');
+    if (replace) for (const n of ['hands', 'buyins', 'sessions']) tx.objectStore(n).clear();
+    for (const r of records.sessions || []) tx.objectStore('sessions').put(r);
     for (const r of records.hands || []) tx.objectStore('hands').put(r);
     for (const r of records.buyIns || []) tx.objectStore('buyins').put(r);
     await done(tx);
@@ -66,7 +73,7 @@ async function writeRecords(records, replace = false) {
 }
 
 function saveRound() {
-  if (round) ls.set('pending', JSON.stringify({ hand: round.hand, deck: round.deck, bet: round.bet, at: round.at, held: round.held }));
+  if (round) ls.set('pending', JSON.stringify({ hand: round.hand, deck: round.deck, bet: round.bet, at: round.at, held: round.held, sessionId: round.sessionId }));
   else ls.del('pending');
 }
 function loadRound() {
@@ -76,7 +83,8 @@ function loadRound() {
     if (p && cards(p.hand, 5) && p.hand.length === 5 && cards(p.deck, 5) && Number.isInteger(p.bet)
       && p.bet >= MIN_BET && p.bet <= MAX_BET && Array.isArray(p.held) && p.held.length === 5
       && new Set([...p.hand, ...p.deck]).size === p.hand.length + p.deck.length) {
-      return { hand: p.hand, deck: p.deck, bet: p.bet, at: Number(p.at) || Date.now(), held: p.held.map(Boolean) };
+      return { hand: p.hand, deck: p.deck, bet: p.bet, at: Number(p.at) || Date.now(), held: p.held.map(Boolean),
+        sessionId: typeof p.sessionId === 'string' ? p.sessionId : null };
     }
   } catch { /* fall through */ }
   ls.del('pending');
@@ -86,6 +94,16 @@ function loadRound() {
 // ---- derived state -------------------------------------------------------------------------
 
 const stats = () => computeStats(hands, buyIns);
+const bySession = (id) => sessions.find((x) => x.id === id) || null;
+/** The session the stats are showing: the one picked, else the one in progress, else the latest. */
+function shownSession() {
+  return bySession(viewId) || activeSession(sessions) || [...sessions].sort((a, b) => b.at - a.at)[0] || null;
+}
+function scopeHands() {
+  if (scope === 'all') return hands;
+  const sh = shownSession();
+  return sh ? hands.filter((h) => h.sessionId === sh.id) : [];
+}
 /** Money available to bet. The coins on a hand in play are already out of it. */
 const balance = () => stats().balance - (round ? round.bet : 0);
 
@@ -201,8 +219,50 @@ function renderMessage() {
   else m.textContent = '';
 }
 
+const when = (ms) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+function length(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 1) return 'under a minute';
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+function renderSessions() {
+  const cur = activeSession(sessions);
+  const sh = shownSession();
+  $('scopeSession').setAttribute('aria-pressed', String(scope === 'session'));
+  $('scopeAll').setAttribute('aria-pressed', String(scope === 'all'));
+  $('endSession').disabled = !cur || !!round;
+  $('scopeLabel').textContent = scope === 'all' ? `All time, ${hands.length.toLocaleString()} hands`
+    : sh ? `Session started ${when(sh.at)}${sh.endedAt ? `, ended ${when(sh.endedAt)}` : ', in progress'}`
+    : 'No session yet. A session starts with your first deal.';
+  const ol = $('sessions');
+  ol.replaceChildren();
+  const list = [...sessions].sort((a, b) => b.at - a.at);
+  $('sessionsEmpty').hidden = list.length > 0;
+  for (const x of list.slice(0, 30)) {
+    const st = sessionStats(x, hands);
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(scope === 'session' && sh && sh.id === x.id));
+    const l = document.createElement('span');
+    l.textContent = `${when(x.at)}${x.endedAt ? '' : ' (in progress)'}`;
+    const m = document.createElement('span');
+    m.className = 'muted';
+    m.textContent = `${st.hands} hands, ${length(st.ms)}`;
+    const n = document.createElement('span');
+    n.className = 'net';
+    n.textContent = signed(st.net);
+    b.append(l, m, n);
+    b.addEventListener('click', () => { scope = 'session'; viewId = x.id; render(); });
+    li.append(b);
+    ol.append(li);
+  }
+}
+
 function renderStats() {
-  const s = stats();
+  const s = computeStats(scopeHands(), buyIns);
   const facts = [
     ['Hands', s.hands.toLocaleString()],
     ['Net', s.hands ? signed(s.net) : '$0'],
@@ -215,7 +275,7 @@ function renderStats() {
     ['Longest losing run', s.longestLosing.toLocaleString()],
     ['Highest net', signed(s.peak)],
     ['Lowest net', signed(s.low)],
-    ['Added', money(s.deposited)],
+    ...(scope === 'all' ? [['Added', money(s.deposited)]] : []),
   ];
   const dl = $('facts');
   dl.replaceChildren();
@@ -240,8 +300,9 @@ function renderStats() {
 function renderHistory() {
   const ol = $('history');
   ol.replaceChildren();
-  const recent = [...hands].sort((a, b) => b.at - a.at).slice(0, 20);
+  const recent = [...scopeHands()].sort((a, b) => b.at - a.at).slice(0, 20);
   $('historyEmpty').hidden = recent.length > 0;
+  $('historyEmpty').textContent = hands.length ? 'No hands in this view.' : 'No hands yet. Add $100 and deal.';
   for (const h of recent) {
     const li = document.createElement('li');
     const left = document.createElement('div');
@@ -289,7 +350,7 @@ function renderBackup() {
 
 function render() {
   renderPay(); renderCards(); renderBets(); renderControls(); renderMessage();
-  renderStats(); renderHistory(); renderBackup();
+  renderSessions(); renderStats(); renderHistory(); renderBackup();
 }
 
 // ---- play ----------------------------------------------------------------------------------
@@ -299,18 +360,36 @@ function startRound(wanted) {
   if (bal < MIN_BET) return;
   bet = Math.min(wanted, bal, MAX_BET);
   ls.set('bet', String(bet));
+  const now = Date.now();
+  let cur = activeSession(sessions);
+  if (cur && now - lastActivity(cur, hands.filter((h) => h.sessionId === cur.id)) > SESSION_GAP) {
+    closeSession(cur, lastActivity(cur, hands.filter((h) => h.sessionId === cur.id)));
+    cur = null;
+  }
+  if (!cur) {
+    cur = { id: uid(), at: now, offset: offset(), endedAt: null, updatedAt: now };
+    sessions.push(cur);
+    writeRecords({ sessions: [cur] });
+  }
+  if (scope === 'session') viewId = null;
   const { hand, deck } = deal();
-  round = { hand, deck, bet, at: Date.now(), held: [false, false, false, false, false] };
+  round = { hand, deck, bet, at: now, held: [false, false, false, false, false], sessionId: cur.id };
   last = null;
   saveRound();
   render();
+}
+
+function closeSession(x, at) {
+  x.endedAt = Math.max(at, x.at);
+  x.updatedAt = Date.now();
+  return writeRecords({ sessions: [x] });
 }
 
 async function finishRound() {
   if (!round) return;
   const final = draw(round.hand, round.held, round.deck);
   const rank = evaluate(final);
-  const rec = { id: uid(), at: round.at, offset: offset(), bet: round.bet, dealt: round.hand, held: heldMask(round.held),
+  const rec = { id: uid(), at: round.at, offset: offset(), sessionId: round.sessionId, bet: round.bet, dealt: round.hand, held: heldMask(round.held),
     final, rank, won: payout(rank, round.bet) };
   hands.push(rec);
   last = { ...rec, held: round.held };
@@ -330,6 +409,16 @@ function toggle(i) {
 
 $('main').addEventListener('click', () => (round ? finishRound() : startRound(bet)));
 $('max').addEventListener('click', () => startRound(MAX_BET));
+$('endSession').addEventListener('click', async () => {
+  const cur = activeSession(sessions);
+  if (!cur || round) return;
+  const saved = closeSession(cur, lastActivity(cur, hands.filter((h) => h.sessionId === cur.id)));
+  viewId = cur.id;
+  render();
+  await saved;
+});
+$('scopeSession').addEventListener('click', () => { scope = 'session'; viewId = null; render(); });
+$('scopeAll').addEventListener('click', () => { scope = 'all'; render(); });
 $('buyin').addEventListener('click', async () => {
   const rec = { id: uid(), at: Date.now(), offset: offset(), amount: BUY_IN };
   buyIns.push(rec);
@@ -347,7 +436,7 @@ document.addEventListener('keydown', (e) => {
 
 function backupFile() {
   const stamp = new Date().toISOString().slice(0, 10);
-  const data = { app: APP, schema: SCHEMA, exportedAt: new Date().toISOString(), settings: { bet }, hands, buyins: buyIns };
+  const data = { app: APP, schema: SCHEMA, exportedAt: new Date().toISOString(), settings: { bet }, sessions, hands, buyins: buyIns };
   return new File([JSON.stringify(data, null, 2)], `${NAME}-backup-${stamp}.json`, { type: 'application/json' });
 }
 function download(file) {
@@ -364,7 +453,7 @@ $('export').addEventListener('click', exportJson);
 $('bannerExport').addEventListener('click', exportJson);
 $('bannerLater').addEventListener('click', () => { ls.set('remindAfter', String(Date.now() + DAY)); renderBackup(); });
 $('csv').addEventListener('click', () => {
-  download(new File([toCsv(hands)], `${NAME}-hands-${new Date().toISOString().slice(0, 10)}.csv`, { type: 'text/csv' }));
+  download(new File([toCsv(hands, sessions)], `${NAME}-hands-${new Date().toISOString().slice(0, 10)}.csv`, { type: 'text/csv' }));
 });
 $('share').addEventListener('click', async () => {
   try { await navigator.share({ files: [backupFile()], title: 'Jacks or Better backup' }); markBackedUp(); } catch { /* cancelled */ }
@@ -384,17 +473,20 @@ async function doImport(replace) {
   if (replace) {
     if (!confirm(`Replace the ${hands.length} hands on this device with the ${parsed.hands.length} in the file? `
       + 'This cannot be undone. Choose Cancel and export first to keep a copy.')) return;
-    hands = parsed.hands; buyIns = parsed.buyIns;
+    hands = parsed.hands; buyIns = parsed.buyIns; sessions = parsed.sessions; viewId = null;
     if (parsed.settings.bet) { bet = parsed.settings.bet; ls.set('bet', String(bet)); }
     last = null;
-    await writeRecords({ hands, buyIns }, true);
+    await writeRecords({ hands, buyIns, sessions }, true);
     ls.set('lastBackupAt', new Date().toISOString());
     importMsg(`Replaced with ${parsed.hands.length} hands.${dropped}`);
   } else {
     const newHands = mergeById(hands, parsed.hands);
     const newBuyIns = mergeById(buyIns, parsed.buyIns);
+    const newSessions = mergeSessions(sessions, parsed.sessions);
     hands = hands.concat(newHands); buyIns = buyIns.concat(newBuyIns);
-    await writeRecords({ hands: newHands, buyIns: newBuyIns });
+    const ids = new Set(newSessions.map((x) => x.id));
+    sessions = sessions.filter((x) => !ids.has(x.id)).concat(newSessions);
+    await writeRecords({ hands: newHands, buyIns: newBuyIns, sessions: newSessions });
     importMsg(`Added ${newHands.length} hands. Settings on this device were kept.${dropped}`);
   }
   $('file').value = '';
@@ -410,7 +502,7 @@ $('replace').addEventListener('click', () => doImport(true));
   if (Number.isInteger(saved) && saved >= MIN_BET && saved <= MAX_BET) bet = saved;
   db = await openDb();
   if (!db) saveBroken = true;
-  else { hands = await readAll('hands'); buyIns = await readAll('buyins'); }
+  else { hands = await readAll('hands'); buyIns = await readAll('buyins'); sessions = await readAll('sessions'); }
   round = loadRound();
   if (round) bet = round.bet;
   if (!round && balance() >= MIN_BET && bet > balance()) bet = Math.max(MIN_BET, Math.floor(balance()));

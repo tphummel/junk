@@ -107,8 +107,9 @@ export const heldMask = (held) => held.reduce((m, h, i) => (h ? m | (1 << i) : m
 export const cardName = (c) => RANKS[c % 13] + SUITS[Math.floor(c / 13)];
 
 /**
- * @typedef {{ id: string, at: number, offset: number, bet: number, dealt: number[], held: number,
- *   final: number[], rank: string, won: number }} Hand
+ * @typedef {{ id: string, at: number, offset: number, sessionId: string | null, bet: number, dealt: number[],
+ *   held: number, final: number[], rank: string, won: number }} Hand
+ * @typedef {{ id: string, at: number, offset: number, endedAt: number | null, updatedAt: number }} Session
  * @typedef {{ id: string, at: number, offset: number, amount: number }} BuyIn
  */
 
@@ -144,7 +145,9 @@ export function computeStats(hands, buyIns) {
   };
 }
 
-export const SCHEMA = 1;
+export const SCHEMA = 2;
+/** A hand dealt this long after the previous one starts a new session. */
+export const SESSION_GAP = 6 * 3600 * 1000;
 export const APP = 'video-poker';
 
 const isCard = (c) => Number.isInteger(c) && c >= 0 && c < 52;
@@ -159,8 +162,16 @@ function cleanHand(h) {
   if (held === null) return null;
   for (let i = 0; i < 5; i++) if (held & (1 << i) && h.dealt[i] !== h.final[i]) return null;
   const rank = evaluate(h.final);
-  return { id: h.id, at: h.at, offset: Number.isFinite(h.offset) ? h.offset : 0, bet: h.bet,
+  return { id: h.id, at: h.at, offset: Number.isFinite(h.offset) ? h.offset : 0,
+    sessionId: typeof h.sessionId === 'string' && h.sessionId ? h.sessionId : null, bet: h.bet,
     dealt: h.dealt.slice(), held, final: h.final.slice(), rank, won: payout(rank, h.bet) };
+}
+
+function cleanSession(x) {
+  if (!x || typeof x.id !== 'string' || !x.id || !Number.isFinite(x.at)) return null;
+  const endedAt = Number.isFinite(x.endedAt) && x.endedAt >= x.at ? x.endedAt : null;
+  return { id: x.id, at: x.at, offset: Number.isFinite(x.offset) ? x.offset : 0, endedAt,
+    updatedAt: Number.isFinite(x.updatedAt) ? x.updatedAt : (endedAt ?? x.at) };
 }
 
 function cleanBuyIn(b) {
@@ -169,14 +180,14 @@ function cleanBuyIn(b) {
   return { id: b.id, at: b.at, offset: Number.isFinite(b.offset) ? b.offset : 0, amount: b.amount };
 }
 
-/** Bring an older backup up to the current schema. Schema 1 is the first, so nothing to change yet. */
+/** Bring an older backup up to the current schema. Schema 1 had no sessions: its hands load with none. */
 function upgrade(data) { return data; }
 
 /**
  * Validate a backup file before anything is written. Throws a message fit to show the player.
  * Malformed records are dropped; payouts and hand ranks are recomputed from the cards.
  * @param {any} data parsed JSON
- * @returns {{ hands: Hand[], buyIns: BuyIn[], settings: { bet?: number }, dropped: number }}
+ * @returns {{ hands: Hand[], buyIns: BuyIn[], sessions: Session[], settings: { bet?: number }, dropped: number }}
  */
 export function parseBackup(data) {
   if (!data || typeof data !== 'object' || data.app !== APP) throw new Error('This file is not a video poker backup.');
@@ -185,11 +196,14 @@ export function parseBackup(data) {
   const d = upgrade(data);
   const rawHands = Array.isArray(d.hands) ? d.hands : [];
   const rawBuyIns = Array.isArray(d.buyins) ? d.buyins : [];
+  const rawSessions = Array.isArray(d.sessions) ? d.sessions : [];
+  const sessions = rawSessions.map(cleanSession).filter(Boolean);
   const hands = rawHands.map(cleanHand).filter(Boolean);
   const buyIns = rawBuyIns.map(cleanBuyIn).filter(Boolean);
   const bet = d.settings && Number.isInteger(d.settings.bet) && d.settings.bet >= MIN_BET && d.settings.bet <= MAX_BET
     ? d.settings.bet : undefined;
-  return { hands, buyIns, settings: { bet }, dropped: rawHands.length - hands.length + rawBuyIns.length - buyIns.length };
+  return { hands, buyIns, sessions, settings: { bet },
+    dropped: rawHands.length - hands.length + rawBuyIns.length - buyIns.length + rawSessions.length - sessions.length };
 }
 
 /** Merge by id: importing the same file twice adds nothing. Records never change once saved. */
@@ -198,11 +212,38 @@ export function mergeById(existing, incoming) {
   return incoming.filter((r) => !seen.has(r.id));
 }
 
+/** Sessions to write when merging: new ones, and ones the file has a later copy of. */
+export function mergeSessions(existing, incoming) {
+  const have = new Map(existing.map((r) => [r.id, r]));
+  return incoming.filter((r) => !have.has(r.id) || have.get(r.id).updatedAt < r.updatedAt);
+}
+
+/** The session still open, if any: the latest one that has not ended. @param {Session[]} sessions */
+export function activeSession(sessions) {
+  let best = null;
+  for (const s of sessions) if (s.endedAt === null && (!best || s.at > best.at)) best = s;
+  return best;
+}
+
+/** When a session last saw action: its latest hand, or its start. */
+export function lastActivity(session, hands) {
+  return hands.reduce((m, h) => (h.sessionId === session.id && h.at > m ? h.at : m), session.at);
+}
+
+/** Stats for one session, plus its dates. @param {Session} session @param {Hand[]} hands */
+export function sessionStats(session, hands) {
+  const mine = hands.filter((h) => h.sessionId === session.id);
+  const last = lastActivity(session, mine);
+  return { ...computeStats(mine, []), startedAt: session.at, endedAt: session.endedAt, lastAt: last,
+    ms: (session.endedAt ?? last) - session.at };
+}
+
 /** @param {Hand[]} hands CSV of every hand, as an optional extra beside the JSON backup. */
-export function toCsv(hands) {
-  const rows = [['time', 'bet', 'dealt', 'held', 'final', 'result', 'won']];
+export function toCsv(hands, sessions = []) {
+  const start = new Map(sessions.map((x) => [x.id, new Date(x.at).toISOString()]));
+  const rows = [['time', 'session', 'bet', 'dealt', 'held', 'final', 'result', 'won']];
   for (const h of [...hands].sort((a, b) => a.at - b.at)) {
-    rows.push([new Date(h.at).toISOString(), h.bet, h.dealt.map(cardName).join(' '),
+    rows.push([new Date(h.at).toISOString(), start.get(h.sessionId) || '', h.bet, h.dealt.map(cardName).join(' '),
       h.dealt.filter((_, i) => h.held & (1 << i)).map(cardName).join(' '),
       h.final.map(cardName).join(' '), handInfo(h.rank).name, h.won]);
   }

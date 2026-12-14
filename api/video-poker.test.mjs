@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   HANDS, EXPECTED, evaluate, payout, deal, draw, shuffledDeck, heldMask, computeStats, parseBackup,
-  mergeById, toCsv, cardName,
+  mergeById, mergeSessions, activeSession, sessionStats, toCsv, cardName,
 } from '../web/video-poker/game.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
@@ -134,7 +134,7 @@ test('parseBackup accepts a valid file and recomputes payouts', () => {
 
 test('parseBackup rejects the wrong app, newer schemas and held cards that changed', () => {
   assert.throws(() => parseBackup({ app: 'other', schema: 1 }), /not a video poker backup/);
-  assert.throws(() => parseBackup({ app: 'video-poker', schema: 2 }), /newer version/);
+  assert.throws(() => parseBackup({ app: 'video-poker', schema: 3 }), /newer version/);
   assert.throws(() => parseBackup(null), /not a video poker backup/);
   const cheat = rec('c', 1, 1, hand('2c 5d 8h Js Kc'), 0b00001, hand('Ac 5d 8h Js Kc'));
   assert.equal(parseBackup({ app: 'video-poker', schema: 1, hands: [cheat] }).hands.length, 0);
@@ -150,5 +150,49 @@ test('toCsv lists one row per hand, oldest first', () => {
   const h = rec('a', 0, 1, hand('Jc Jd 8h 4s 2c'), 0b00011, hand('Jc Jd 8h 4s 2c'));
   const lines = toCsv([h]).trim().split('\n');
   assert.equal(lines.length, 2);
-  assert.match(lines[1], /^1970-01-01T00:00:00.000Z,1,J♣ J♦ 8♥ 4♠ 2♣,J♣ J♦,J♣ J♦ 8♥ 4♠ 2♣,Jacks or better,1$/);
+  assert.match(lines[1], /^1970-01-01T00:00:00.000Z,,1,J♣ J♦ 8♥ 4♠ 2♣,J♣ J♦,J♣ J♦ 8♥ 4♠ 2♣,Jacks or better,1$/);
+});
+
+test('schema 1 backups still import, with hands in no session', () => {
+  const h = rec('a', 1, 1, hand('Jc Jd 8h 4s 2c'), 0b00011, hand('Jc Jd 8h 4s 2c'));
+  const out = parseBackup({ app: 'video-poker', schema: 1, hands: [h], buyins: [] });
+  assert.equal(out.hands[0].sessionId, null);
+  assert.deepEqual(out.sessions, []);
+});
+
+test('parseBackup keeps sessions and drops malformed ones', () => {
+  const out = parseBackup({ app: 'video-poker', schema: 2, sessions: [
+    { id: 's1', at: 10, offset: 0, endedAt: 20, updatedAt: 20 }, { id: 's2' }, { id: 's3', at: 5, endedAt: 1 },
+  ] });
+  assert.equal(out.sessions.length, 2);
+  assert.equal(out.sessions[1].endedAt, null, 'an end before the start is ignored');
+  assert.equal(out.dropped, 1);
+});
+
+test('mergeSessions takes new sessions and later copies only', () => {
+  const old = { id: 's', at: 1, offset: 0, endedAt: null, updatedAt: 5 };
+  assert.deepEqual(mergeSessions([old], [old]), []);
+  const later = { ...old, endedAt: 9, updatedAt: 9 };
+  assert.deepEqual(mergeSessions([old], [later]), [later]);
+  assert.deepEqual(mergeSessions([later], [old]), []);
+  assert.equal(mergeSessions([], [old]).length, 1);
+});
+
+test('activeSession is the latest one that has not ended', () => {
+  const a = { id: 'a', at: 1, offset: 0, endedAt: 2, updatedAt: 2 };
+  const b = { id: 'b', at: 3, offset: 0, endedAt: null, updatedAt: 3 };
+  const c = { id: 'c', at: 4, offset: 0, endedAt: null, updatedAt: 4 };
+  assert.equal(activeSession([a]), null);
+  assert.equal(activeSession([a, b, c]).id, 'c');
+});
+
+test('sessionStats counts only that session and measures its length', () => {
+  const s = { id: 's', at: 1000, offset: 0, endedAt: null, updatedAt: 1000 };
+  const h1 = { ...rec('a', 2000, 1, hand('2c 5d 8h Js Kc'), 0, hand('3c 5d 8h Js Kc')), sessionId: 's' };
+  const h2 = { ...rec('b', 5000, 2, hand('Jc Jd 8h 4s 2c'), 0b00011, hand('Jc Jd 8h 4s 2c')), sessionId: 's' };
+  const other = { ...rec('c', 9000, 5, hand('2c 5d 8h Js Kc'), 0, hand('3c 5d 8h Js Kc')), sessionId: 'x' };
+  const st = sessionStats(s, [h1, h2, other]);
+  assert.equal(st.hands, 2);
+  assert.equal(st.net, -1);
+  assert.equal(st.ms, 4000);
 });
