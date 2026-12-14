@@ -280,25 +280,36 @@ function interp(table, x) {
   return table[lo] + (table[hi] - table[lo]) * (x - lo);
 }
 
+/** Boxes a player is expected to write per remaining turn (the rest of the turns go to scratches, taken dice and bad rolls). */
+const WRITE_RATE = 0.55;
+
 /**
- * Estimated final score of a sheet: what it scores now plus a guess at how far each open expedition will still grow.
- * Growth is limited by the turns left and by how little room the highest number leaves.
+ * Estimated final score of a sheet: what it scores now plus a guess at how far each live expedition will still grow.
+ * The turns left give a budget of boxes shared by every expedition in progress (started, or doubled and waiting), so
+ * spreading thin or doubling an expedition that will never be finished both look as bad as they are. A high top number
+ * leaves little room to keep going.
  * @param {Sheet} sh @param {number} turnsLeft
  */
 export function estimate(sh, turnsLeft) {
-  const open = sh.cols.filter((c) => c.length && c.length < BOXES).length;
   let total = bonusScore(sh) + SHEET.artefacts[sh.artefacts];
   total += sh.dice >= BOXES ? 0 : SHEET.dice[sh.dice];
+  /** @type {number[]} */
+  const live = [];
   for (let c = 0; c < EXPEDITIONS.length; c++) {
     const n = sh.cols[c].length;
     const x = sh.circle[c] === "x" ? 2 : 1;
-    if (n === 0) {
-      total += sh.circle[c] === "x" ? SHEET.doubledEmpty * 2 + x * Math.max(0, turnsLeft * 0.25) * 8 : 0;
-      continue;
-    }
+    if (n === 0 && x === 1) continue;
+    if (n >= BOXES) total += SHEET.expedition[n] * x;
+    else live.push(c);
+  }
+  const share = (turnsLeft * WRITE_RATE) / Math.max(1, live.length);
+  for (const c of live) {
+    const n = sh.cols[c].length;
+    const x = sh.circle[c] === "x" ? 2 : 1;
     const room = (10 - lastNumber(sh, c) + 1) / 10;
-    const grow = Math.min(BOXES - n, (turnsLeft * 0.7 * room) / Math.max(1, open));
-    total += x * interp(SHEET.expedition, n + grow);
+    const grow = Math.min(BOXES - n, share * (0.4 + 0.6 * room), (11 - lastNumber(sh, c)) * 1.2);
+    const table = n === 0 ? [SHEET.doubledEmpty, ...SHEET.expedition.slice(1)] : SHEET.expedition;
+    total += x * interp(table, n + grow);
   }
   return total;
 }
