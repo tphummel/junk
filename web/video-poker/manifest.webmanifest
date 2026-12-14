@@ -1,0 +1,14 @@
+{
+  "name": "Jacks or Better",
+  "short_name": "Jacks or Better",
+  "description": "Video poker, 9/6 Jacks or Better, with stats",
+  "start_url": "/video-poker/",
+  "scope": "/video-poker/",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
