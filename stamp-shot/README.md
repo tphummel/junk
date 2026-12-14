@@ -7,6 +7,15 @@ A Mac menu bar app that screenshots through a postage-stamp-shaped frame.
 - Take a stamp with **⇧⌘7** (the next free number after macOS's own ⇧⌘3/4/5/6 screenshot shortcuts; not configurable yet), from the menu bar icon, by double-clicking the paper border, or from the stamp's right-click menu.
 - Settings: open at login, turn saving on or off, and choose the folder (default `~/Pictures/Stamps`). Files are named `stamp-YYYY-MM-DD-HHMMSS.png`.
 
+## Download
+
+Every push to `main` that touches this folder publishes a GitHub release with a universal (Apple silicon and Intel) `StampShot-macos.zip` and its `SHA256SUMS`:
+
+- `stamp-shot-<short-sha>` is immutable, one per commit.
+- `stamp-shot-latest` is a prerelease recreated on every such push.
+
+The app is not signed with a developer certificate or notarized, so macOS blocks the first launch. Unzip it, move `StampShot.app` to Applications, then right-click it, choose Open, and confirm. Or run `xattr -dr com.apple.quarantine /Applications/StampShot.app` once. Because each build has a different ad-hoc signature, macOS may ask for Screen Recording permission again after you update.
+
 ## Build
 
 Needs macOS 14 or later and the Swift toolchain (Xcode or Command Line Tools).
