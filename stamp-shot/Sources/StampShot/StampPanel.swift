@@ -2,9 +2,15 @@ import AppKit
 
 /// The draggable, fixed-size stamp frame that floats above everything.
 /// Everything inside the outline is captured. The tinted band around the edge
-/// can be grabbed to move it; the middle is transparent.
+/// can be grabbed to move it; the middle is transparent. While it shows, Space
+/// takes the stamp and Escape clears the frame.
 final class StampPanel: NSPanel {
-    init(onTake: @escaping () -> Void) {
+    private let onTake: () -> Void
+    private let onCancel: () -> Void
+
+    init(onTake: @escaping () -> Void, onCancel: @escaping () -> Void) {
+        self.onTake = onTake
+        self.onCancel = onCancel
         super.init(contentRect: NSRect(origin: .zero, size: Stamp.size),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
@@ -23,15 +29,17 @@ final class StampPanel: NSPanel {
         ) { [weak self] _ in self?.savePosition() }
     }
 
-    override var canBecomeKey: Bool { false }
+    // Key, so Space and Escape reach it, without making Stamp Shot the active app.
+    override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    /// A quick dip in opacity as shutter feedback.
-    func flash() {
-        alphaValue = 0.3
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.25
-            animator().alphaValue = 1
+    override func keyDown(with event: NSEvent) {
+        switch FrameKey.action(keyCode: event.keyCode,
+                               modifiers: event.modifierFlags.intersection(.deviceIndependentFlagsMask),
+                               isRepeat: event.isARepeat) {
+        case .take: onTake()
+        case .cancel: onCancel()
+        case nil: break // other keys do nothing, and don't beep
         }
     }
 

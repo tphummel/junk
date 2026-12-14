@@ -2,9 +2,11 @@
 
 A Mac menu bar app that screenshots through a postage-stamp-shaped frame.
 
-- A fixed-size, portrait stamp (144 x 180 pt) floats over your screen. Drag it by the tinted band around its edge; it can't be resized. It remembers where you left it.
-- **Take Stamp** captures everything inside the outline, edge to edge, and puts a perforated-edge PNG with transparent corners on the clipboard, and optionally saves it to a folder.
-- Take a stamp with **⇧⌘7** (the next free number after macOS's own ⇧⌘3/4/5/6 screenshot shortcuts; not configurable yet), from the menu bar icon, by double-clicking the edge band, or from the stamp's right-click menu.
+- A fixed-size, portrait stamp (144 x 180 pt) frame can't be resized. It stays hidden until you ask for it.
+- Press **⇧⌘7** (the next free number after macOS's own ⇧⌘3/4/5/6 screenshot shortcuts; not configurable yet) to show the frame. Drag it by the tinted band around its edge to position it; it reappears where you left it.
+- Press **Space** to take the stamp: everything inside the outline is captured, edge to edge, as a perforated-edge PNG with transparent corners on the clipboard, and optionally saved to a folder. The frame then clears.
+- Press **Esc** to clear the frame without taking a stamp.
+- The menu bar icon has the same actions (Show or Hide Stamp, Take Stamp), and double-clicking the edge band or right-clicking it also takes the stamp.
 - Settings: open at login, turn saving on or off, and choose the folder (default `~/Pictures/Stamps`). Files are named `stamp-YYYY-MM-DD-HHMMSS.png`.
 
 ## Metadata
