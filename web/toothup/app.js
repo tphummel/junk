@@ -257,7 +257,12 @@ function renderBrush() {
   const idx = (q, surface) => q * 2 + (surface === "lingual" ? 1 : 0);
   mouth.querySelectorAll("g[data-q]").forEach((el) => {
     const q = Number(el.dataset.q);
-    el.classList.toggle("active", live && STEPS[cur]?.quadrant === q);
+    const active = live && STEPS[cur]?.quadrant === q;
+    el.classList.toggle("active", active);
+    // Progress through this quadrant's two steps (facial then lingual), 0 to 1.
+    const frac = live ? 1 - run.left / STEPS[cur].seconds : 0;
+    if (active) el.style.setProperty("--p", String(Math.min(1, Math.max(0, (cur - q * 2 + frac) / 2))));
+    else el.style.removeProperty("--p");
     el.classList.toggle("done", live && cur >= idx(q, "lingual") + 1);
   });
   mouth.querySelectorAll(".guide").forEach((el) => {
