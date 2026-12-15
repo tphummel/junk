@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Jacks or Better</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2D7AD2 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #2C77CE;
+      --support: #5B799C;
+      --accent:  #D22D4A;
+      --bg: #FFFFFF;
+      --surface: #F2F6FB;
+      --line: #D3DDEA;
+      --text: #121A26;
+      --muted: #4B5A6E;
+      --red: #B3261E;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #317DD3;
+        --support: #617EA2;
+        --accent:  #D84861;
+        --bg: #111111;
+        --surface: #1B2028;
+        --line: #333D4A;
+        --text: #EAF0F7;
+        --muted: #A9B6C7;
+        --red: #FF8F86;
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    .wrap { max-width: 40rem; margin: 0 auto; padding: 0 1rem 4rem; }
+    header { padding: 1.25rem 0 0.25rem; }
+    h1 { font-size: 1.9rem; margin: 0; letter-spacing: -0.02em; color: var(--primary); }
+    h2 { font-size: 1.1rem; margin: 2rem 0 0.5rem; color: var(--primary); }
+    .sub, .muted { color: var(--muted); }
+    .sub { margin: 0.1rem 0 0; }
+    a { color: var(--primary); }
+    button, input[type=file] { font: inherit; color: var(--text); }
+    button { background: var(--surface); border: 1px solid var(--support); border-radius: 0.6rem; padding: 0.55rem 0.9rem; cursor: pointer; min-height: 2.75rem; }
+    button:hover:not(:disabled) { border-color: var(--primary); }
+    button:disabled { opacity: 0.55; cursor: default; }
+    .seg button[aria-pressed=true]:disabled { opacity: 1; }
+    button:focus-visible, input:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+    button.main { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; min-width: 8rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    .grow { flex: 1; }
+
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: 0.25rem 0.4rem; text-align: right; border-bottom: 1px solid var(--line); }
+    th:first-child, td:first-child { text-align: left; }
+    thead th { font-weight: 600; color: var(--muted); }
+    #pay { font-size: 0.9rem; margin-top: 1rem; }
+    #pay td.bet, #pay th.bet { background: var(--surface); font-weight: 700; }
+    #pay tr.won td { background: var(--primary); color: var(--bg); font-weight: 700; }
+
+    #cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; margin: 1rem 0 0.25rem; }
+    .slot { display: flex; flex-direction: column; gap: 0.3rem; }
+    .card { aspect-ratio: 5 / 7; width: 100%; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: var(--surface); border: 2px solid var(--line); border-radius: 0.7rem; font-weight: 700; line-height: 1;
+      font-size: clamp(1.4rem, 7vw, 2.4rem); }
+    .card .s { font-size: 1.15em; }
+    .card.red { color: var(--red); }
+    .card.empty { border-style: dashed; }
+    .slot.held .card { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
+    .tag { text-align: center; font-size: 0.85rem; min-height: 1.3rem; color: var(--primary); font-weight: 700; }
+
+    #msg { min-height: 1.6rem; margin: 0.5rem 0; font-weight: 600; }
+    #msg.loss { color: var(--muted); font-weight: 400; }
+    .seg { display: inline-flex; border: 1px solid var(--support); border-radius: 0.6rem; overflow: hidden; }
+    .seg button { border: 0; border-radius: 0; background: transparent; min-width: 2.75rem; padding: 0.55rem 0.7rem; }
+    .seg button[aria-pressed=true] { background: var(--primary); color: var(--bg); font-weight: 700; }
+    .money { font-variant-numeric: tabular-nums; font-weight: 700; }
+    #balance { font-size: 1.3rem; }
+    .bar { justify-content: space-between; margin-top: 0.75rem; }
+
+    dl.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.75rem 1rem; margin: 0; }
+    dl.facts div { border-top: 1px solid var(--line); padding-top: 0.35rem; }
+    dl.facts dt { color: var(--muted); font-size: 0.9rem; }
+    dl.facts dd { margin: 0; font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    #dist { margin-top: 1rem; }
+    .pos { color: var(--text); }
+    ol#sessions { list-style: none; margin: 0; padding: 0; }
+    #sessions button { display: flex; width: 100%; gap: 0.75rem; justify-content: space-between; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font-variant-numeric: tabular-nums; }
+    #sessions button[aria-pressed=true] { background: var(--surface); box-shadow: inset 4px 0 0 var(--primary); }
+    #sessions .net { font-weight: 700; white-space: nowrap; }
+    ol#history { list-style: none; margin: 0; padding: 0; }
+    #history li { display: flex; gap: 0.75rem; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    #history .r { color: var(--red); }
+    #history .when { color: var(--muted); font-size: 0.85rem; }
+    #history .net { font-weight: 700; white-space: nowrap; }
+
+    .banner { border-left: 4px solid var(--accent); padding: 0.5rem 0.75rem; margin: 1rem 0; background: var(--surface); }
+    .banner p { margin: 0 0 0.5rem; }
+    #note { margin: 0.5rem 0 0; min-height: 1.5rem; }
+    #note.err { color: var(--accent); font-weight: 600; }
+    #importMsg.err { color: var(--accent); font-weight: 600; }
+    small#version { display: block; margin-top: 2.5rem; color: var(--muted); }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/video-poker/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/video-poker/apple-touch-icon.png">
+  <link rel="manifest" href="/video-poker/manifest.webmanifest">
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>Jacks or Better <span aria-hidden="true">🃏</span></h1>
+    <p class="sub">9/6 paytable, $1 a coin, bet 1 to 5 coins</p>
+  </header>
+
+  <div id="banner" class="banner" hidden>
+    <p id="bannerText"></p>
+    <div class="row">
+      <button id="bannerExport" type="button">Export</button>
+      <button id="bannerLater" type="button">Remind me tomorrow</button>
+    </div>
+  </div>
+
+  <table id="pay">
+    <thead><tr><th scope="col">Hand</th><th scope="col">$1</th><th scope="col">$2</th><th scope="col">$3</th><th scope="col">$4</th><th scope="col">$5</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <div id="cards" role="group" aria-label="Your hand"></div>
+  <p id="msg" role="status" aria-live="polite"></p>
+
+  <div class="row">
+    <button id="main" class="main" type="button" aria-keyshortcuts="D" title="Deal (D)">Deal</button>
+    <button id="max" type="button">Bet $5 and deal</button>
+    <button id="buyin" type="button" hidden>Add $100</button>
+  </div>
+
+  <div class="row bar">
+    <div class="row">
+      <span class="muted" id="betLabel">Bet</span>
+      <div class="seg" role="group" aria-labelledby="betLabel" id="bets"></div>
+    </div>
+    <div>Balance <span id="balance" class="money">$0</span></div>
+  </div>
+  <p id="note" class="muted" role="status"></p>
+
+  <h2>Stats</h2>
+  <div class="row">
+    <div class="seg" role="group" aria-label="Stats for">
+      <button id="scopeSession" type="button" aria-pressed="true">Session</button>
+      <button id="scopeAll" type="button" aria-pressed="false">All time</button>
+    </div>
+    <button id="endSession" type="button">End session</button>
+  </div>
+  <p id="scopeLabel" class="muted"></p>
+  <dl class="facts" id="facts"></dl>
+  <table id="dist">
+    <thead><tr><th scope="col">Hand</th><th scope="col">Count</th><th scope="col">Share</th><th scope="col">Expected</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>Sessions</h2>
+  <ol id="sessions"></ol>
+  <p id="sessionsEmpty" class="muted">No sessions yet.</p>
+
+  <h2>Recent hands</h2>
+  <ol id="history"></ol>
+  <p id="historyEmpty" class="muted">No hands yet. Add $100 and deal.</p>
+
+  <h2>Backup</h2>
+  <p class="muted" id="lastBackup"></p>
+  <div class="row">
+    <button id="export" type="button">Export</button>
+    <button id="share" type="button" hidden>Share</button>
+  </div>
+  <p class="muted">Hands and balance stay on this device. Export to move them to another one.</p>
+  <div class="row">
+    <input id="file" type="file" accept="application/json,.json" aria-label="Backup file">
+    <button id="merge" type="button">Merge</button>
+    <button id="replace" type="button">Replace</button>
+  </div>
+  <p id="importMsg" class="muted" role="status"></p>
+
+  <small id="version">2026-12-15T07:59:02Z</small>
+</main>
+<script type="module" src="/video-poker/app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => {
+      navigator.serviceWorker.register('/video-poker/sw.js', { scope: '/video-poker/' }).catch(() => {});
+    });
+  }
+</script>
+</body>
+</html>
