@@ -162,9 +162,15 @@
   <dialog id="taxDlg">
     <form id="taxForm" method="dialog">
       <h2>Income tax</h2>
-      <p class="muted" style="margin:0">Pay $200 or 10% of your total worth, whichever is less. Worth is your cash, the printed price of every property (mortgaged or not) and what your improvements cost to build.</p>
+      <p class="muted" style="margin:0">Pay 10% of your total worth or a flat $200. Worth is your cash, the printed price of every property (mortgaged or not) and what your developments cost to build. Enter your cash, then choose.</p>
       <label>Cash on hand <input id="taxCash" class="mon-input" type="number" min="0" step="1" placeholder="0" inputmode="numeric"></label>
       <div id="taxPreview" role="status"></div>
+      <fieldset class="editions">
+        <legend>Your choice</legend>
+        <label class="opt"><input type="radio" name="taxChoice" value="percent"> <span><b>Pay 10% of total worth</b><br><span class="muted" id="taxPercent"></span></span></label>
+        <label class="opt"><input type="radio" name="taxChoice" value="flat"> <span><b>Pay flat $200</b></span></label>
+      </fieldset>
+      <div id="taxOwed" role="status" style="font-weight:700"></div>
       <div class="row"><button class="mon-button mon-button--paper" value="close">Close</button></div>
     </form>
   </dialog>
@@ -247,7 +253,7 @@
   </details>
   </div>
 
-  <small id="version">2026-12-15T03:45:05Z</small>
+  <small id="version">2026-12-15T04:52:43Z</small>
 
   <script type="module">
     import { reportFileName, reportHtml } from './report.js';
@@ -643,15 +649,18 @@
       rdlg.close(); say(plan.card + ' repairs paid: ' + money(plan.total) + ' across ' + plan.lines.length + (plan.lines.length === 1 ? ' property.' : ' properties.')); save(); render();
     });
 
-    // --- income tax: 10% of total worth, or $200 if that is less ---
+    // --- income tax: you choose 10% of total worth or a flat $200 ---
     const idlg = $('taxDlg');
     function previewTax() {
       const t = planIncomeTax(game(), $('taxCash').value);
-      $('taxPreview').textContent = 'Cash ' + money(t.cash) + '\nProperties (printed price) ' + money(t.properties) + '\nImprovements (cost) ' + money(t.buildings)
-        + '\nTotal worth ' + money(t.worth) + '\n\n10% of worth: ' + money(t.percent) + '\nFlat: ' + money(t.flat) + '\nPay ' + money(t.owed) + (t.percent < t.flat ? ' (10%)' : ' (flat)');
+      $('taxPreview').textContent = 'Cash ' + money(t.cash) + '\nProperties (printed price) ' + money(t.properties) + '\nDevelopments (cost to build) ' + money(t.buildings) + '\nTotal worth ' + money(t.worth);
+      $('taxPercent').textContent = '10% of ' + money(t.worth) + ' = ' + money(t.percent);
+      const c = $('taxForm').elements.taxChoice.value;
+      $('taxOwed').textContent = c ? 'You pay ' + money(c === 'percent' ? t.percent : t.flat) : 'Choose an option.';
     }
-    $('incomeTax').addEventListener('click', () => { if (!game()) return; previewTax(); idlg.showModal(); });
+    $('incomeTax').addEventListener('click', () => { if (!game()) return; $('taxForm').elements.taxChoice.value = ''; previewTax(); idlg.showModal(); });
     $('taxCash').addEventListener('input', previewTax);
+    $('taxForm').addEventListener('change', previewTax);
 
     function downloadText(name, text, type) {
       const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });

@@ -648,9 +648,10 @@ test("in Mega a group can be developed with all but one deed owned", () => {
 });
 
 import { planIncomeTax as _planIncomeTax } from "../web/monopoly-asset-manager/tracker.js";
-test("income tax is 10% of worth, capped at $200", () => {
+test("income tax offers 10% of worth and the flat $200", () => {
   const g = { properties: [{ price: 60, level: 2, houseCost: 50 }, { price: 100, level: 0, houseCost: 50 }] };
   assert.equal(_planIncomeTax(g, 0).worth, 260);
-  assert.equal(_planIncomeTax(g, 0).owed, 26);
-  assert.equal(_planIncomeTax(g, 5000).owed, 200);
+  assert.equal(_planIncomeTax(g, 0).percent, 26);
+  assert.equal(_planIncomeTax(g, 5000).percent, 526);
+  assert.equal(_planIncomeTax(g, 0).flat, 200);
 });
