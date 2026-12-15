@@ -61,6 +61,10 @@
       text-align: center;
     }
     .drop p { margin: 0; font-size: 1.25rem; }
+    /* Only on touch screens, where there is no Cmd+V. */
+    .pastebox { display: none; padding: 1rem 1.25rem; border: 2px dashed var(--support); border-radius: 8px; color: var(--support); user-select: text; -webkit-user-select: text; }
+    .pastebox:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    @media (pointer: coarse) { .pastebox { display: block; } }
     /* A file is being dragged over the page. */
     body.over .drop, body.over .stage { outline: 3px solid var(--accent); outline-offset: 4px; }
 
@@ -98,6 +102,7 @@
     <p>Drop or paste an image here</p>
     <button id="choose" type="button">Choose image</button>
     <button class="paste quiet" type="button">Paste image</button>
+    <div id="pastebox" class="pastebox" contenteditable="true" inputmode="none" role="textbox" aria-label="Paste an image here" spellcheck="false" autocapitalize="off" autocorrect="off">Touch and hold here, then choose Paste</div>
   </section>
 
   <section id="editor" hidden>
@@ -125,7 +130,7 @@
 
   <script type="module" src="/stamp-shot/app.js"></script>
 
-  <small id="version">2026-12-15T08:06:07Z</small>
+  <small id="version">2026-12-15T08:41:43Z</small>
   <script>
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {
