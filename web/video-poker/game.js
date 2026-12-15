@@ -176,7 +176,8 @@ function cleanCoach(c) {
   if (!c || typeof c.ok !== 'boolean' || !Number.isInteger(c.best) || c.best < 0 || c.best > 31) return {};
   if (typeof c.play !== 'string' || !c.play || c.play.length > 40) return {};
   const mine = typeof c.mine === 'string' && c.mine.length <= 40 ? c.mine : null;
-  return { coach: { ok: c.ok, best: c.best, play: c.play, mine } };
+  const alt = typeof c.alt === 'string' && c.alt && c.alt.length <= 40 ? { alt: c.alt } : {};
+  return { coach: { ok: c.ok, best: c.best, play: c.play, mine, ...alt } };
 }
 
 function cleanSession(x) {

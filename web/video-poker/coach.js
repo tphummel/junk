@@ -210,7 +210,7 @@ const NEAR = 0.03;
  * a whisker of it, the exact return of both decides, which covers the footnoted exceptions
  * (penalty cards that flip a close call).
  * @param {number[]} hand five dealt cards @param {boolean[]} held
- * @returns {{ ok: boolean, best: number, play: string, mine: string | null }}
+ * @returns {{ ok: boolean, best: number, play: string, mine: string | null, alt?: string }}
  */
 export function judge(hand, held) {
   const plays = listPlays(hand);
@@ -221,16 +221,19 @@ export function judge(hand, held) {
   // Plays within a whisker of the top one can swap places depending on penalty cards: score them exactly.
   const near = plays.filter((p) => p.key && p.mask !== 0 && p.value >= top.value - NEAR);
   if (mine.key && mask !== 0 && mine.value >= top.value - CLOSE && !near.includes(mine)) near.push(mine);
+  // The list is the strategy to learn. Where penalty cards make a lower play slightly better, that is an
+  // exception: playing it is never marked wrong, and the hand is flagged so the coach can point it out.
+  let alt = null;
+  let exactBest = null;
   if (near.length > 1 && top.mask !== 0) {
     const scored = near.map((p) => ({ ...p, ev: exactReturn(hand, p.mask) }));
-    let best = scored[0];
-    for (const p of scored) if (p.ev > best.ev + 1e-9) best = p;
-    const me = scored.find((p) => p.mask === mask);
-    if (me && me.ev >= best.ev - 1e-9) return { ok: true, best: mask, play: me.key, mine: me.key };
-    return { ok: false, best: best.mask, play: best.key, mine: mine.key };
+    exactBest = scored[0];
+    for (const p of scored) if (p.ev > exactBest.ev + 1e-9) exactBest = p;
+    if (exactBest.value < top.value - 1e-9) alt = exactBest.key;
   }
-  if (mine.value >= top.value - 1e-9) return { ok: true, best: mask, play: mine.key, mine: mine.key };
-  return { ok: false, best: top.mask, play: top.key, mine: mine.key };
+  if (mine.value >= top.value - 1e-9) return { ok: true, best: mask, play: mine.key, mine: mine.key, ...(alt ? { alt } : {}) };
+  if (alt && mask === exactBest.mask) return { ok: true, best: mask, play: mine.key, mine: mine.key, alt };
+  return { ok: false, best: top.mask, play: top.key, mine: mine.key, ...(alt ? { alt } : {}) };
 }
 
 /** The held cards of a mask, as a readable list like "A♠ K♠ Q♠". */
@@ -255,6 +258,7 @@ export function coachStats(hands) {
     }
   }
   const misses = [...missed].map(([play, count]) => ({ play, count })).sort((a, b) => b.count - a.count);
-  return { decisions: coached.length, right, wrong: coached.length - right, longest, misses,
+  const exceptions = coached.filter((h) => h.coach.alt).length;
+  return { decisions: coached.length, right, exceptions, wrong: coached.length - right, longest, misses,
     accuracy: coached.length ? right / coached.length * 100 : null };
 }

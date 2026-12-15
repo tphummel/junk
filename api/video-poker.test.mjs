@@ -409,10 +409,16 @@ test('judge: right and wrong holds on clear hands', () => {
   assert.equal(judge(hand('2c 5d 8h 9s Kc'), held(0)).ok, false);
 });
 
-test('judge settles a footnoted close call by exact return', () => {
+test('judge grades by the list and only flags a footnoted exception', () => {
   const dealt = hand('6d 2h Kc Jh Th');
-  assert.equal(judge(dealt, heldFromMask(0b01100)).ok, true, 'K J unsuited beats suited J 10 with a flush penalty card');
-  assert.equal(judge(dealt, heldFromMask(0b11000)).ok, false);
+  const usual = judge(dealt, heldFromMask(0b11000));
+  assert.equal(usual.ok, true, 'the listed play is right');
+  assert.equal(usual.alt, 'kingOff', 'and the exception is pointed out');
+  const exception = judge(dealt, heldFromMask(0b01100));
+  assert.equal(exception.ok, true, 'the exception play is never marked wrong');
+  assert.equal(exception.alt, 'kingOff');
+  assert.equal(judge(dealt, heldFromMask(0b00001)).ok, false);
+  assert.equal(judge(hand('Jh Jd 8h 4s 2c'), heldFromMask(0b00011)).alt, undefined, 'ordinary hands carry no exception');
 });
 
 test('exactReturn matches known averages', () => {

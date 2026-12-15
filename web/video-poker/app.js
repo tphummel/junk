@@ -264,9 +264,11 @@ function renderMessage() {
 function coachSays(hand) {
   const c = hand.coach;
   const name = playInfo(c.play).name;
-  if (c.ok) return `Right play: ${name.toLowerCase()}.`;
   const keep = describeHold(hand.dealt, c.best, cardName);
-  return `Better play: hold ${keep} (${name.toLowerCase()}).`;
+  const said = c.ok ? `Right play: ${name.toLowerCase()}.` : `Better play: hold ${keep} (${name.toLowerCase()}).`;
+  if (!c.alt) return said;
+  // A rare exception: the strategy list is what to learn, and this is only a note.
+  return `${said} Rare exception: on these cards ${playInfo(c.alt).name.toLowerCase()} is slightly better than the list play.`;
 }
 
 const when = (ms) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -328,6 +330,7 @@ function renderStats() {
   if (co.decisions) {
     facts.push(['Coached hands', co.decisions.toLocaleString()], ['Right plays', co.right.toLocaleString()],
       ['Accuracy', co.accuracy.toFixed(1) + '%'], ['Longest right run', co.longest.toLocaleString()]);
+    if (co.exceptions) facts.push(['Exception hands', co.exceptions.toLocaleString()]);
   }
   const dl = $('facts');
   dl.replaceChildren();
