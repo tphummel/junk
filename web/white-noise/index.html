@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>white noise</title>
+  <meta name="description" content="Steady white, pink and brown noise that keeps playing for hours, with a sleep timer and listening totals.">
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2D64D2 cw */
+      /* >= 4.5:1 on #F6F8FC (light) and #0E1118 (dark) */
+      --primary: #2D64D2;
+      --support: #5D729E;
+      --accent:  #D22D34;
+      --bg: #F6F8FC;
+      --text: #1A1F2B;
+      --on-primary: #FFFFFF;
+      --rule: #C9D1E2;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #4979D8;
+        --support: #677CA6;
+        --accent:  #D84A50;
+        --bg: #0E1118;
+        --text: #E6EAF2;
+        --on-primary: #0E1118;
+        --rule: #2A3142;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 34rem; margin: 0 auto; padding: 1.25rem 1.25rem 2rem; }
+    header { display: flex; align-items: center; gap: .6rem; margin-bottom: 1.5rem; }
+    header span { font-size: 1.6rem; line-height: 1; }
+    h1 { margin: 0; font-size: 1.5rem; color: var(--primary); }
+    h2 { margin: 2.25rem 0 .75rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: 1.15rem; color: var(--primary); }
+    button, select, input[type=range] { font: inherit; }
+    button { min-height: 2.75rem; padding: 0 1.1rem; border: 1px solid var(--primary); border-radius: .4rem; background: transparent; color: var(--primary); cursor: pointer; }
+    button.main { background: var(--primary); color: var(--on-primary); }
+    button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    #play { width: 100%; min-height: 4.5rem; font-size: 1.5rem; font-weight: 600; }
+    fieldset { margin: 1.5rem 0 0; padding: 0; border: 0; }
+    legend { padding: 0; margin-bottom: .25rem; font-weight: 600; }
+    .choice { display: flex; gap: .75rem; align-items: baseline; padding: .55rem 0; border-bottom: 1px solid var(--rule); cursor: pointer; }
+    .choice input { accent-color: var(--primary); width: 1.1rem; height: 1.1rem; }
+    .choice small, .muted { color: var(--support); }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1.1rem; }
+    .row input[type=range] { flex: 1; max-width: 16rem; accent-color: var(--primary); }
+    select { min-height: 2.5rem; padding: 0 .5rem; border: 1px solid var(--support); border-radius: .4rem; background: var(--bg); color: var(--text); }
+    #remaining { margin-top: .4rem; text-align: right; font-variant-numeric: tabular-nums; }
+    dl { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; margin: 0; }
+    dt { color: var(--support); }
+    dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+    h3 { margin: 1.5rem 0 .5rem; font-size: 1rem; }
+    ul.days { list-style: none; margin: 0; padding: 0; }
+    ul.days li { display: grid; grid-template-columns: 4.5rem 1fr 4.5rem; align-items: center; gap: .6rem; padding: .15rem 0; font-variant-numeric: tabular-nums; }
+    ul.days .track { height: .7rem; }
+    ul.days .bar { display: block; height: 100%; min-width: 0; background: var(--primary); border-radius: 2px; }
+    ul.days li.today .bar { background: var(--accent); }
+    ul.days .val { text-align: right; color: var(--support); }
+    .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin: .75rem 0; }
+    #banner, #importPanel { margin: 0 0 1.25rem; padding: .75rem 0; border-top: 2px solid var(--accent); border-bottom: 1px solid var(--rule); }
+    #importPanel { margin-top: 1rem; }
+    #banner p, #importPanel p { margin: 0 0 .25rem; }
+    #msg { min-height: 1.5rem; margin: .75rem 0 0; color: var(--accent); }
+    #msg.ok { color: var(--text); }
+    .drop { outline: 2px dashed var(--primary); outline-offset: 6px; }
+    #version { display: block; margin-top: 2.5rem; color: var(--support); }
+    [hidden] { display: none !important; }
+  </style>
+  <meta name="theme-color" content="#0E1118">
+  <link rel="icon" href="/white-noise/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/white-noise/apple-touch-icon.png">
+  <link rel="manifest" href="/white-noise/manifest.webmanifest">
+</head>
+<body>
+<main>
+  <header><span aria-hidden="true">🌊</span><h1>White noise</h1></header>
+
+  <div id="banner" hidden>
+    <p id="bannerText"></p>
+    <div class="actions">
+      <button type="button" id="bannerExport" class="main">Export</button>
+      <button type="button" id="bannerLater">Remind me tomorrow</button>
+    </div>
+  </div>
+
+  <button type="button" id="play" class="main">Play</button>
+  <p id="msg" role="status"></p>
+
+  <fieldset id="sounds"><legend>Sound</legend></fieldset>
+
+  <div class="row" id="volumeRow" hidden>
+    <label for="volume">Volume</label>
+    <input type="range" id="volume" min="0" max="1" step="0.01">
+  </div>
+
+  <div class="row">
+    <label for="timer">Stop after</label>
+    <select id="timer"></select>
+  </div>
+  <div id="remaining" class="muted" hidden></div>
+
+  <h2>Listening</h2>
+  <p id="empty" class="muted">No listening yet. Press Play and your time shows up here.</p>
+  <div id="stats" hidden>
+    <dl id="totals"></dl>
+    <h3>By sound</h3>
+    <dl id="types"></dl>
+    <h3>Last 14 days</h3>
+    <ul class="days" id="days"></ul>
+  </div>
+
+  <section id="backup">
+    <h2>Backup</h2>
+    <div class="actions">
+      <button type="button" id="export" class="main">Export</button>
+      <button type="button" id="share" hidden>Share</button>
+      <button type="button" id="import">Import</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </div>
+    <p class="muted" id="lastBackup"></p>
+    <p class="muted">Data stays on this device. Drop a backup file here to import it.</p>
+    <div id="importPanel" hidden>
+      <p id="importText"></p>
+      <p class="muted" id="replaceNote"></p>
+      <div class="actions">
+        <button type="button" id="merge" class="main">Merge</button>
+        <button type="button" id="replace">Replace</button>
+        <button type="button" id="exportFirst">Export current first</button>
+        <button type="button" id="cancel">Cancel</button>
+      </div>
+    </div>
+  </section>
+
+  <audio id="audio" loop preload="auto"></audio>
+  <small id="version">2026-12-15T06:29:54Z</small>
+</main>
+<script type="module" src="/white-noise/app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => {
+      navigator.serviceWorker.register('/white-noise/sw.js', { scope: '/white-noise/' }).catch(() => {});
+    });
+  }
+</script>
+</body>
+</html>
