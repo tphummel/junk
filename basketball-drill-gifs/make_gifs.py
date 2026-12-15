@@ -451,77 +451,25 @@ def line_slots(x, y, n=3, dx=-3.8):
     return [(x + dx * i, y) for i in range(n)]
 
 
-def make_lines(spec):
-    P = {}
-    for name, slots in spec.items():
-        for i, s in enumerate(slots):
-            P[f"{name}{i}"] = Mover(*s)
-    return P
-
-
 def settle(P, lines, slots, t0, t1):
+    """Step line members up into their slots, starting once each is free to move."""
     for name, members in lines.items():
         for i, n in enumerate(members):
             x, y = slots[name][i]
-            cx, cy = P[n].pos(t0)
+            cx, cy = P[n].pos(max(t0, P[n].keys[-1][0]))
             if abs(cx - x) > 0.01 or abs(cy - y) > 0.01:
-                P[n].go(t0, t1, x, y)
+                start = max(t0, P[n].keys[-1][0])
+                P[n].go(start, max(t1, start + 0.5), x, y)
 
 
-def layup_run(kind):
-    S = line_slots(68, 40)
-    R = line_slots(68, 10)
-    slots = {"S": S, "R": R}
-    P = {}
-    lines = {"S": [], "R": []}
-    for i, s in enumerate(S):
-        P[f"s{i}"] = Mover(*s); lines["S"].append(f"s{i}")
-    for i, s in enumerate(R):
-        P[f"r{i}"] = Mover(*s); lines["R"].append(f"r{i}")
-    corner = (86, 45)
-    if kind == "corner":
-        P["c0"] = Mover(*corner)
-        cplayer = "c0"
-    ball = Ball(lines["S"][0])
-    T = 5.0 if kind == "corner" else 4.4
-    reps = 2
-    for rep in range(reps):
-        t0 = rep * T
-        s = lines["S"].pop(0)
-        r = lines["R"].pop(0)
-        s2 = lines["S"][0]
-        # shooter dribbles in and lays it up
-        P[s].go(t0, t0 + 1.0, 80, 31, False)
-        P[s].go(t0 + 1.0, t0 + 1.5, 87.3, 27.3, False)
-        ball.pass_to(t0 + 1.3, t0 + 1.65, s, HOOP)
-        P[s].go(t0 + 1.5, t0 + 3.6, R[-1][0], R[-1][1], True)
-        # rebounder gets the ball
-        P[r].go(t0 + 0.8, t0 + 1.9, 85.4, 21.8, True)
-        ball.pass_to(t0 + 1.65, t0 + 2.0, HOOP, r)
-        lines["R"].append(s)
-        if kind == "standard":
-            ball.pass_to(t0 + 2.3, t0 + 2.8, r, s2)
-            P[r].go(t0 + 2.8, t0 + 4.3, S[-1][0], S[-1][1], True)
-            lines["S"].append(r)
-        else:
-            c = cplayer
-            ball.pass_to(t0 + 2.2, t0 + 2.6, r, c)
-            ball.pass_to(t0 + 2.9, t0 + 3.4, c, s2)
-            P[c].go(t0 + 3.4, t0 + 4.9, S[-1][0], S[-1][1], True)
-            P[r].go(t0 + 2.6, t0 + 4.4, corner[0], corner[1], True)
-            lines["S"].append(c)
-            cplayer = r
-        settle(P, {"S": lines["S"][:2], "R": lines["R"][:2]}, slots, t0 + 1.6, t0 + 2.4)
-    length = reps * T
-    return HALF, P, [ball], length, 0.0
-
-
-def give_and_go():
-    """Shooter line and rebound line. The shooter passes to the rebounder on the way to the hoop,
-    cuts, takes the pass back and finishes. The rebounder gets the rebound and passes it to the
-    next shooter without a ball. Two balls are in the shooter line."""
-    S = line_slots(68, 40)
-    R = line_slots(68, 10)
+def layup(kind):
+    """Shooter line on the top wing and rebound line along the top sideline, two balls in the
+    shooter line. Everyone curls to the outside after finishing or rebounding so the next player
+    is not blocked. The rebounder passes to the second player in the shooter line because the
+    front of the line is already starting their layup.
+    kind: standard, corner (the rebounder passes to a corner player first) or giveandgo."""
+    S = line_slots(68, 16)
+    R = line_slots(80, 6.5)
     slots = {"S": S, "R": R}
     P = {}
     lines = {"S": [], "R": []}
@@ -529,32 +477,92 @@ def give_and_go():
         P[f"s{i}"] = Mover(*pt); lines["S"].append(f"s{i}")
     for i, pt in enumerate(R):
         P[f"r{i}"] = Mover(*pt); lines["R"].append(f"r{i}")
+    corner = (87.5, 9.5)
+    cp = None
+    if kind == "corner":
+        P["c0"] = Mover(*corner)
+        cp = "c0"
     holds = {"s0": Ball("s0"), "s1": Ball("s1")}
     balls = list(holds.values())
-    T, reps = 5.2, 2
-    for rep in range(reps):
+    T = 2.4 if kind == "standard" else 2.8
+    for rep in range(3):
         t0 = rep * T
         s = lines["S"].pop(0)
         r = lines["R"].pop(0)
         b = holds.pop(s)
         target = lines["S"][1]
-        P[r].go(t0, t0 + 0.8, 76, 14.5, False)
-        P[r].go(t0 + 0.8, t0 + 2.1, 85.4, 21.8, False)
-        b.pass_to(t0 + 0.2, t0 + 0.8, s, r)
-        P[s].go(t0 + 0.4, t0 + 1.5, 81, 29, False)
-        b.pass_to(t0 + 1.0, t0 + 1.5, r, s)
-        P[s].go(t0 + 1.5, t0 + 2.0, 87.3, 27.3, False)
-        b.pass_to(t0 + 1.8, t0 + 2.15, s, HOOP)
-        b.pass_to(t0 + 2.15, t0 + 2.5, HOOP, r)
-        b.pass_to(t0 + 2.7, t0 + 3.2, r, target)
-        holds[target] = b
-        P[s].go(t0 + 2.0, t0 + 3.9, R[2][0], R[2][1], True)
-        P[r].go(t0 + 3.2, t0 + 4.9, S[2][0], S[2][1], True)
-        lines["R"].append(s)
-        lines["S"].append(r)
-        settle(P, {"R": lines["R"][:2]}, slots, t0 + 0.5, t0 + 1.3)
-        settle(P, {"S": lines["S"][:2]}, slots, t0 + 1.0, t0 + 2.0)
-    return HALF, P, balls, reps * T, 0.0
+        at = lambda dt: t0 + dt
+        if kind == "giveandgo":
+            # give: pass to the rebounder on his way in, go: cut and take the pass back
+            P[r].go(at(0.4), at(0.95), 84, 10.5, False)
+            b.pass_to(at(0.2), at(0.7), s, r)
+            P[s].go(at(0.3), at(1.0), 80, 19.5, False)
+            P[s].go(at(1.0), at(1.5), 87.3, 22.7, False)
+            b.pass_to(at(0.95), at(1.4), r, s)
+            P[r].go(at(0.95), at(2.0), 85.5, 21.2, False)
+            b.pass_to(at(1.5), at(1.85), s, HOOP)
+            b.pass_to(at(1.85), at(2.2), HOOP, r)
+            curl_s, t_curl = at(1.5), 0.0
+            r_after = at(2.0)
+        else:
+            P[s].go(at(0), at(0.75), 80, 19.5, False)
+            P[s].go(at(0.75), at(1.15), 87.3, 22.7, False)
+            b.pass_to(at(0.95), at(1.3), s, HOOP)
+            P[r].go(at(0.4), at(1.4), 85.5, 21.2, False)
+            b.pass_to(at(1.3), at(1.6), HOOP, r)
+            curl_s, t_curl = at(1.15), 0.0
+            r_after = at(1.6)
+        # the shooter curls out past the baseline side, then jogs the sideline to the rebound line
+        P[s].go(curl_s, curl_s + 0.6, 91.5, 15.5)
+        P[s].go(curl_s + 0.6, curl_s + 0.95, 92.5, 8.5)
+        P[s].go(curl_s + 0.95, curl_s + 1.25, 88, 2.5)
+        P[s].go(curl_s + 1.25, curl_s + 1.65, 77, 2.5)
+        P[s].go(curl_s + 1.65, curl_s + 1.95, 69.5, 3.5)
+        P[s].go(curl_s + 1.95, curl_s + 2.25, *R[2])
+        # the rebounder curls toward the sideline and passes to the second player in line
+        tp = r_after + (0.9 if kind != "corner" else 0.0)
+        if kind == "corner":
+            P[r].go(r_after, r_after + 0.6, 84, 13.5)
+            b.pass_to(r_after + 0.4, r_after + 0.85, r, cp)
+            b.pass_to(r_after + 1.3, r_after + 1.8, cp, target)
+            P[cp].go(r_after + 1.8, r_after + 2.5, 80, 2.5)
+            P[cp].go(r_after + 2.5, r_after + 3.0, 66, 4)
+            P[cp].go(r_after + 3.0, r_after + 3.5, 62, 11.5)
+            P[cp].go(r_after + 3.5, r_after + 3.8, *S[2])
+            P[r].go(r_after + 0.6, r_after + 1.2, 88.5, 14)
+            P[r].go(r_after + 2.2, r_after + 2.7, *corner)
+            holds[target] = b
+            lines["R"].append(s)
+            lines["S"].append(cp)
+            cp = r
+        else:
+            P[r].go(r_after, r_after + 0.7, 79, 11.2)
+            b.pass_to(r_after + 0.9, r_after + 1.35, r, target)
+            P[r].go(r_after + 0.7, r_after + 1.7, 62, 11.5)
+            P[r].go(r_after + 1.7, r_after + 2.1, *S[2])
+            holds[target] = b
+            lines["R"].append(s)
+            lines["S"].append(r)
+        settle(P, {"S": lines["S"][:2]}, slots, t0 + 0.3, t0 + 1.2)
+        settle(P, {"R": lines["R"][:2]}, slots, t0 + 0.6, t0 + 1.5)
+    length = max(m.keys[-1][0] for m in P.values()) + 0.2
+    return HALF, P, balls, length, 0.0
+
+
+def min_gap(P, length):
+    """Closest any two players come, and when (for checking the choreography)."""
+    best = (99, 0, None)
+    names = list(P)
+    t = 0.0
+    while t < length:
+        pts = {n: P[n].pos(t) for n in names}
+        for i, a in enumerate(names):
+            for c in names[i + 1:]:
+                d = math.hypot(pts[a][0] - pts[c][0], pts[a][1] - pts[c][1])
+                if d < best[0]:
+                    best = (d, t, (a, c))
+        t += 0.05
+    return best
 
 
 DRILLS = {
@@ -565,9 +573,9 @@ DRILLS = {
     "four-corners-two-balls-counter-clockwise": lambda: four_corners(2, -1),
     "four-corners-four-balls-clockwise": lambda: four_corners(4, 1),
     "four-corners-four-balls-counter-clockwise": lambda: four_corners(4, -1),
-    "layup-lines": lambda: layup_run("standard"),
-    "layup-lines-corner-pass": lambda: layup_run("corner"),
-    "layup-lines-give-and-go": give_and_go,
+    "layup-lines": lambda: layup("standard"),
+    "layup-lines-corner-pass": lambda: layup("corner"),
+    "layup-lines-give-and-go": lambda: layup("giveandgo"),
     "five-player-weave-three-on-two": lambda: weave_into_break(False),
     "five-player-weave-three-on-two-two-on-one": lambda: weave_into_break(True),
 }
