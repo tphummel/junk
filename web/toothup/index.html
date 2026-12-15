@@ -72,7 +72,8 @@
     #mouth g { fill: var(--text); transition: fill .2s; }
     #mouth.live g { fill: var(--support); }
     #mouth.live g.done, #mouth.finished g { fill: var(--primary); }
-    #mouth.live g.active { fill: var(--text); }
+    /* The active quadrant's teeth blend from the base color to the done color as its two steps run down (--p is 0 to 1). */
+    #mouth.live g.active { fill: color-mix(in srgb, var(--primary) calc(var(--p, 0) * 100%), var(--text)); transition: none; }
     #mouth .guide { stroke: var(--support); stroke-width: 3; stroke-linecap: round; opacity: .35; }
     #mouth.live .guide.done, #mouth.finished .guide { stroke: var(--primary); opacity: 1; }
     #mouth.live .guide.active { stroke: var(--accent); stroke-width: 6; opacity: 1; }
