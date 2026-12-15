@@ -408,14 +408,6 @@ def four_corners(n_balls, d):
             x, yc, dc = fronts[c], (c + d) % 4, (c + 2) % 4
             plan.append((c, x, remain[yc][0], remain[dc][0], yc, dc))
             new[dc].append(x)
-        for c in range(4):
-            for i, n in enumerate(new[c]):
-                if n in fronts.values():
-                    continue
-                x, y = slot(c, i)
-                cx, cy = P[n].pos(t)
-                if abs(cx - x) > 0.01 or abs(cy - y) > 0.01:
-                    P[n].go(t, t + 0.5, x, y)
         for c, x, y, dest, yc, dc in plan:
             sx, sy = slot(c, 0)
             ex, ey = slot(dc, 2)
@@ -433,11 +425,19 @@ def four_corners(n_balls, d):
                         sx + ux * u + nx * off, sy + uy * u + ny * off, False)
             b = ball_of.pop(x)
             b.pass_to(t, t + 0.55, x, y)                                    # pass to the next line
-            b.pass_to(t_run + 0.30 * R, t_run + 0.30 * R + 0.5, y, x)        # pass back to the cutter
-            rx, ry = P[x].pos(t_run + 0.48 * R)                              # long pass to the opposite corner
-            b.pass_to(t_run + 0.48 * R, t_run + 0.48 * R + 0.6,
+            b.pass_to(t_run + 0.36 * R, t_run + 0.36 * R + 0.5, y, x)        # pass back to the cutter
+            rx, ry = P[x].pos(t_run + 0.58 * R)                              # long pass to the opposite corner
+            b.pass_to(t_run + 0.58 * R, t_run + 0.58 * R + 0.6,
                       (rx + Ball.OFF[0], ry + Ball.OFF[1]), dest)
             ball_of[dest] = b
+        for c in range(4):                       # lines step forward after the cutters have moved
+            for i, n in enumerate(new[c]):
+                if n in fronts.values():
+                    continue
+                x, y = slot(c, i)
+                cx, cy = P[n].pos(t + 0.5 + 0.3)
+                if abs(cx - x) > 0.01 or abs(cy - y) > 0.01:
+                    P[n].go(t + 0.5 + 0.3, t + 0.5 + 0.9, x, y)
         lines = new
         t += rnd
     return HALF, P, [b for b in ball_of.values()], t, 0.0
