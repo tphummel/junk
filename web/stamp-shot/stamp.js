@@ -4,15 +4,11 @@
 
 export const W = 144;
 export const H = 180;
-export const MARGIN = 12;
 export const RADIUS = 3.5;
 export const PITCH = 11;
 
 /** How much of the image's height the stamp covers at most. */
 export const COVERAGE = 0.4;
-
-/** The picture area inside the paper margin, in stamp units. */
-export const photoRect = { x: MARGIN, y: MARGIN, w: W - 2 * MARGIN, h: H - 2 * MARGIN };
 
 // Edges walked clockwise on screen. d runs along the edge, n points inward.
 const sides = [
@@ -48,12 +44,8 @@ export function trace(path) {
   path.closePath();
 }
 
-/**
- * The same outline as SVG path data. With `hole`, the picture area is added as a second subpath so
- * an even-odd fill leaves it clear.
- * @param {boolean} [hole]
- */
-export function svgPath(hole = false) {
+/** The same outline as SVG path data. */
+export function svgPath() {
   const f = (n) => Number(n.toFixed(3));
   let d = "";
   trace({
@@ -64,7 +56,6 @@ export function svgPath(hole = false) {
     },
     closePath: () => { d += "Z"; },
   });
-  if (hole) d += `M${photoRect.x} ${photoRect.y}h${photoRect.w}v${photoRect.h}h${-photoRect.w}Z`;
   return d;
 }
 
@@ -92,23 +83,23 @@ export function clampPosition(pos, scale, imgW, imgH) {
 }
 
 /**
- * The part of the image that ends up in the picture area, in image pixels.
+ * The part of the image that ends up in the stamp, in image pixels. The picture runs edge to edge
+ * and the perforations cut into it.
  * @param {{ x: number, y: number }} pos stamp top-left, image pixels
  * @param {number} scale image pixels per stamp unit
  */
 export function photoSource(pos, scale) {
-  return { x: pos.x + photoRect.x * scale, y: pos.y + photoRect.y * scale, w: photoRect.w * scale, h: photoRect.h * scale };
+  return { x: pos.x, y: pos.y, w: W * scale, h: H * scale };
 }
 
 /**
- * Output pixels per stamp unit: the stamp at the image's own resolution, capped so the file stays
- * a manageable size.
- * @param {number} scale image pixels per stamp unit
- * @param {number} [maxHeight]
+ * Every stamp is made at the same size: 2 output pixels per stamp unit, 288 x 360. It matches the
+ * Mac app's output on a Retina screen, and even as raw pixels it's about 415 KB, so a PNG of it
+ * can't pass 500 KB.
  */
-export function outputScale(scale, maxHeight = 3000) {
-  return Math.min(scale, maxHeight / H);
-}
+export const OUTPUT_SCALE = 2;
+export const OUTPUT_WIDTH = W * OUTPUT_SCALE;
+export const OUTPUT_HEIGHT = H * OUTPUT_SCALE;
 
 /** @param {Date} date local time */
 export function fileName(date) {

@@ -68,13 +68,12 @@
     .stage img { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; user-select: none; -webkit-user-drag: none; }
     .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
     .scrim { fill: rgba(0, 0, 0, 0.45); fill-rule: evenodd; }
-    .paper { fill: rgba(255, 255, 255, 0.92); fill-rule: evenodd; }
-    .picture-edge { fill: none; stroke: rgba(0, 0, 0, 0.25); vector-effect: non-scaling-stroke; }
-    .outline { fill: none; stroke: rgba(0, 0, 0, 0.4); stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .outline-dark { fill: none; stroke: rgba(0, 0, 0, 0.8); stroke-width: 2; vector-effect: non-scaling-stroke; }
+    .outline-light { fill: none; stroke: rgba(255, 255, 255, 0.8); stroke-width: 1; vector-effect: non-scaling-stroke; }
     .hit { fill: rgba(0, 0, 0, 0); cursor: grab; }
     .stamp.dragging .hit { cursor: grabbing; }
     .stamp:focus { outline: none; }
-    .stamp:focus-visible .outline { stroke: var(--accent); stroke-width: 3; }
+    .stamp:focus-visible .outline-light { stroke: var(--accent); stroke-width: 3; }
 
     .caption { margin: 0.75rem 0 0; color: var(--support); }
     .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
@@ -106,13 +105,14 @@
       <button id="download" type="button">Download stamp</button>
       <button id="another" class="quiet" type="button">Choose another image</button>
     </div>
+    <p id="result" class="caption" role="status"></p>
   </section>
 
   <input id="file" type="file" accept="image/*" hidden>
 
   <script type="module" src="/stamp-shot/app.js"></script>
 
-  <small id="version">2026-12-14T22:52:37Z</small>
+  <small id="version">2026-12-15T01:19:18Z</small>
   <script>
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {

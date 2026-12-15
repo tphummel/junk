@@ -1,4 +1,5 @@
-import { H, W, clampPosition, fileName, outputScale, photoRect, photoSource, stampScale, svgPath, trace } from "./stamp.js";
+import { rgbaToSmallPng } from "./png8.js";
+import { H, OUTPUT_HEIGHT, OUTPUT_WIDTH, W, clampPosition, fileName, photoSource, stampScale, svgPath, trace } from "./stamp.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -6,6 +7,8 @@ const editor = $("editor");
 const photo = $("photo");
 const overlay = $("overlay");
 const errorBox = $("error");
+const result = $("result");
+const downloadButton = $("download");
 const fileInput = $("file");
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -28,13 +31,11 @@ function pathEl(className, d) {
   return el;
 }
 const scrim = pathEl("scrim", "");
-const paper = pathEl("paper", svgPath(true));
-const frame = document.createElementNS(SVG_NS, "rect");
-frame.setAttribute("class", "picture-edge");
-for (const [k, v] of Object.entries({ x: photoRect.x, y: photoRect.y, width: photoRect.w, height: photoRect.h })) frame.setAttribute(k, v);
-const outline = pathEl("outline", svgPath(false));
-const hit = pathEl("hit", svgPath(false));
-group.append(scrim, paper, frame, outline, hit);
+// Dark under light, so the outline shows on any picture.
+const outlineDark = pathEl("outline-dark", svgPath());
+const outlineLight = pathEl("outline-light", svgPath());
+const hit = pathEl("hit", svgPath());
+group.append(scrim, outlineDark, outlineLight, hit);
 overlay.append(group);
 
 function draw() {
@@ -44,7 +45,7 @@ function draw() {
   // Darken everything outside the stamp: the image-sized rectangle, in stamp units, with the stamp cut out.
   const ox = -pos.x / scale;
   const oy = -pos.y / scale;
-  scrim.setAttribute("d", `M${ox} ${oy}h${w / scale}v${h / scale}h${-w / scale}Z${svgPath(false)}`);
+  scrim.setAttribute("d", `M${ox} ${oy}h${w / scale}v${h / scale}h${-w / scale}Z${svgPath()}`);
 }
 
 function move(pos) {
@@ -109,6 +110,7 @@ function load(file) {
     state = { w, h, scale, pos: { x: (w - W * scale) / 2, y: (h - H * scale) / 2 } };
     overlay.setAttribute("viewBox", `0 0 ${w} ${h}`);
     showError("");
+    result.textContent = "";
     drop.hidden = true;
     editor.hidden = false;
     draw();
@@ -154,35 +156,66 @@ addEventListener("drop", (e) => {
 
 // --- making the stamp --------------------------------------------------------
 
-function render() {
-  const k = outputScale(state.scale);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(W * k);
-  canvas.height = Math.round(H * k);
-  const ctx = canvas.getContext("2d");
-  ctx.scale(canvas.width / W, canvas.height / H);
+/**
+ * Shrinks a part of the image toward `width` x `height` by halving, which keeps detail better than
+ * one big jump in every browser. Returns what to draw and where it is.
+ */
+function scaleDown(image, src, width) {
+  let cur = { image, ...src };
+  while (cur.w > 2 * width) {
+    const step = document.createElement("canvas");
+    step.width = Math.max(width, Math.ceil(cur.w / 2));
+    step.height = Math.max(1, Math.round((step.width * cur.h) / cur.w));
+    const sctx = step.getContext("2d");
+    sctx.imageSmoothingQuality = "high";
+    sctx.drawImage(cur.image, cur.x, cur.y, cur.w, cur.h, 0, 0, step.width, step.height);
+    cur = { image: step, x: 0, y: 0, w: step.width, h: step.height };
+  }
+  return cur;
+}
 
+/** The stamp at the fixed output size. */
+function render() {
+  const canvas = document.createElement("canvas");
+  canvas.width = OUTPUT_WIDTH;
+  canvas.height = OUTPUT_HEIGHT;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(OUTPUT_WIDTH / W, OUTPUT_HEIGHT / H);
+
+  const picture = scaleDown(photo, photoSource(state.pos, state.scale), OUTPUT_WIDTH);
+  // The picture fills the whole stamp; the perforations cut into it and are transparent.
   const clip = new Path2D();
   trace(clip);
   ctx.clip(clip);
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, W, H);
-  const src = photoSource(state.pos, state.scale);
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(photo, src.x, src.y, src.w, src.h, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
-  ctx.strokeStyle = "rgba(0,0,0,0.15)";
-  ctx.lineWidth = 0.5;
-  ctx.strokeRect(photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+  ctx.drawImage(picture.image, picture.x, picture.y, picture.w, picture.h, 0, 0, W, H);
   return canvas;
 }
 
-$("download").addEventListener("click", () => {
+const toBlob = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+
+/** The smallest PNG of the stamp: a palette PNG when that works, and the browser's own PNG if it is ever smaller or fails. */
+async function encode(canvas) {
+  const plain = toBlob(canvas);
+  try {
+    const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+    const small = await rgbaToSmallPng(data, canvas.width, canvas.height);
+    const fallback = await plain;
+    return fallback && fallback.size < small.size ? fallback : small;
+  } catch {
+    return plain;
+  }
+}
+
+downloadButton.addEventListener("click", async () => {
   if (!state) return;
-  render().toBlob((blob) => {
-    if (!blob) {
-      showError("The stamp couldn't be made. Try a smaller image.");
-      return;
-    }
+  downloadButton.disabled = true;
+  result.textContent = "Making stamp…";
+  try {
+    const canvas = render();
+    const blob = await encode(canvas);
+    if (!blob) throw new Error("no image");
+    const { width, height } = canvas;
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -191,5 +224,11 @@ $("download").addEventListener("click", () => {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-  }, "image/png");
+    result.textContent = `Downloaded ${Math.round(blob.size / 1000)} KB, ${width} × ${height} pixels.`;
+  } catch {
+    result.textContent = "";
+    showError("The stamp couldn't be made. Try a smaller image.");
+  } finally {
+    downloadButton.disabled = false;
+  }
 });
