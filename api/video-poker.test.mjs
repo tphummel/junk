@@ -5,8 +5,9 @@ import {
   HANDS, EXPECTED, evaluate, payout, deal, draw, shuffledDeck, heldMask, computeStats, parseBackup,
   mergeById, mergeSessions, activeSession, sessionStats, cardName,
   sessionRows, closeSession, planDeal, endCurrent, shownSession, scopeHands, upsertById, newRound, finishRound,
-  roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA,
+  roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA, startsSession,
 } from '../web/video-poker/game.js';
+import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, playInfo } from '../web/video-poker/coach.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
 const card = (s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]);
@@ -137,7 +138,7 @@ test('parseBackup accepts a valid file and recomputes payouts', () => {
 
 test('parseBackup rejects the wrong app, newer schemas and held cards that changed', () => {
   assert.throws(() => parseBackup({ app: 'other', schema: 1 }), /not a video poker backup/);
-  assert.throws(() => parseBackup({ app: 'video-poker', schema: 3 }), /newer version/);
+  assert.throws(() => parseBackup({ app: 'video-poker', schema: SCHEMA + 1 }), /newer version/);
   assert.throws(() => parseBackup(null), /not a video poker backup/);
   const cheat = rec('c', 1, 1, hand('2c 5d 8h Js Kc'), 0b00001, hand('Ac 5d 8h Js Kc'));
   assert.equal(parseBackup({ app: 'video-poker', schema: 1, hands: [cheat] }).hands.length, 0);
@@ -175,7 +176,7 @@ test('upgrade does not change a current backup and refuses a schema it has no st
 });
 
 test('parseBackup keeps sessions and drops malformed ones', () => {
-  const out = parseBackup({ app: 'video-poker', schema: 2, sessions: [
+  const out = parseBackup({ app: 'video-poker', schema: 3, sessions: [
     { id: 's1', at: 10, offset: 0, endedAt: 20, updatedAt: 20 }, { id: 's2' }, { id: 's3', at: 5, endedAt: 1 },
   ] });
   assert.equal(out.sessions.length, 2);
@@ -296,7 +297,7 @@ test('newRound and finishRound produce a scored record linked to the session', (
   assert.equal(h.rank, evaluate(h.final));
   assert.equal(h.won, payout(h.rank, 3));
   assert.deepEqual(h.final.slice(0, 2), h.dealt.slice(0, 2));
-  assert.equal(parseBackup({ app: 'video-poker', schema: 2, hands: [h] }).hands.length, 1, 'a finished hand passes backup validation');
+  assert.equal(parseBackup({ app: 'video-poker', schema: 3, hands: [h] }).hands.length, 1, 'a finished hand passes backup validation');
 });
 
 test('a round survives storage and bad stored rounds are refused', () => {
@@ -308,4 +309,131 @@ test('a round survives storage and bad stored rounds are refused', () => {
   assert.equal(roundFromJson(JSON.stringify({ ...round, bet: 9 })), null);
   assert.equal(roundFromJson(JSON.stringify({ ...round, deck: round.deck.slice(1) })), null);
   assert.equal(roundFromJson(JSON.stringify({ ...round, hand: [...round.hand.slice(1), round.hand[0] === 0 ? 1 : 0] })), null, 'duplicate cards');
+});
+
+test('the schema 2 fixture upgrades: its session loads with the coach off', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./video-poker-fixtures/schema-2.json', import.meta.url), 'utf8'));
+  assert.equal(upgrade(fixture).schema, SCHEMA);
+  const out = parseBackup(fixture);
+  assert.equal(out.sessions.length, 1);
+  assert.equal(out.sessions[0].coach, false);
+  assert.equal(out.hands[0].coach, undefined);
+  assert.equal(out.dropped, 0);
+});
+
+test('a coach verdict and a session coach flag survive a backup; a bad verdict is dropped', () => {
+  const verdict = { ok: false, best: 3, play: 'lowPair', mine: 'kOnly' };
+  const round = newRound(1, 's', 5, undefined, true);
+  assert.equal(round.coach, true);
+  assert.equal(roundFromJson(roundToJson(round)).coach, true);
+  const h = finishRound(round, 'id1', 0, verdict);
+  const plan = planDeal([], [], 1, 'new', 0, true);
+  const out = parseBackup({ app: 'video-poker', schema: SCHEMA, hands: [h, { ...h, id: 'x', coach: { ok: 'yes' } }], sessions: [plan.session] });
+  assert.deepEqual(out.hands[0].coach, verdict);
+  assert.equal(out.hands[1].coach, undefined);
+  assert.equal(out.sessions[0].coach, true);
+});
+
+test('startsSession is true only when a deal would open a new session', () => {
+  assert.equal(startsSession([], [], 1000), true);
+  const s = { id: 's', at: 1000, offset: 0, endedAt: null, updatedAt: 1000, coach: false };
+  assert.equal(startsSession([s], [], 2000), false);
+  assert.equal(startsSession([s], [], 1000 + SESSION_GAP + 1), true);
+});
+
+test('classify names the plays on the strategy list and refuses the ones never played', () => {
+  const k = (s) => classify(hand(s));
+  assert.equal(k('Ah Kh Qh Jh'), 'royal4');
+  assert.equal(k('Ah Kh Qh'), 'royal3');
+  assert.equal(k('Th Jc Qd Ks'), 'tjqk');
+  assert.equal(k('9h Tc Jd Qs'), 'outside4');
+  assert.equal(k('9h Jc Qd Ks'), 'inside3h');
+  assert.equal(k('Jh Qc Kd As'), 'inside4h');
+  assert.equal(k('5h 6h 7h 9h'), 'sf4');
+  assert.equal(k('2h 6h 7h 9h'), 'flush4');
+  assert.equal(k('Ac 2d 3h 4s'), null, 'ace low inside straight, no high cards');
+  assert.equal(k('2c 3d 4h 5s'), 'outside4', 'the ace completes a 2-5 straight');
+  assert.equal(k('Jh Jd'), 'highPair');
+  assert.equal(k('3h 3d'), 'lowPair');
+  assert.equal(k('Jh Qh'), 'suitedQJ');
+  assert.equal(k('Kh Jh'), 'suitedKQJ');
+  assert.equal(k('Ah Qh'), 'suitedAx');
+  assert.equal(k('Th Ah'), null, 'suited 10 and ace is never played');
+  assert.equal(k('Jh Qd'), 'jqOff');
+  assert.equal(k('Jh Kd'), 'kingOff');
+  assert.equal(k('Jh Ad'), 'aceOff');
+  assert.equal(k('Jh Qd Kc'), 'jqkOff');
+  assert.equal(k('Jh Kd Ac'), null, 'three unsuited high cards, ace highest: keep the lowest two');
+  assert.equal(k('Th'), null);
+  assert.equal(k('Ah'), 'aOnly');
+  assert.equal(classify([]), 'garbage');
+  assert.equal(k('8h 9h Th'), 'sf3a');
+  assert.equal(k('7h 8h Th'), 'sf3b');
+  assert.equal(k('2h 3h 4h'), 'sf3b');
+  assert.equal(k('Ah 2h 3h'), 'sf3b');
+  assert.equal(k('5h 6h 9h'), 'sf3c');
+  assert.equal(k('2h 6h 9h'), null);
+  assert.equal(k('9h 9d 9c'), 'three');
+  assert.equal(k('9h 9d 4c 4s'), 'twoPair');
+  assert.equal(k('Ah Kd Qd Jh Th'), 'straight');
+  assert.equal(k('9h 9d 9c 9s 2c'), 'four');
+  assert.equal(k('9h 9d 4c 5s Kc'), null);
+});
+
+test('every play on the list has a distinct key and the values fall in order', () => {
+  assert.equal(new Set(PLAYS.map((p) => p.key)).size, PLAYS.length);
+  for (let i = 1; i < PLAYS.length; i++) assert.ok(PLAYS[i].value <= PLAYS[i - 1].value, PLAYS[i].key);
+  assert.equal(playInfo('royal4').name, '4 to a royal flush');
+});
+
+test('listPlays offers one entry per way to hold the cards', () => {
+  const plays = listPlays(hand('Jh Jd 8h 4s 2c'));
+  assert.equal(plays.length, 32);
+  assert.equal(plays[0b00011].key, 'highPair');
+  assert.equal(plays[0].key, 'garbage');
+});
+
+test('judge: right and wrong holds on clear hands', () => {
+  const dealt = hand('Jh Jd 8h 4s 2c');
+  const held = (m) => heldFromMask(m);
+  const right = judge(dealt, held(0b00011));
+  assert.deepEqual(right, { ok: true, best: 0b00011, play: 'highPair', mine: 'highPair' });
+  const wrong = judge(dealt, held(0b00001));
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.best, 0b00011);
+  assert.equal(wrong.play, 'highPair');
+  assert.equal(wrong.mine, 'jOnly');
+  assert.equal(judge(hand('Ah Kh Qh Jh 2c'), held(0b11111)).ok, false, 'a hold the list never plays');
+  assert.equal(judge(hand('Ah Kh Qh Jh 2c'), held(0b01111)).ok, true);
+  assert.equal(judge(hand('9c 9d 9h 9s 2c'), held(0b01111)).ok, true);
+  assert.equal(judge(hand('2c 5d 8h 9s Kc'), held(0)).ok, false);
+});
+
+test('judge grades by the list and only flags a footnoted exception', () => {
+  const dealt = hand('6d 2h Kc Jh Th');
+  const usual = judge(dealt, heldFromMask(0b11000));
+  assert.equal(usual.ok, true, 'the listed play is right');
+  assert.equal(usual.alt, 'kingOff', 'and the exception is pointed out');
+  const exception = judge(dealt, heldFromMask(0b01100));
+  assert.equal(exception.ok, true, 'the exception play is never marked wrong');
+  assert.equal(exception.alt, 'kingOff');
+  assert.equal(judge(dealt, heldFromMask(0b00001)).ok, false);
+  assert.equal(judge(hand('Jh Jd 8h 4s 2c'), heldFromMask(0b00011)).alt, undefined, 'ordinary hands carry no exception');
+});
+
+test('exactReturn matches known averages', () => {
+  assert.ok(Math.abs(exactReturn(hand('Ah Kh Qh Jh 2c'), 0b01111) - 18.5532) < 0.001);
+  assert.ok(Math.abs(exactReturn(hand('Jh Jd 8h 4s 2c'), 0b00011) - 1.5365) < 0.01);
+});
+
+test('coachStats counts decisions, the longest right run and what was missed', () => {
+  const h = (at, ok, play = 'highPair') => ({ at, coach: { ok, play, mine: null } });
+  const s = coachStats([h(1, true), h(2, true), h(3, false), h(4, true), h(5, false, 'royal3'), h(6, false), { at: 7 }]);
+  assert.equal(s.decisions, 6);
+  assert.equal(s.right, 3);
+  assert.equal(s.wrong, 3);
+  assert.equal(s.longest, 2);
+  assert.deepEqual(s.misses, [{ play: 'highPair', count: 2 }, { play: 'royal3', count: 1 }]);
+  assert.equal(s.accuracy, 50);
+  assert.equal(coachStats([]).accuracy, null);
 });

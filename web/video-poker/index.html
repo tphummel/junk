@@ -72,6 +72,15 @@
     .slot.held .card { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
     .tag { text-align: center; font-size: 0.85rem; min-height: 1.3rem; color: var(--primary); font-weight: 700; }
 
+    label.check { display: inline-flex; gap: 0.5rem; align-items: center; min-height: 2.75rem; font-weight: 600; }
+    input[type=checkbox] { width: 1.25rem; height: 1.25rem; accent-color: var(--primary); }
+    #coachNote { margin: 0.25rem 0 0; min-height: 1.5rem; }
+    #missed { margin-top: 1rem; }
+    dialog { max-width: 36rem; width: calc(100% - 2rem); max-height: 90vh; overflow: auto; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: 0.6rem; padding: 1rem; }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+    dialog h2 { margin: 0; }
+    dialog h3 { font-size: 1rem; margin: 1.25rem 0 0.25rem; color: var(--primary); }
+    #guideList { padding-left: 1.5rem; font-variant-numeric: tabular-nums; }
     #msg { min-height: 1.6rem; margin: 0.5rem 0; font-weight: 600; }
     #msg.loss { color: var(--muted); font-weight: 400; }
     .seg { display: inline-flex; border: 1px solid var(--support); border-radius: 0.6rem; overflow: hidden; }
@@ -145,6 +154,11 @@
     </div>
     <div>Balance <span id="balance" class="money">$0</span></div>
   </div>
+  <div class="row">
+    <label class="check"><input type="checkbox" id="coach"> Coach</label>
+    <button id="guide" type="button">Strategy guide</button>
+  </div>
+  <p id="coachNote" class="muted"></p>
   <p id="note" class="muted" role="status"></p>
 
   <h2>Stats</h2>
@@ -157,6 +171,10 @@
   </div>
   <p id="scopeLabel" class="muted"></p>
   <dl class="facts" id="facts"></dl>
+  <table id="missed" hidden>
+    <thead><tr><th scope="col">Best play you missed</th><th scope="col">Times</th></tr></thead>
+    <tbody></tbody>
+  </table>
   <table id="dist">
     <thead><tr><th scope="col">Hand</th><th scope="col">Count</th><th scope="col">Share</th><th scope="col">Expected</th></tr></thead>
     <tbody></tbody>
@@ -184,7 +202,44 @@
   </div>
   <p id="importMsg" class="muted" role="status"></p>
 
-  <small id="version">2026-12-15T20:30:53Z</small>
+  <dialog id="guideDialog" aria-labelledby="guideTitle">
+    <div class="row"><h2 id="guideTitle" class="grow">Optimal strategy</h2><button id="guideClose" type="button">Close</button></div>
+    <p>Full pay Jacks or Better at five coins. Find every reasonable way to hold the hand and play the one highest on the list. A play that is not on the list is never right. The number is the average return per coin.</p>
+    <ol id="guideList"></ol>
+    <h3>Three to a straight flush</h3>
+    <ul>
+      <li>Type 1: the number of high cards is at least the number of gaps.</li>
+      <li>Type 2: one gap and no high cards; two gaps and one high card; ace low; or 2-3-4.</li>
+      <li>Type 3: two gaps and no high cards.</li>
+    </ul>
+    <h3>Rare exceptions</h3>
+    <p>These are for curiosity. The coach grades you against the list and never marks an exception play wrong. When a hand hits one, it tells you.</p>
+    <ul>
+      <li>4 to a flush beats 3 to a royal flush when the royal includes a 10 and an ace and the unsuited card is a 10 or a straight penalty card.</li>
+      <li>4 to an inside straight beats suited J Q when there is a 9 or a flush penalty card.</li>
+      <li>3 to a straight flush with a spread of 5 and one high card beats 4 to an inside straight with 3 high cards when there is no straight penalty card.</li>
+      <li>Suited 10 J against unsuited J K: if there is no flush penalty card, keep the 10 and J; otherwise keep the J and K.</li>
+      <li>Suited 10 Q against unsuited Q A: if there is no flush penalty card, keep the 10 and Q; otherwise keep the Q and A.</li>
+      <li>Suited 10 K against K only: normally keep the 10 and K, but if you must discard a 9 and a flush penalty card, keep the K only.</li>
+    </ul>
+    <h3>Never played</h3>
+    <ul>
+      <li>Suited 10 and ace: keep the ace only.</li>
+      <li>3 unsuited high cards, ace highest: keep the lowest two high cards.</li>
+      <li>4 to an inside straight with 2 high cards: keep the two high cards.</li>
+      <li>4 to an inside straight with 1 high card: keep the high card.</li>
+      <li>4 to an inside straight with no high cards: discard everything.</li>
+    </ul>
+    <h3>Terms</h3>
+    <ul>
+      <li>High card: a jack, queen, king or ace.</li>
+      <li>Outside straight: open at both ends, such as 6-7-8-9.</li>
+      <li>Inside straight: one rank in the middle completes it, such as 5-6-7-9. A-2-3-4 and J-Q-K-A count as inside.</li>
+      <li>Penalty card: a card you would discard that still lowers a close play, such as a 9 that cuts the straight chances.</li>
+    </ul>
+  </dialog>
+
+  <small id="version">2026-12-15T23:11:15Z</small>
 </main>
 <script type="module" src="/video-poker/app.js"></script>
 <script>

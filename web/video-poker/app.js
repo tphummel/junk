@@ -2,7 +2,9 @@ import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
   handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent,
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
+  startsSession, cardName, heldFromMask,
 } from '/video-poker/game.js';
+import { PLAYS, judge, playInfo, coachStats, describeHold } from '/video-poker/coach.js';
 
 const NAME = 'video-poker';
 const $ = (id) => document.getElementById(id);
@@ -22,6 +24,8 @@ let round = null;
 /** What the last finished hand looked like, kept on screen until the next deal. */
 let last = null;
 let saveBroken = false;
+/** Whether the next session starts with the coach on. Only changeable before a session starts. */
+let coachWanted = false;
 
 const money = (n) => (n < 0 ? '−' : '') + '$' + Math.abs(n).toLocaleString();
 const signed = (n) => (n > 0 ? '+' : '') + money(n);
@@ -96,6 +100,7 @@ function derived() {
   memo = {
     key, all, shown, inView,
     view: scope === 'all' ? all : computeStats(inView, buyIns),
+    coach: coachStats(inView),
     rows: sessionRows(sessions, hands),
     open: activeSession(sessions),
   };
@@ -224,8 +229,19 @@ function renderControls() {
   $('max').textContent = `Bet $${Math.min(MAX_BET, Math.max(bal, MIN_BET))} and deal`;
   $('buyin').hidden = !!round || bal >= MAX_BET;
   $('merge').disabled = $('replace').disabled = !!round;
+  renderCoach();
   $('note').className = saveBroken ? 'err' : 'muted';
   $('note').textContent = saveBroken ? 'This browser is not saving. Stats last until you close the page.' : '';
+}
+
+/** The coach switch is open only before a session starts; after that it shows what the session chose. */
+function renderCoach() {
+  const open = !round && startsSession(sessions, hands, Date.now());
+  const cur = derived().open;
+  const on = open ? coachWanted : !!(cur && cur.coach);
+  $('coach').checked = on;
+  $('coach').disabled = !open;
+  $('coachNote').textContent = open ? '' : 'Set for this session. End the session to change it.';
 }
 
 function renderMessage() {
@@ -239,8 +255,20 @@ function renderMessage() {
     const h = handInfo(last.rank);
     if (last.won > 0) m.textContent = `${h.name}. Paid ${money(last.won)}.`;
     else { m.textContent = `No win. Lost ${money(last.bet)}.`; m.className = 'loss'; }
+    if (last.coach) m.textContent += ' ' + coachSays(last);
   } else if (!hands.length && balance() < MIN_BET) m.textContent = 'Add $100 to start.';
   else m.textContent = '';
+}
+
+/** The coach's verdict on the hand that just finished, in a sentence. */
+function coachSays(hand) {
+  const c = hand.coach;
+  const name = playInfo(c.play).name;
+  const keep = describeHold(hand.dealt, c.best, cardName);
+  const said = c.ok ? `Right play: ${name.toLowerCase()}.` : `Better play: hold ${keep} (${name.toLowerCase()}).`;
+  if (!c.alt) return said;
+  // A rare exception: the strategy list is what to learn, and this is only a note.
+  return `${said} Rare exception: on these cards ${playInfo(c.alt).name.toLowerCase()} is slightly better than the list play.`;
 }
 
 const when = (ms) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -257,7 +285,7 @@ function renderSessions() {
   $('scopeAll').setAttribute('aria-pressed', String(scope === 'all'));
   $('endSession').disabled = !cur || !!round;
   $('scopeLabel').textContent = scope === 'all' ? `All time, ${hands.length.toLocaleString()} hands`
-    : sh ? `Session started ${when(sh.at)}${sh.endedAt ? `, ended ${when(sh.endedAt)}` : ', in progress'}`
+    : sh ? `Session started ${when(sh.at)}${sh.endedAt ? `, ended ${when(sh.endedAt)}` : ', in progress'}${sh.coach ? ', coach on' : ''}`
     : 'No session yet. A session starts with your first deal.';
   const ol = $('sessions');
   ol.replaceChildren();
@@ -298,6 +326,12 @@ function renderStats() {
     ['Lowest net', signed(s.low)],
     ...(scope === 'all' ? [['Added', money(s.deposited)]] : []),
   ];
+  const co = derived().coach;
+  if (co.decisions) {
+    facts.push(['Coached hands', co.decisions.toLocaleString()], ['Right plays', co.right.toLocaleString()],
+      ['Accuracy', co.accuracy.toFixed(1) + '%'], ['Longest right run', co.longest.toLocaleString()]);
+    if (co.exceptions) facts.push(['Exception hands', co.exceptions.toLocaleString()]);
+  }
   const dl = $('facts');
   dl.replaceChildren();
   for (const [k, v] of facts) {
@@ -305,6 +339,14 @@ function renderStats() {
     const dt = document.createElement('dt'); dt.textContent = k;
     const dd = document.createElement('dd'); dd.textContent = v;
     d.append(dt, dd); dl.append(d);
+  }
+  $('missed').hidden = co.misses.length === 0;
+  const mb = $('missed').querySelector('tbody');
+  mb.replaceChildren();
+  for (const m of co.misses.slice(0, 8)) {
+    const tr = document.createElement('tr');
+    for (const c of [playInfo(m.play).name, String(m.count)]) { const td = document.createElement('td'); td.textContent = c; tr.append(td); }
+    mb.append(tr);
   }
   const body = $('dist').querySelector('tbody');
   body.replaceChildren();
@@ -337,6 +379,7 @@ function renderHistory() {
     const when = document.createElement('div');
     when.className = 'when';
     when.textContent = `${new Date(h.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, ${handInfo(h.rank).name.toLowerCase()}, bet $${h.bet}`;
+    if (h.coach && !h.coach.ok) when.textContent += `, coach: ${playInfo(h.coach.play).name.toLowerCase()}`;
     left.append(cards, when);
     const net = document.createElement('div');
     net.className = 'net';
@@ -380,12 +423,12 @@ function startRound(wanted) {
   const bal = balance();
   if (bal < MIN_BET) return Promise.resolve();
   const now = Date.now();
-  const plan = planDeal(sessions, hands, now, uid(), offset());
+  const plan = planDeal(sessions, hands, now, uid(), offset(), coachWanted);
   return commit(() => {
     bet = Math.min(wanted, bal, MAX_BET);
     ls.set('bet', String(bet));
     sessions = upsertById(sessions, plan.changes);
-    round = newRound(bet, plan.session.id, now);
+    round = newRound(bet, plan.session.id, now, undefined, plan.session.coach);
     last = null;
     if (scope === 'session') viewId = null;
   }, { records: plan.changes.length ? { sessions: plan.changes } : null, dataChanged: plan.changes.length > 0 });
@@ -393,7 +436,8 @@ function startRound(wanted) {
 
 function finishHand() {
   if (!round) return Promise.resolve();
-  const rec = finishRound(round, uid(), offset());
+  const verdict = round.coach ? judge(round.hand, round.held) : null;
+  const rec = finishRound(round, uid(), offset(), verdict);
   return commit(() => {
     hands = hands.concat(rec);
     last = { ...rec, held: round.held };
@@ -406,6 +450,19 @@ function toggle(i) {
   commit(() => { round.held[i] = !round.held[i]; });
 }
 
+$('coach').addEventListener('change', () => commit(() => { coachWanted = $('coach').checked; ls.set('coach', coachWanted ? '1' : '0'); }));
+$('guide').addEventListener('click', () => {
+  const ol = $('guideList');
+  if (!ol.children.length) {
+    for (const p of PLAYS) {
+      const li = document.createElement('li');
+      li.textContent = `${p.name} (${p.value.toFixed(4)})`;
+      ol.append(li);
+    }
+  }
+  $('guideDialog').showModal();
+});
+$('guideClose').addEventListener('click', () => $('guideDialog').close());
 $('main').addEventListener('click', () => (round ? finishHand() : startRound(bet)));
 $('max').addEventListener('click', () => startRound(MAX_BET));
 $('endSession').addEventListener('click', () => {
@@ -487,6 +544,7 @@ $('replace').addEventListener('click', () => doImport(true));
 // ---- start ---------------------------------------------------------------------------------
 
 (async function init() {
+  coachWanted = ls.get('coach') === '1';
   const saved = Number(ls.get('bet'));
   if (Number.isInteger(saved) && saved >= MIN_BET && saved <= MAX_BET) bet = saved;
   db = await openDb();
