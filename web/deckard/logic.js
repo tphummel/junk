@@ -93,7 +93,7 @@ export const INTERACTIONS = {
   copies: "copies",
 };
 
-/** The most an image item can hold, in bytes of the picture itself (the page shrinks bigger pictures to fit). */
+/** The most an image item can hold, in bytes of the picture itself (a bigger picture is refused, never shrunk). */
 export const MAX_IMAGE_BYTES = 100 * 1024;
 const IMAGE_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 /** The size in bytes of the picture inside a base64 data URL. @param {string} url */
@@ -119,7 +119,7 @@ export const TYPES = {
   dice: "Dice roll fidget",
   deal: "Card deal fidget",
   counter: "Counter (tap to count)",
-  image: "Image (photo, 100 KB at most)",
+  image: "Image (PNG, JPEG, GIF or WebP, 100 KB at most)",
   note: "Reference note",
 };
 

@@ -1,5 +1,5 @@
-// Getting a picture into an image item: read a file or a pasted picture, and shrink it until it fits the limit. Browser only (canvas and
-// image decoding); the limit and the stored shape live in logic.js. Nothing is uploaded, and nothing is stored here.
+// Getting a picture into an image item: read a file or a pasted picture, and turn it away if it is too big. Browser only (image decoding);
+// the limit and the stored shape live in logic.js. Nothing is uploaded, changed or stored here.
 import { MAX_IMAGE_BYTES } from "./logic.js";
 
 /** @param {Blob} blob @returns {Promise<string>} */
@@ -23,41 +23,18 @@ async function decode(blob) {
   }
 }
 
-/** @param {HTMLCanvasElement} canvas @param {number} q @returns {Promise<Blob | null>} */
-const jpeg = (canvas, q) => new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", q));
-
 /**
- * A picture as a data URL of at most `max` bytes, with its size, or null when it cannot be made small enough or is not a picture. A picture
- * that already fits (PNG, JPEG, GIF or WebP) is kept exactly as it is; anything bigger is redrawn smaller as a JPEG (on white, so
- * transparency does not turn black), trying a lower quality and then smaller sizes until it fits.
- * @param {Blob} blob @param {number} [max] @returns {Promise<{ data: string, w: number, h: number } | null>}
+ * A picture as a data URL with its size, or a reason it was refused. Nothing is changed or shrunk: a PNG, JPEG, GIF or WebP of at most `max`
+ * bytes is stored exactly as it is, and anything else is turned away.
+ * @param {Blob} blob @param {number} [max] @returns {Promise<{ data: string, w: number, h: number } | { error: string }>}
  */
-export async function fitImage(blob, max = MAX_IMAGE_BYTES) {
-  if (!blob.type.startsWith("image/")) return null;
+export async function readImage(blob, max = MAX_IMAGE_BYTES) {
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(blob.type)) return { error: "That is not a PNG, JPEG, GIF or WebP picture." };
+  if (blob.size > max) return { error: `That picture is ${Math.round(blob.size / 1024)} KB; the limit is ${Math.round(max / 1024)} KB.` };
   let img;
-  try { img = await decode(blob); } catch { return null; }
-  const w = img.naturalWidth;
-  const h = img.naturalHeight;
-  if (!w || !h) return null;
-  if (blob.size <= max && /^image\/(png|jpeg|gif|webp)$/.test(blob.type)) return { data: await readUrl(blob), w, h };
-  let scale = Math.min(1, 1280 / Math.max(w, h));
-  for (let step = 0; step < 8; step++, scale *= 0.75) {
-    const cw = Math.max(1, Math.round(w * scale));
-    const ch = Math.max(1, Math.round(h * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = cw;
-    canvas.height = ch;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, cw, ch);
-    ctx.drawImage(img, 0, 0, cw, ch);
-    for (const q of [0.85, 0.7, 0.55, 0.4]) {
-      const out = await jpeg(canvas, q);
-      if (out && out.type === "image/jpeg" && out.size <= max) return { data: await readUrl(out), w: cw, h: ch };
-    }
-  }
-  return null;
+  try { img = await decode(blob); } catch { return { error: "That picture could not be read." }; }
+  if (!img.naturalWidth || !img.naturalHeight) return { error: "That picture could not be read." };
+  return { data: await readUrl(blob), w: img.naturalWidth, h: img.naturalHeight };
 }
 
 /** The first picture on the clipboard (from a paste event's data), or null. @param {DataTransfer | null} dt @returns {File | null} */

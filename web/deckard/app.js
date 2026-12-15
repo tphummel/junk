@@ -8,7 +8,7 @@ import {
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { MODES, renderView } from "/deckard/views.js";
 import { cardHtml, cardSvg } from "/deckard/cardfile.js";
-import { clipboardImage, fitImage, pastedImage } from "/deckard/image.js";
+import { clipboardImage, pastedImage, readImage } from "/deckard/image.js";
 import { clampMonth, monthLabel, monthOf, monthWeeks, shiftMonth } from "/deckard/calendar.js";
 import { dateFacts, dayPart, describeCheckpoint, describeFacts, deviceText, distanceKm, distanceText, locText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
 
@@ -893,7 +893,7 @@ const copyTime = (e) => h("time", { class: "copy", role: "button", tabindex: "0"
   onclick: (/** @type {any} */ ev) => copyAndSay(ev.currentTarget, e.text),
   onkeydown: (/** @type {any} */ ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); copyAndSay(ev.currentTarget, e.text); } } }, fmtTime(e));
 
-/** An image item: pick or take a photo, or paste a picture. Anything over the limit is shrunk to fit; the card keeps one picture, and replacing or removing it asks first. @param {import("./logic.js").Item} item */
+/** An image item: pick or take a photo, or paste a picture. A picture over the limit is refused; the card keeps one picture, and replacing or removing it asks first. @param {import("./logic.js").Item} item */
 function renderImage(item) {
   const get = () => getValue(currentDay(), item);
   const box = h("div", { class: "item pic-item", tabindex: "0" });
@@ -903,14 +903,14 @@ function renderImage(item) {
   /** @param {Blob} blob */
   const take = async (blob) => {
     if (locked()) return;
-    say("Shrinking…");
-    const fit = await fitImage(blob);
-    const v = fit && makeImage(fit.data, fit.w, fit.h, Date.now(), offsetNow());
-    if (!v) return say(`That is not a picture, or it cannot be made small enough (${kb(MAX_IMAGE_BYTES)} at most).`);
+    const read = await readImage(blob);
+    if ("error" in read) return say(read.error);
+    const v = makeImage(read.data, read.w, read.h, Date.now(), offsetNow());
+    if (!v) return say(`That picture cannot be stored (${kb(MAX_IMAGE_BYTES)} at most).`);
     if (get() && !confirm("Replace the current image with this one?")) return say("");
     userEdit(editValue(currentDay(), item, v, Date.now(), offsetNow()), true);
     draw();
-    say(`Added ${kb(imageBytes(v.data))}${blob.size > imageBytes(v.data) * 1.05 ? `, shrunk from ${kb(blob.size)}` : ""}.`);
+    say(`Added ${kb(imageBytes(v.data))}.`);
   };
   const draw = () => {
     const v = get();
