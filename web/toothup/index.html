@@ -75,8 +75,10 @@
     /* The active quadrant's teeth blend from neutral to the done color as its two steps run down (--p is 0 to 1). */
     #mouth.live g.active { fill: color-mix(in srgb, var(--primary) calc(var(--p, 0) * 100%), var(--neutral)); transition: none; }
     #mouth .guide { stroke: var(--support); stroke-width: 3; stroke-linecap: round; opacity: .35; }
-    #mouth.live .guide.done, #mouth.finished .guide { stroke: var(--primary); opacity: 1; }
-    #mouth.live .guide.active { stroke: var(--accent); stroke-width: 6; opacity: 1; }
+    /* The current line starts bright (--accent) and eases to a lighter yellow as its step runs down (--p, 0 to 1); done lines stay light. */
+    #mouth { --accent-light: color-mix(in srgb, var(--accent) 45%, white); }
+    #mouth.live .guide.done, #mouth.finished .guide { stroke: var(--accent-light); opacity: 1; }
+    #mouth.live .guide.active { stroke: color-mix(in srgb, var(--accent-light) calc(var(--p, 0) * 100%), var(--accent)); stroke-width: 6; opacity: 1; transition: none; }
     #mouth .lr { fill: var(--primary); font: 600 11px system-ui, sans-serif; }
     #center { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; pointer-events: none; }
     #center button { pointer-events: auto; }
@@ -94,7 +96,6 @@
     .bar .left button[aria-pressed] { display: flex; align-items: center; justify-content: center; gap: .4rem; padding: .4rem .9rem; font-size: 1rem; line-height: 1.2; }
     .b-icon { font-size: 1.3rem; }
     .bar .left button[aria-pressed="false"] { background: none; color: var(--primary); }
-    #reset { padding: .5rem; width: 2.75rem; font-size: 1.4rem; line-height: 1; }
     #tiles, .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin-bottom: 1rem; }
     .tile { border: 1px solid var(--support); border-radius: .5rem; padding: .5rem; text-align: center; }
     .tile .k, .tile .u { font-size: .75rem; color: var(--support); }
@@ -171,11 +172,6 @@
           <div id="clock" role="timer" aria-live="off">0:30</div>
           <div id="quad-name">Ready</div>
           <div id="progress" class="muted"></div>
-          <div class="row" style="justify-content:center; margin-top:.25rem">
-            <button id="skip" class="secondary" hidden>Skip</button>
-            <button id="stop" class="secondary" hidden>Finish</button>
-            <button id="reset" class="secondary" aria-label="Reset" hidden>↻</button>
-          </div>
         </div>
         </div>
       </div>
