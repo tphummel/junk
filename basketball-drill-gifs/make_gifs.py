@@ -231,7 +231,7 @@ def lane_player(x0, lane_y, moves, speed, stop_at, tail=None):
     return Sampled(fn)
 
 
-def weave(lane_y, passes, speed=9.0, stop=80.0, gap=1.3):
+def weave_build(lane_y, passes, speed=9.0, stop=80.0, gap=1.3, finish_ball=True):
     """Weave down the court. The player in the middle lane passes to the next lane in
     `passes` (+1 right, -1 left) and runs behind to the far outside lane in that direction;
     everyone else shifts inward. The last receiver finishes with a layup."""
@@ -242,6 +242,7 @@ def weave(lane_y, passes, speed=9.0, stop=80.0, gap=1.3):
     moves = {k: [] for k in names}
     ball = Ball(order[mid])
     t = 0.5
+    passer = None
     for k, d in enumerate(passes):
         t0 = t + gap * k
         holder, recv = order[mid], order[mid + d]
@@ -254,6 +255,7 @@ def weave(lane_y, passes, speed=9.0, stop=80.0, gap=1.3):
                 moves[p].append((t0, t0 + 1.0, lane_y[old], lane_y[lane], dip))
         ball.pass_to(t0, t0 + 0.5, holder, recv)
         order = new
+        passer = holder
     end = t + gap * (len(passes) - 1) + 1.0
     shooter = order[mid]
     players = {}
@@ -261,8 +263,14 @@ def weave(lane_y, passes, speed=9.0, stop=80.0, gap=1.3):
         tail = (87.5, 27, end, end + 1.2) if k == shooter else None
         players[k] = lane_player(9.0, lane_y[i], moves[k], speed, stop, tail)
     ball.pass_to(end + 0.7, end + 1.1, shooter, HOOP)
-    ball.pass_to(end + 1.1, end + 1.6, HOOP, (87.5, 23.5))
-    return FULL, players, [ball], end + 2.2, 0.5
+    if finish_ball:
+        ball.pass_to(end + 1.1, end + 1.6, HOOP, (87.5, 23.5))
+    return dict(players=players, ball=ball, end=end, shooter=shooter, passer=passer)
+
+
+def weave(lane_y, passes):
+    w = weave_build(lane_y, passes)
+    return FULL, w["players"], [w["ball"]], w["end"] + 2.2, 0.5
 
 
 def three_weave():
@@ -274,54 +282,101 @@ def five_weave():
 
 
 # ---------- 3 on 2, then 2 on 1 ----------
+def to_mover(fn_player, t_end):
+    x, y = fn_player.pos(0)
+    m = Mover(x, y)
+    n = int(t_end / DT)
+    for k in range(1, n + 1):
+        x, y = fn_player.pos(k * DT)
+        m.keys.append((k * DT, x, y, False))
+    return m
+
+
+def attack_play(P, ball, t0, names, F, S, full=True):
+    """Three attackers (a2 has the ball) against two defenders at one end, then the two defenders
+    go the other way 2 on 1 against the player who scored. F maps drill coordinates (attacking the
+    right hoop) onto the court, so F can mirror the play. Returns the time the play ends."""
+    a1, a2, a3, d1, d2 = names
+    T = lambda t: t0 + t * S
+    H = F(*HOOP)
+
+    def go(n, ta, tb, x, y, ease=True):
+        P[n].go(T(ta), T(tb), *F(x, y), ease)
+
+    go(a1, 0, 4.0, 60, 9, False)
+    go(a2, 0, 4.0, 58, 25, False)
+    go(a3, 0, 4.0, 60, 41, False)
+    go(d1, 2.5, 4.0, 64, 25)
+    go(d2, 2.5, 4.0, 81, 25)
+    ball.pass_to(T(4.0), T(4.5), a2, a1)                 # pass to the wing, the defense shifts
+    go(a1, 4.0, 5.6, 70, 11, False)
+    go(a2, 4.0, 5.8, 74, 25, False)
+    go(a3, 4.0, 5.8, 72, 41, False)
+    go(d1, 4.0, 5.2, 69, 17)
+    go(d2, 4.0, 5.2, 83, 22)
+    ball.pass_to(T(5.4), T(5.9), a1, a2)                 # to the middle, the low defender steps up
+    go(d2, 5.4, 6.4, 80, 26)
+    go(d1, 5.4, 6.4, 72, 22)
+    ball.pass_to(T(6.5), T(7.0), a2, a3)                 # swing to the open player, who finishes
+    go(a1, 5.6, 8.4, 78, 3)
+    go(a2, 5.8, 7.0, 78, 27, False)
+    go(a3, 5.8, 7.0, 77, 40, False)
+    go(a3, 7.0, 8.2, 87.5, 29)
+    go(d2, 6.5, 8.2, 86, 33)
+    go(d1, 6.4, 8.2, 80, 22)
+    ball.pass_to(T(7.7), T(8.1), a3, H)
+    ball.pass_to(T(8.1), T(8.6), H, d2)
+    if not full:
+        return T(9.8)
+    # the two defenders break the other way, 2 on 1 against the player who just scored
+    go(a2, 8.2, 10.0, 70, 47)
+    go(a3, 8.4, 13.8, 19, 25, False)
+    go(d2, 8.6, 13.8, 34, 34, False)
+    go(d1, 8.4, 13.8, 34, 16, False)
+    ball.pass_to(T(14.0), T(14.5), d2, d1)
+    go(d2, 13.8, 15.0, 20, 36, False)
+    go(d1, 13.8, 14.5, 22, 18, False)
+    go(a3, 13.8, 14.5, 21, 24)
+    go(d1, 14.5, 15.6, 6.8, 21.5)
+    ball.pass_to(T(15.0), T(15.4), d1, F(5.25, 25))
+    ball.pass_to(T(15.4), T(15.9), F(5.25, 25), F(6.5, 27.5))
+    return T(17.2)
+
+
 def three_on_two():
     P = {
         "a1": Mover(14, 8), "a2": Mover(14, 25), "a3": Mover(14, 42),
         "d1": Mover(70, 25), "d2": Mover(83, 25),
     }
     ball = Ball("a2")
-    S = 1.15
-    T = lambda t: t * S
-    P["a1"].go(T(0), T(4.0), 60, 9, False)
-    P["a2"].go(T(0), T(4.0), 58, 25, False)
-    P["a3"].go(T(0), T(4.0), 60, 41, False)
-    P["d1"].go(T(2.5), T(4.0), 64, 25)
-    P["d2"].go(T(2.5), T(4.0), 81, 25)
-    # a2 passes to a1 on the wing, the defense shifts
-    ball.pass_to(T(4.0), T(4.5), "a2", "a1")
-    P["a1"].go(T(4.0), T(5.6), 70, 11, False)
-    P["a2"].go(T(4.0), T(5.8), 74, 25, False)
-    P["a3"].go(T(4.0), T(5.8), 72, 41, False)
-    P["d1"].go(T(4.0), T(5.2), 69, 17)
-    P["d2"].go(T(4.0), T(5.2), 83, 22)
-    # a1 hits a2 in the middle, the low defender steps up
-    ball.pass_to(T(5.4), T(5.9), "a1", "a2")
-    P["d2"].go(T(5.4), T(6.4), 80, 26)
-    P["d1"].go(T(5.4), T(6.4), 72, 22)
-    # a2 swings to the open a3, who finishes
-    ball.pass_to(T(6.5), T(7.0), "a2", "a3")
-    P["a1"].go(T(5.6), T(8.4), 78, 3)
-    P["a2"].go(T(5.8), T(7.0), 78, 27, False)
-    P["a3"].go(T(5.8), T(7.0), 77, 40, False)
-    P["a3"].go(T(7.0), T(8.2), 87.5, 29, True)
-    P["d2"].go(T(6.5), T(8.2), 86, 33)
-    P["d1"].go(T(6.4), T(8.2), 80, 22)
-    ball.pass_to(T(7.7), T(8.1), "a3", HOOP)
-    ball.pass_to(T(8.1), T(8.6), HOOP, "d2")
-    P["a3"].go(T(8.2), T(10.0), 84, 47)
-    # the two defenders now go the other way, 2 on 1 against a2
-    P["a2"].go(T(7.0), T(8.0), 76, 25, True)
-    P["a2"].go(T(8.4), T(13.5), 19, 25)
-    P["d2"].go(T(8.6), T(13.8), 34, 34, False)
-    P["d1"].go(T(8.4), T(13.8), 34, 16, False)
-    ball.pass_to(T(14.0), T(14.5), "d2", "d1")
-    P["d2"].go(T(13.8), T(15.0), 20, 36, False)
-    P["d1"].go(T(13.8), T(14.5), 22, 18, False)
-    P["a2"].go(T(13.5), T(14.5), 21, 24, True)
-    P["d1"].go(T(14.5), T(15.6), 6.8, 21.5, True)
-    ball.pass_to(T(15.0), T(15.4), "d1", (5.25, 25))
-    ball.pass_to(T(15.4), T(15.9), (5.25, 25), (6.5, 27.5))
-    return FULL, P, [ball], T(17.2), 0.5
+    end = attack_play(P, ball, 0, ("a1", "a2", "a3", "d1", "d2"), lambda x, y: (x, y), 1.15)
+    return FULL, P, [ball], end, 0.5
+
+
+def weave_into_break(full):
+    """Five player weave, then the last passer and last shooter defend the other end against
+    the other three players. With `full`, the defenders then break back 2 on 1 against the scorer."""
+    w = weave_build([5, 15, 25, 35, 45], [1, -1, 1, -1, 1], finish_ball=False)
+    end = w["end"]
+    tm = end + 1.2
+    P = {k: to_mover(v, tm) for k, v in w["players"].items()}
+    ball = w["ball"]
+    others = sorted((k for k in P if k not in (w["shooter"], w["passer"])), key=lambda k: P[k].pos(tm)[1])
+    a1, a2, a3 = others
+    d1, d2 = w["shooter"], w["passer"]
+    F = lambda x, y: (94 - x, y)
+    S = 1.25
+    t0 = end + 4.0
+    # the middle attacker takes the ball out of the net, the wings spread, the defenders run back
+    P[a2].go(tm, end + 1.9, 86, 24)
+    P[a2].go(end + 1.9, t0, *F(14, 25))
+    ball.pass_to(end + 1.5, end + 1.9, HOOP, a2)
+    P[a1].go(tm, t0, *F(14, 8))
+    P[a3].go(tm, t0, *F(14, 42))
+    P[d1].go(tm, t0 + 2.5 * S, *F(70, 25), False)
+    P[d2].go(tm, t0 + 2.5 * S, *F(83, 25), False)
+    done = attack_play(P, ball, t0, (a1, a2, a3, d1, d2), F, S, full)
+    return FULL, P, [ball], done, 0.5
 
 
 # ---------- four corners ----------
@@ -510,6 +565,8 @@ DRILLS = {
     "layup-lines": lambda: layup_run("standard"),
     "layup-lines-corner-pass": lambda: layup_run("corner"),
     "layup-lines-give-and-go": give_and_go,
+    "five-player-weave-three-on-two": lambda: weave_into_break(False),
+    "five-player-weave-three-on-two-two-on-one": lambda: weave_into_break(True),
 }
 
 if __name__ == "__main__":
