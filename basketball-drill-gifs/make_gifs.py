@@ -41,7 +41,9 @@ class Mover:
         for a, b in zip(k, k[1:]):
             if a[0] <= t <= b[0]:
                 u = 0 if b[0] == a[0] else (t - a[0]) / (b[0] - a[0])
-                if b[3]:
+                if b[3] == "in":
+                    u = u * u
+                elif b[3]:
                     u = smooth(u)
                 return a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u
         return k[-1][1], k[-1][2]
@@ -163,14 +165,22 @@ def dot(draw, view, x, y, rad, fill, edge=None):
                  width=max(1, round(view.r(0.2))) if edge else 0)
 
 
-def render(view, players, balls, length, out, fade=0.0, hold=0.6, speed=1.0):
+def render(view, players, balls, length, out, fade=0.0, hold=0.6, speed=1.0, loop=None):
     """players: dict name -> object with pos(t). balls: list of Ball. fade: seconds fading in and out."""
     court = draw_court(view)
     frames = []
     step = DT if speed == 1 else 0.05          # real seconds per frame
-    n = int(length / (step * speed)) + 1
+    if loop:
+        # one exact period of a repeating motion: the frame after the last is the first again
+        start, period = loop
+        n = round(period / (step * speed))
+        dt = period / n
+        fade, hold = 0.0, 0.0
+    else:
+        start, dt = 0.0, step * speed
+        n = int(length / dt) + 1
     for i in range(n):
-        t = i * step * speed
+        t = start + i * dt
         a = 1.0
         if fade:
             a = min(1.0, t / fade, (length - t) / fade)
@@ -210,11 +220,34 @@ def render(view, players, balls, length, out, fade=0.0, hold=0.6, speed=1.0):
 
 
 # ---------- weaves ----------
-def lane_player(x0, lane_y, moves, speed, stop_at, tail=None):
-    """Forward at `speed`, switching lanes through `moves`: (t0, t1, from_y, to_y, dip)."""
+ID = lambda x, y: (x, y)
+MIR = lambda x, y: (94 - x, y)
+LEG = 8.0          # seconds for a weave that leaves the ball in the net
+X0, XSTOP = 9.0, 80.0
+
+
+def ramp(L, v, tau):
+    """Distance travelled: accelerate from rest over tau, cruise at v, slow to rest at L."""
+    ttot = L / v + tau
+
+    def s(t):
+        if t <= 0:
+            return 0.0
+        if t >= ttot:
+            return L
+        if t < tau:
+            return v * t * t / (2 * tau)
+        if t > ttot - tau:
+            return L - v * (ttot - t) ** 2 / (2 * tau)
+        return v * (t - tau / 2)
+    return s
+
+
+def lane_fn(lane_y, moves, tails, F, dist):
+    """A weaver: forward along `dist`, switching lanes through `moves` (t0, t1, from_y, to_y, dip),
+    then through `tails`, a list of (x, y, t0, t1) spots to ease to one after another."""
     def fn(t):
-        x = min(x0 + speed * t, stop_at)
-        y = lane_y
+        x, y = X0 + dist(t), lane_y
         for t0, t1, y0, y1, dip in moves:
             if t >= t1:
                 y = y1
@@ -223,80 +256,101 @@ def lane_player(x0, lane_y, moves, speed, stop_at, tail=None):
                 y = y0 + (y1 - y0) * smooth(u)
                 x -= dip * math.sin(math.pi * u)
                 break
-        if tail and t >= tail[0]:
-            tx, ty, t0, t1 = tail
-            u = min(1, (t - t0) / (t1 - t0))
-            u = smooth(max(0, u))
-            return x + (tx - x) * u, y + (ty - y) * u
-        return x, y
-    return Sampled(fn)
+        cur = (x, y)
+        for k, (tx, ty, t0, t1) in enumerate(tails or []):
+            if t < t0:
+                break
+            u = smooth(min(1.0, (t - t0) / (t1 - t0)))
+            sx, sy = cur if k == 0 else tails[k - 1][:2]
+            cur = (sx + (tx - sx) * u, sy + (ty - sy) * u)
+        return F(*cur)
+    return fn
 
 
-def weave_build(lane_y, passes, speed=9.0, stop=80.0, gap=1.3, finish_ball=True):
-    """Weave down the court. The player in the middle lane passes to the next lane in
-    `passes` (+1 right, -1 left) and runs behind to the far outside lane in that direction;
-    everyone else shifts inward. The last receiver finishes with a layup."""
+def add_path(m, fn, t0, t1, dt=0.05):
+    """Append the motion fn(t - t0) over [t0, t1] to a Mover as short straight pieces."""
+    n = max(1, math.ceil((t1 - t0) / dt))
+    for k in range(1, n + 1):
+        ta, tb = t0 + (k - 1) * (t1 - t0) / n, t0 + k * (t1 - t0) / n
+        x, y = fn(tb - t0)
+        m.go(ta, tb, x, y, False)
+
+
+def weave_leg(P, ball, t0, order, lane_y, passes, F, gather=False, gap=1.3):
+    """One weave down the court (F maps it onto the court). The player in the middle lane passes to
+    the next lane in `passes` (+1 or -1) and runs behind to the far outside lane in that direction;
+    the others shift in. The last receiver finishes with a layup. Starts from rest in the lanes.
+    With `gather` the shooter takes the ball out of the net and steps into the middle lane while
+    the others slow into the lanes at the far end, ready to weave back (a leg of 8.4 seconds);
+    otherwise everyone rests at x=80 and the ball is left in the net (8.0 seconds)."""
     n = len(lane_y)
     mid = n // 2
-    names = [chr(97 + i) for i in range(n)]
-    order = list(names)
-    moves = {k: [] for k in names}
-    ball = Ball(order[mid])
+    moves = {k: [] for k in order}
+    cur = list(order)
     t = 0.5
     passer = None
     for k, d in enumerate(passes):
-        t0 = t + gap * k
-        holder, recv = order[mid], order[mid + d]
-        new = [p for p in order if p != holder]
+        ts = t + gap * k
+        holder, recv = cur[mid], cur[mid + d]
+        new = [p for p in cur if p != holder]
         new = new + [holder] if d > 0 else [holder] + new
         for lane, p in enumerate(new):
-            old = order.index(p)
+            old = cur.index(p)
             if old != lane:
-                dip = 4.5 if p == holder else 0
-                moves[p].append((t0, t0 + 1.0, lane_y[old], lane_y[lane], dip))
-        ball.pass_to(t0, t0 + 0.5, holder, recv)
-        order = new
-        passer = holder
+                moves[p].append((ts, ts + 1.0, lane_y[old], lane_y[lane], 4.5))
+        ball.pass_to(t0 + ts, t0 + ts + 0.5, holder, recv)
+        cur, passer = new, holder
     end = t + gap * (len(passes) - 1) + 1.0
-    shooter = order[mid]
-    players = {}
-    for i, k in enumerate(names):
-        tail = (87.5, 27, end, end + 1.2) if k == shooter else None
-        players[k] = lane_player(9.0, lane_y[i], moves[k], speed, stop, tail)
-    ball.pass_to(end + 0.7, end + 1.1, shooter, HOOP)
-    if finish_ball:
-        ball.pass_to(end + 1.1, end + 1.6, HOOP, (87.5, 23.5))
-    return dict(players=players, ball=ball, end=end, shooter=shooter, passer=passer)
+    shooter = cur[mid]
+    leg = 8.4 if gather else 8.0
+    xstop = 85.0 if gather else XSTOP
+    tau = 0.7 if gather else 0.9
+    dist = ramp(xstop - X0, (xstop - X0) / (leg - tau), tau)
+    for i, k in enumerate(order):
+        tails = None
+        if k == shooter:
+            tails = [(87.5, 27, end, end + 0.9), (85, lane_y[mid], end + 1.0, end + 1.7)] if gather \
+                else [(87.5, 27, end, end + 1.2)]
+        add_path(P[k], lane_fn(lane_y[i], moves[k], tails, F, dist), t0, t0 + leg)
+    if gather:
+        ball.pass_to(t0 + end + 0.65, t0 + end + 1.0, shooter, F(*HOOP))
+        ball.pass_to(t0 + end + 1.0, t0 + end + 1.35, F(*HOOP), shooter)
+    else:
+        ball.pass_to(t0 + end + 0.7, t0 + end + 1.1, shooter, F(*HOOP))
+    return dict(order=cur, shooter=shooter, passer=passer, end=end, leg=leg)
 
 
-def weave(lane_y, passes):
-    w = weave_build(lane_y, passes)
-    return FULL, w["players"], [w["ball"]], w["end"] + 2.2, 0.5
+def weave_cycle(lane_y, passes):
+    """Weave down the court and back. Each leg ends with a layup, the shooter takes the ball out of
+    the net and the group slows into the lanes at the far end and weaves back, so the end of the
+    cycle leads straight into its start."""
+    n = len(lane_y)
+    mid = n // 2
+    names = [chr(97 + i) for i in range(n)]
+    P = {k: Mover(X0, lane_y[i]) for i, k in enumerate(names)}
+    ball = Ball(names[mid])
+    order, t = list(names), 0.0
+    for F in (ID, MIR):
+        info = weave_leg(P, ball, t, order, lane_y, passes, F, gather=True)
+        order = info["order"]
+        t += info["leg"]
+    return FULL, P, [ball], t, 0.0, (0.0, t)
 
 
 def three_weave():
-    return weave([10, 25, 40], [1, -1, 1, -1, 1])
+    return weave_cycle([10, 25, 40], [1, -1, 1, -1, 1])
 
 
 def five_weave():
-    return weave([5, 15, 25, 35, 45], [1, -1, 1, -1, 1])
+    return weave_cycle([5, 15, 25, 35, 45], [1, -1, 1, -1, 1])
 
 
 # ---------- 3 on 2, then 2 on 1 ----------
-def to_mover(fn_player, t_end):
-    x, y = fn_player.pos(0)
-    m = Mover(x, y)
-    n = int(t_end / DT)
-    for k in range(1, n + 1):
-        x, y = fn_player.pos(k * DT)
-        m.keys.append((k * DT, x, y, False))
-    return m
-
-
-def attack_play(P, ball, t0, names, F, S, full=True):
+def attack_play(P, ball, t0, names, F, S, full=True, jog=False):
     """Three attackers (a2 has the ball) against two defenders at one end, then the two defenders
     go the other way 2 on 1 against the player who scored. F maps drill coordinates (attacking the
-    right hoop) onto the court, so F can mirror the play. Returns the time the play ends."""
+    right hoop) onto the court, so F can mirror the play. The attackers start from rest at the left
+    end and the defenders are set at the right end. Returns the time the play ends."""
     a1, a2, a3, d1, d2 = names
     T = lambda t: t0 + t * S
     H = F(*HOOP)
@@ -304,9 +358,17 @@ def attack_play(P, ball, t0, names, F, S, full=True):
     def go(n, ta, tb, x, y, ease=True):
         P[n].go(T(ta), T(tb), *F(x, y), ease)
 
-    go(a1, 0, 4.0, 60, 9, False)
-    go(a2, 0, 4.0, 58, 25, False)
-    go(a3, 0, 4.0, 60, 41, False)
+    def run(n, x, y):
+        # speed up from rest, then run to the spot
+        x0, y0 = P[n].pos(T(0))
+        ex, ey = F(x, y)
+        f = 0.5 / (0.5 + 3.0)
+        P[n].go(T(0), T(1.0), x0 + (ex - x0) * f, y0 + (ey - y0) * f, "in")
+        P[n].go(T(1.0), T(4.0), ex, ey, False)
+
+    run(a1, 60, 9)
+    run(a2, 58, 25)
+    run(a3, 60, 41)
     go(d1, 2.5, 4.0, 64, 25)
     go(d2, 2.5, 4.0, 81, 25)
     ball.pass_to(T(4.0), T(4.5), a2, a1)                 # pass to the wing, the defense shifts
@@ -341,43 +403,73 @@ def attack_play(P, ball, t0, names, F, S, full=True):
     go(d1, 14.5, 15.6, 6.8, 21.5)
     ball.pass_to(T(15.0), T(15.4), d1, F(5.25, 25))
     ball.pass_to(T(15.4), T(15.9), F(5.25, 25), F(6.5, 27.5))
+    if jog:
+        # the two who stayed out jog the sidelines to the end where the 2 on 1 finishes
+        go(a1, 8.4, 17.2, 18, 4, False)
+        go(a2, 10.0, 17.2, 22, 46, False)
     return T(17.2)
 
 
 def three_on_two():
-    P = {
-        "a1": Mover(14, 8), "a2": Mover(14, 25), "a3": Mover(14, 42),
-        "d1": Mover(70, 25), "d2": Mover(83, 25),
-    }
+    """3 on 2 down the court, 2 on 1 back, then the three players at the end set up for the next
+    3 on 2 while the two who stayed out step in as defenders."""
+    P = {"a1": Mover(14, 8), "a2": Mover(14, 25), "a3": Mover(14, 42),
+         "d1": Mover(70, 25), "d2": Mover(83, 25)}
     ball = Ball("a2")
-    end = attack_play(P, ball, 0, ("a1", "a2", "a3", "d1", "d2"), lambda x, y: (x, y), 1.15)
-    return FULL, P, [ball], end, 0.5
+    end = attack_play(P, ball, 0, ("a1", "a2", "a3", "d1", "d2"), ID, 1.15)
+    # the three at the left end become the next attackers, the two at the right the next defenders
+    left = sorted(P, key=lambda n: P[n].pos(end)[0])[:3]
+    right = [n for n in P if n not in left]
+    dur = 3.0
+    for n, (x, y) in zip(sorted(left, key=lambda n: P[n].pos(end)[1]), [(14, 8), (14, 25), (14, 42)]):
+        P[n].go(end, end + dur, x, y)
+        if y == 25:
+            holder = n
+    for n, (x, y) in zip(sorted(right, key=lambda n: -P[n].pos(end)[0]), [(83, 25), (70, 25)]):
+        P[n].go(end, end + dur, x, y)
+    last = ball.events[-1][3]
+    ball.pass_to(end + 0.2, end + 1.0, last, holder)
+    return FULL, P, [ball], end + dur, 0.0, (0.0, end + dur)
 
 
-def weave_into_break(full):
-    """Five player weave, then the last passer and last shooter defend the other end against
-    the other three players. With `full`, the defenders then break back 2 on 1 against the scorer."""
-    w = weave_build([5, 15, 25, 35, 45], [1, -1, 1, -1, 1], finish_ball=False)
-    end = w["end"]
-    tm = end + 1.2
-    P = {k: to_mover(v, tm) for k, v in w["players"].items()}
-    ball = w["ball"]
-    others = sorted((k for k in P if k not in (w["shooter"], w["passer"])), key=lambda k: P[k].pos(tm)[1])
-    a1, a2, a3 = others
-    d1, d2 = w["shooter"], w["passer"]
-    F = lambda x, y: (94 - x, y)
+def derived_cycle(full):
+    """Five player weave, then the last passer and last shooter defend the other end against the
+    other three. With `full`, the defenders then break back 2 on 1 against the scorer. Everyone then
+    sets up for the next weave (from the opposite end when `full`) so the loop is continuous."""
+    lane_y = [5, 15, 25, 35, 45]
+    names = [chr(97 + i) for i in range(5)]
+    P = {k: Mover(X0, lane_y[i]) for i, k in enumerate(names)}
+    ball = Ball(names[2])
+    order, t = list(names), 0.0
     S = 1.25
-    t0 = end + 4.0
-    # the middle attacker takes the ball out of the net, the wings spread, the defenders run back
-    P[a2].go(tm, end + 1.9, 86, 24)
-    P[a2].go(end + 1.9, t0, *F(14, 25))
-    ball.pass_to(end + 1.5, end + 1.9, HOOP, a2)
-    P[a1].go(tm, t0, *F(14, 8))
-    P[a3].go(tm, t0, *F(14, 42))
-    P[d1].go(tm, t0 + 2.5 * S, *F(70, 25), False)
-    P[d2].go(tm, t0 + 2.5 * S, *F(83, 25), False)
-    done = attack_play(P, ball, t0, (a1, a2, a3, d1, d2), F, S, full)
-    return FULL, P, [ball], done, 0.5
+    for Fw in ((ID, MIR) if full else (ID,)):
+        info = weave_leg(P, ball, t, order, lane_y, [1, -1, 1, -1, 1], Fw)
+        tm = t + info["leg"]
+        Fb = lambda x, y, Fw=Fw: Fw(94 - x, y)
+        d1, d2 = info["shooter"], info["passer"]
+        others = sorted((k for k in P if k not in (d1, d2)), key=lambda k: P[k].pos(tm)[1])
+        a1, a2, a3 = others
+        t0 = tm + 2.8
+        # the middle attacker takes the ball out of the net, the wings spread, the defenders run back
+        P[a2].go(tm, tm + 0.7, *Fw(86, 24))
+        P[a2].go(tm + 0.7, t0, *Fb(14, 25))
+        ball.pass_to(tm + 0.3, tm + 0.7, Fw(*HOOP), a2)
+        P[a1].go(tm, t0, *Fb(14, 8))
+        P[a3].go(tm, t0, *Fb(14, 42))
+        P[d1].go(tm, t0 + 2.5 * S, *Fb(70, 25))
+        P[d2].go(tm, t0 + 2.5 * S, *Fb(83, 25))
+        tb = attack_play(P, ball, t0, (a1, a2, a3, d1, d2), Fb, S, full, jog=full)
+        # everyone sets up in the lanes for the next weave
+        Fn = MIR if (full and Fw is ID) else ID if full else Fw
+        by_y = sorted(P, key=lambda k: P[k].pos(tb)[1])
+        dur = 3.0
+        for i, k in enumerate(by_y):
+            P[k].go(tb, tb + dur, *Fn(X0, lane_y[i]))
+        last = ball.events[-1][3]
+        if last != by_y[2]:
+            ball.pass_to(tb + 0.3, tb + 1.1, last, by_y[2])
+        order, t = by_y, tb + dur
+    return FULL, P, [ball], t, 0.0, (0.0, t)
 
 
 # ---------- four corners ----------
@@ -397,8 +489,8 @@ def four_corners(n_balls, d):
     P = {n: Mover(*slot(c, i)) for c in range(4) for i, n in enumerate(lines[c])}
     active = [0, 2] if n_balls == 2 else [0, 1, 2, 3]
     ball_of = {lines[c][0]: Ball(lines[c][0]) for c in active}
-    R, rounds = (3.4, 2) if n_balls == 2 else (2.7, 3)
-    rnd = 0.5 + R + 0.1
+    R, rnd = (3.4, 3.5) if n_balls == 2 else (2.7, 2.9)
+    rounds = 3
     t = 0.3
     for _ in range(rounds):
         fronts = {c: lines[c][0] for c in active}
@@ -441,7 +533,7 @@ def four_corners(n_balls, d):
                     P[n].go(t + 0.5 + 0.3, t + 0.5 + 0.9, x, y)
         lines = new
         t += rnd
-    return HALF, P, [b for b in ball_of.values()], t, 0.0
+    return HALF, P, [b for b in ball_of.values()], t, 0.0, (rnd, rnd)
 
 
 # ---------- layup lines ----------
@@ -487,7 +579,7 @@ def layup(kind):
     holds = {"s0": Ball("s0"), "s1": Ball("s1")}
     balls = list(holds.values())
     T = 2.4 if kind == "standard" else (3.0 if kind == "corner" else 2.8)
-    for rep in range(3):
+    for rep in range(5):
         t0 = rep * T
         s = lines["S"].pop(0)
         r = lines["R"].pop(0)
@@ -548,7 +640,7 @@ def layup(kind):
         settle(P, {"S": lines["S"][:2]}, slots, t0 + 0.3, t0 + 1.2)
         settle(P, {"R": lines["R"][:2]}, slots, t0 + 0.6, t0 + 1.5)
     length = max(m.keys[-1][0] for m in P.values()) + 0.2
-    return HALF, P, balls, length, 0.0
+    return HALF, P, balls, length, 0.0, (2 * T, T)
 
 
 def min_gap(P, length):
@@ -578,17 +670,33 @@ DRILLS = {
     "layup-lines": lambda: layup("standard"),
     "layup-lines-corner-pass": lambda: layup("corner"),
     "layup-lines-give-and-go": lambda: layup("giveandgo"),
-    "five-player-weave-three-on-two": lambda: weave_into_break(False),
-    "five-player-weave-three-on-two-two-on-one": lambda: weave_into_break(True),
+    "five-player-weave-three-on-two": lambda: derived_cycle(False),
+    "five-player-weave-three-on-two-two-on-one": lambda: derived_cycle(True),
 }
 
 # the derived drills repeat pieces already shown at full length, so they play faster
 SPEEDS = {"five-player-weave-three-on-two": 3.0, "five-player-weave-three-on-two-two-on-one": 3.0}
 
+def loop_error(players, balls, start, period):
+    """How far the picture at start + period is from the picture at start (ignoring which dot is
+    which): the largest distance from a dot at start to the nearest dot a period later."""
+    def snap(t):
+        pts = [p.pos(t) for p in players.values()]
+        pts += [b.pos(t, lambda h: players[h].pos(t)) for b in balls]
+        return pts
+    worst = 0.0
+    for dt in (0.0, 0.1):
+        a, b = snap(start + dt), snap(start + period + dt)
+        for p in a:
+            worst = max(worst, min(math.hypot(p[0] - q[0], p[1] - q[1]) for q in b))
+    return worst
+
+
 if __name__ == "__main__":
     out = sys.argv[1]
     names = sys.argv[2:] or list(DRILLS)
     for name in names:
-        view, players, balls, length, fade = DRILLS[name]()
-        render(view, players, balls, length, f"{out}/{name}.gif", fade=fade * SPEEDS.get(name, 1.0), speed=SPEEDS.get(name, 1.0))
-        print(name, "done")
+        view, players, balls, length, fade, loop = DRILLS[name]()
+        err = loop_error(players, balls, *loop)
+        render(view, players, balls, length, f"{out}/{name}.gif", fade=fade, speed=SPEEDS.get(name, 1.0), loop=loop)
+        print(name, "done, loop mismatch %.2f ft" % err)

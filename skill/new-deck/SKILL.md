@@ -7,7 +7,7 @@ metadata:
 
 # New slide deck
 
-Rules are in [ADR 0010](../../adr/0010-slide-decks.md), with the palette from [ADR 0003](../../adr/0003-look.md) and the copy rules of [ADR 0004](../../adr/0004-interface.md). A deck lives in `web/decks/` but is not a webpage: do not add icons, a manifest, a service worker or a version string. This is the procedure.
+Rules are in [ADR 0010](../../adr/0010-slide-decks.md), with the palette from [ADR 0003](../../adr/0003-look.md) and the copy rules of [ADR 0004](../../adr/0004-interface.md). A deck lives in `web/decks/` but is not a webpage: do not add install icons, a manifest, a service worker or a version string. The one exception is an `icon.svg` holding a single emoji (copy any page's `icon.svg` and change the emoji) for the deck's card in `web/index.html`, listed with `data-icon="icon.svg"`. This is the procedure.
 
 ## Layout
 
