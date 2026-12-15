@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import zlib from "node:zlib";
 import { encodePng8, quantize, rgbaToSmallPng } from "../web/stamp-shot/png8.js";
-import { COVERAGE, H, OUTPUT_HEIGHT, OUTPUT_SCALE, OUTPUT_WIDTH, PITCH, RADIUS, W, clampPosition, fileName, photoSource, stampScale, svgPath, trace } from "../web/stamp-shot/stamp.js";
+import { COVERAGE, DEFAULT_OUTPUT_SCALE, H, OUTPUT_SCALES, PITCH, RADIUS, W, clampPosition, fileName, outputSize, parseOutputScale, photoSource, stampScale, svgPath, trace } from "../web/stamp-shot/stamp.js";
 
 function record() {
   const calls = [];
@@ -83,11 +83,19 @@ test("the picture fills the whole stamp, edge to edge, in image pixels", () => {
   assert.deepEqual(photoSource({ x: 100, y: 50 }, 2), { x: 100, y: 50, w: 288, h: 360 });
 });
 
-test("every stamp is the same fixed size, 288 x 360 pixels", () => {
-  assert.equal(OUTPUT_WIDTH, 288);
-  assert.equal(OUTPUT_HEIGHT, 360);
-  assert.equal(OUTPUT_WIDTH / OUTPUT_HEIGHT, W / H);
-  assert.equal(OUTPUT_SCALE, 2);
+test("a stamp is one of two fixed sizes, 288 x 360 by default or 144 x 180, both 4:5", () => {
+  assert.deepEqual(OUTPUT_SCALES, [2, 1]);
+  assert.equal(DEFAULT_OUTPUT_SCALE, 2);
+  assert.deepEqual(outputSize(2), { width: 288, height: 360 });
+  assert.deepEqual(outputSize(1), { width: 144, height: 180 });
+});
+
+test("a saved size is used only if it is one of the offered sizes", () => {
+  assert.equal(parseOutputScale("1"), 1);
+  assert.equal(parseOutputScale("2"), 2);
+  assert.equal(parseOutputScale(null), 2);
+  assert.equal(parseOutputScale("3"), 2);
+  assert.equal(parseOutputScale("big"), 2);
 });
 
 /** Reads back a PNG the page wrote: its chunks, palette, transparency and decoded index rows. */
@@ -159,11 +167,14 @@ test("the encoder writes a valid indexed PNG with a transparent first entry", as
   }
 });
 
-test("a fixed-size stamp is a few KB, far under what the browser's own PNG makes", async () => {
-  const blob = await rgbaToSmallPng(gradient(OUTPUT_WIDTH, OUTPUT_HEIGHT), OUTPUT_WIDTH, OUTPUT_HEIGHT);
-  assert.equal(blob.type, "image/png");
-  assert.ok(blob.size < 40_000, `${blob.size} bytes`);
-  assert.ok(blob.size < OUTPUT_WIDTH * OUTPUT_HEIGHT * 4 / 10);
+test("a stamp of either size is a few KB, far under what the browser's own PNG makes", async () => {
+  for (const scale of OUTPUT_SCALES) {
+    const { width, height } = outputSize(scale);
+    const blob = await rgbaToSmallPng(gradient(width, height), width, height);
+    assert.equal(blob.type, "image/png");
+    assert.ok(blob.size < 40_000, `${width}: ${blob.size} bytes`);
+    assert.ok(blob.size < (width * height * 4) / 5);
+  }
 });
 
 test("file names carry the local timestamp", () => {

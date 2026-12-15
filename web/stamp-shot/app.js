@@ -1,5 +1,5 @@
 import { rgbaToSmallPng } from "./png8.js";
-import { H, OUTPUT_HEIGHT, OUTPUT_WIDTH, W, clampPosition, fileName, photoSource, stampScale, svgPath, trace } from "./stamp.js";
+import { H, W, clampPosition, fileName, outputSize, parseOutputScale, photoSource, stampScale, svgPath, trace } from "./stamp.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -9,6 +9,14 @@ const overlay = $("overlay");
 const errorBox = $("error");
 const result = $("result");
 const downloadButton = $("download");
+const copyButton = $("copy");
+const sizeSelect = $("size");
+
+const SIZE_KEY = "stamp-shot-size";
+try { sizeSelect.value = parseOutputScale(localStorage.getItem(SIZE_KEY)); } catch { /* storage unavailable: keep the default */ }
+sizeSelect.addEventListener("change", () => {
+  try { localStorage.setItem(SIZE_KEY, sizeSelect.value); } catch { /* not remembered, still used */ }
+});
 const fileInput = $("file");
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -130,6 +138,35 @@ fileInput.addEventListener("change", () => {
   fileInput.value = "";
 });
 
+// Paste an image anywhere on the page (Cmd/Ctrl+V), for example a screenshot copied to the clipboard.
+addEventListener("paste", (e) => {
+  const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+  if (!file) return; // plain text pasted somewhere else: leave it alone
+  e.preventDefault();
+  load(file);
+});
+
+// The Paste image buttons read the clipboard directly, which is how to paste on a phone, where there is no Cmd+V.
+// They're hidden where the browser can't do that.
+const canReadClipboard = typeof navigator.clipboard?.read === "function";
+for (const button of document.querySelectorAll(".paste")) {
+  button.hidden = !canReadClipboard;
+  button.addEventListener("click", async () => {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type) {
+          load(new File([await item.getType(type)], "pasted", { type }));
+          return;
+        }
+      }
+      showError("There's no image on the clipboard. Copy an image or take a screenshot, then try again.");
+    } catch {
+      showError("The clipboard couldn't be read. Allow access when asked, or press Cmd/Ctrl+V instead.");
+    }
+  });
+}
+
 // Drop anywhere on the page.
 let depth = 0;
 const dragHasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
@@ -174,15 +211,17 @@ function scaleDown(image, src, width) {
   return cur;
 }
 
-/** The stamp at the fixed output size. */
+/** The stamp at the chosen fixed output size. */
 function render() {
+  const scale = parseOutputScale(sizeSelect.value);
+  const { width, height } = outputSize(scale);
   const canvas = document.createElement("canvas");
-  canvas.width = OUTPUT_WIDTH;
-  canvas.height = OUTPUT_HEIGHT;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext("2d");
-  ctx.scale(OUTPUT_WIDTH / W, OUTPUT_HEIGHT / H);
+  ctx.scale(scale, scale);
 
-  const picture = scaleDown(photo, photoSource(state.pos, state.scale), OUTPUT_WIDTH);
+  const picture = scaleDown(photo, photoSource(state.pos, state.scale), width);
   // The picture fills the whole stamp; the perforations cut into it and are transparent.
   const clip = new Path2D();
   trace(clip);
@@ -207,15 +246,32 @@ async function encode(canvas) {
   }
 }
 
-downloadButton.addEventListener("click", async () => {
+/** The stamp as a PNG, and the size it was made at, as the result line reports it. */
+async function makeStamp() {
+  const canvas = render();
+  const blob = await encode(canvas);
+  if (!blob) throw new Error("no image");
+  return { blob, text: `${Math.round(blob.size / 1000)} KB, ${canvas.width} × ${canvas.height} pixels.` };
+}
+
+/** Runs one of the two ways of getting the stamp out, keeping both buttons off while it works. */
+async function deliver(working, run, failure) {
   if (!state) return;
-  downloadButton.disabled = true;
-  result.textContent = "Making stamp…";
+  downloadButton.disabled = copyButton.disabled = true;
+  result.textContent = working;
   try {
-    const canvas = render();
-    const blob = await encode(canvas);
-    if (!blob) throw new Error("no image");
-    const { width, height } = canvas;
+    result.textContent = await run();
+  } catch {
+    result.textContent = "";
+    showError(failure);
+  } finally {
+    downloadButton.disabled = copyButton.disabled = false;
+  }
+}
+
+downloadButton.addEventListener("click", () =>
+  deliver("Making stamp…", async () => {
+    const { blob, text } = await makeStamp();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -224,11 +280,16 @@ downloadButton.addEventListener("click", async () => {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    result.textContent = `Downloaded ${Math.round(blob.size / 1000)} KB, ${width} × ${height} pixels.`;
-  } catch {
-    result.textContent = "";
-    showError("The stamp couldn't be made. Try a smaller image.");
-  } finally {
-    downloadButton.disabled = false;
-  }
-});
+    return `Downloaded ${text}`;
+  }, "The stamp couldn't be made. Try a smaller image."));
+
+// Copy stamp puts the PNG on the clipboard, transparent perforations included. The clipboard item is given the
+// still-pending PNG rather than the finished one, because Safari only allows the write inside the click itself.
+copyButton.hidden = !(typeof ClipboardItem === "function" && typeof navigator.clipboard?.write === "function");
+copyButton.addEventListener("click", () =>
+  deliver("Making stamp…", async () => {
+    const made = makeStamp();
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": made.then(({ blob }) => blob) })]);
+    return `Copied ${(await made).text}`;
+  }, "The stamp couldn't be copied. Download it instead."));
+
