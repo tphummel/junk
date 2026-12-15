@@ -118,6 +118,7 @@ function load(file) {
     state = { w, h, scale, pos: { x: (w - W * scale) / 2, y: (h - H * scale) / 2 } };
     overlay.setAttribute("viewBox", `0 0 ${w} ${h}`);
     showError("");
+    showNote("");
     result.textContent = "";
     drop.hidden = true;
     editor.hidden = false;
@@ -149,20 +150,35 @@ addEventListener("paste", (e) => {
 // The Paste image buttons read the clipboard directly, which is how to paste on a phone, where there is no Cmd+V.
 // They're hidden where the browser can't do that.
 const canReadClipboard = typeof navigator.clipboard?.read === "function";
+const note = $("note");
+const showNote = (message) => {
+  note.textContent = message;
+  note.hidden = !message;
+};
 for (const button of document.querySelectorAll(".paste")) {
   button.hidden = !canReadClipboard;
   button.addEventListener("click", async () => {
+    showError("");
+    // Some browsers wait for you to allow clipboard access, or to tap a small Paste bubble, before they answer.
+    showNote("Reading the clipboard… If your browser asks, allow it or tap Paste.");
     try {
+      const found = [];
       for (const item of await navigator.clipboard.read()) {
         const type = item.types.find((t) => t.startsWith("image/"));
         if (type) {
           load(new File([await item.getType(type)], "pasted", { type }));
+          showNote("");
           return;
         }
+        found.push(...item.types);
       }
-      showError("There's no image on the clipboard. Copy an image or take a screenshot, then try again.");
-    } catch {
-      showError("The clipboard couldn't be read. Allow access when asked, or press Cmd/Ctrl+V instead.");
+      showNote("");
+      showError(found.length
+        ? `There's no image on the clipboard, only ${found.join(", ")}. Copy an image or take a screenshot, then try again.`
+        : "The clipboard is empty. Copy an image or take a screenshot, then try again.");
+    } catch (err) {
+      showNote("");
+      showError(`The clipboard couldn't be read (${err?.name ?? "error"}). Allow access when asked, or press Cmd/Ctrl+V instead.`);
     }
   });
 }
