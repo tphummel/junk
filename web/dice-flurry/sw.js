@@ -1,5 +1,5 @@
 // Offline support: cache the page's own files, never the requests the page sends.
-const CACHE_NAME = 'dice-flurry-v1';
+const CACHE_NAME = 'dice-flurry-v5';
 const SCOPE_PATH = '/dice-flurry/';
 
 const PRECACHE = [
