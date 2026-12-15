@@ -62,6 +62,7 @@ export function reportHtml(g, now = new Date()) {
     tile("Net profit", money(t.profit), tone(t.profit)), tile("ROI", t.invested ? pct(t.roi) : "–", tone(t.profit)),
     tile("Game left to break even", money(t.gameRemaining)), tile("Owed by unpaid properties", money(t.remaining)),
     tile("Properties broken even", `${t.broken} of ${t.count}`), tile("Mortgage loans out", money(t.loan), t.loan ? "bad" : ""),
+    ...(t.expenses ? [tile("Income tax and other costs", money(t.expenses), "bad")] : []),
   ].join("");
   const note = !t.offset ? "" : t.offset > 0
     ? `<p class="muted">Game left to break even is ${money(t.offset)} less than what unpaid properties owe: properties that have paid off are ahead (net of any loss on traded-away ones).</p>`
@@ -82,6 +83,12 @@ export function reportHtml(g, now = new Date()) {
     `<tr><th scope="row"><span class="chip" style="background:${groupColor(g, p)}"></span>${esc(p.name)}</th><td class="num">${money(s.invested)}</td><td class="num">${money(s.rent)}</td><td class="num ${tone(s.profit)}">${money(s.profit)}</td></tr>`).join("");
   const traded = gone.length
     ? `<h2>Traded away</h2><table><thead><tr><th scope="col">Property</th><th scope="col" class="num">Invested</th><th scope="col" class="num">Rent</th><th scope="col" class="num">Profit</th></tr></thead><tbody>${goneRows}</tbody></table>`
+    : "";
+  const events = g.events || [];
+  const eventRows = [...events].reverse().map((e) =>
+    `<tr><td>${esc(e.at ? when(e.at) : "")}</td><td>${esc(e.type)}</td><td>${esc(e.note || "")}</td><td class="num ${tone(e.amount)}">${money(e.amount)}</td></tr>`).join("");
+  const gameCosts = events.length
+    ? `<h2>Game costs</h2><p class="muted">Not charged to any property.</p><table><thead><tr><th scope="col">When</th><th scope="col">Entry</th><th scope="col">Note</th><th scope="col" class="num">Amount</th></tr></thead><tbody>${eventRows}</tbody></table>`
     : "";
   const histories = [...owned.map(({ p }) => historyBlock(g, p)), ...gone.map(({ p }) => historyBlock(g, p, "traded away"))].join("\n");
 
@@ -126,6 +133,7 @@ ${note}
 <h2>Properties</h2>
 ${owns}
 ${traded}
+${gameCosts}
 <h2>History</h2>
 ${histories || '<p class="muted">Nothing yet.</p>'}
 <footer>Made by the Monopoly asset manager. Mortgage loans are not income: only their interest counts as a cost. Cost basis carried over in a trade is not counted twice in the totals.</footer>
