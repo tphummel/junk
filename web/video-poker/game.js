@@ -103,6 +103,9 @@ export function draw(hand, held, deck) {
 /** @param {boolean[]} held @returns {number} bit i set when card i was held */
 export const heldMask = (held) => held.reduce((m, h, i) => (h ? m | (1 << i) : m), 0);
 
+/** The mask saved in a record, back as one boolean per card. The only place the two forms meet. */
+export const heldFromMask = (mask) => [0, 1, 2, 3, 4].map((i) => (mask & (1 << i)) !== 0);
+
 /** @param {string} card e.g. "A♠" */
 export const cardName = (c) => RANKS[c % 13] + SUITS[Math.floor(c / 13)];
 
@@ -160,7 +163,7 @@ function cleanHand(h) {
   if (!isHands(h.dealt) || !isHands(h.final)) return null;
   const held = Number.isInteger(h.held) && h.held >= 0 && h.held < 32 ? h.held : null;
   if (held === null) return null;
-  for (let i = 0; i < 5; i++) if (held & (1 << i) && h.dealt[i] !== h.final[i]) return null;
+  if (heldFromMask(held).some((on, i) => on && h.dealt[i] !== h.final[i])) return null;
   const rank = evaluate(h.final);
   return { id: h.id, at: h.at, offset: Number.isFinite(h.offset) ? h.offset : 0,
     sessionId: typeof h.sessionId === 'string' && h.sessionId ? h.sessionId : null, bet: h.bet,
@@ -180,8 +183,25 @@ function cleanBuyIn(b) {
   return { id: b.id, at: b.at, offset: Number.isFinite(b.offset) ? b.offset : 0, amount: b.amount };
 }
 
-/** Bring an older backup up to the current schema. Schema 1 had no sessions: its hands load with none. */
-function upgrade(data) { return data; }
+/**
+ * One step per schema bump, keyed by the schema it upgrades from. Add `N: (d) => ...` returning the
+ * shape of schema N+1 whenever SCHEMA goes up, with a fixture file and a test (ADR 0005).
+ */
+const UPGRADES = {
+  // Schema 1 had no sessions: its hands load outside any session.
+  1: (d) => ({ ...d, schema: 2, sessions: Array.isArray(d.sessions) ? d.sessions : [] }),
+};
+
+/** Bring an older backup up to the current schema, one step at a time. */
+export function upgrade(data) {
+  let d = data;
+  while (d.schema < SCHEMA) {
+    const step = UPGRADES[d.schema];
+    if (!step) throw new Error('This backup is from an older version that can no longer be imported.');
+    d = step(d);
+  }
+  return d;
+}
 
 /**
  * Validate a backup file before anything is written. Throws a message fit to show the player.
@@ -341,7 +361,7 @@ export function toCsv(hands, sessions = []) {
   const rows = [['time', 'session', 'bet', 'dealt', 'held', 'final', 'result', 'won']];
   for (const h of [...hands].sort((a, b) => a.at - b.at)) {
     rows.push([new Date(h.at).toISOString(), start.get(h.sessionId) || '', h.bet, h.dealt.map(cardName).join(' '),
-      h.dealt.filter((_, i) => h.held & (1 << i)).map(cardName).join(' '),
+      h.dealt.filter((_, i) => heldFromMask(h.held)[i]).map(cardName).join(' '),
       h.final.map(cardName).join(' '), handInfo(h.rank).name, h.won]);
   }
   return rows.map((r) => r.join(',')).join('\n') + '\n';

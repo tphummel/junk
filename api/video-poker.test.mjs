@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   HANDS, EXPECTED, evaluate, payout, deal, draw, shuffledDeck, heldMask, computeStats, parseBackup,
   mergeById, mergeSessions, activeSession, sessionStats, toCsv, cardName,
   sessionRows, closeSession, planDeal, endCurrent, shownSession, scopeHands, upsertById, newRound, finishRound,
-  roundToJson, roundFromJson, SESSION_GAP,
+  roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA,
 } from '../web/video-poker/game.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
@@ -155,11 +156,29 @@ test('toCsv lists one row per hand, oldest first', () => {
   assert.match(lines[1], /^1970-01-01T00:00:00.000Z,,1,J♣ J♦ 8♥ 4♠ 2♣,J♣ J♦,J♣ J♦ 8♥ 4♠ 2♣,Jacks or better,1$/);
 });
 
-test('schema 1 backups still import, with hands in no session', () => {
-  const h = rec('a', 1, 1, hand('Jc Jd 8h 4s 2c'), 0b00011, hand('Jc Jd 8h 4s 2c'));
-  const out = parseBackup({ app: 'video-poker', schema: 1, hands: [h], buyins: [] });
+test('held cards convert between the array and the saved mask', () => {
+  for (let m = 0; m < 32; m++) assert.equal(heldMask(heldFromMask(m)), m);
+  assert.deepEqual(heldFromMask(0b10101), [true, false, true, false, true]);
+});
+
+test('the schema 1 fixture upgrades to the current schema and imports', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./video-poker-fixtures/schema-1.json', import.meta.url), 'utf8'));
+  const up = upgrade(fixture);
+  assert.equal(up.schema, SCHEMA);
+  assert.deepEqual(up.sessions, []);
+  const out = parseBackup(fixture);
+  assert.equal(out.hands.length, 1);
   assert.equal(out.hands[0].sessionId, null);
-  assert.deepEqual(out.sessions, []);
+  assert.equal(out.hands[0].won, 10, 'payout is recomputed from the cards');
+  assert.equal(out.buyIns.length, 1);
+  assert.equal(out.settings.bet, 5);
+  assert.equal(out.dropped, 0);
+});
+
+test('upgrade does not change a current backup and refuses a schema it has no step for', () => {
+  const cur = { app: 'video-poker', schema: SCHEMA, hands: [] };
+  assert.equal(upgrade(cur), cur);
+  assert.throws(() => upgrade({ app: 'video-poker', schema: 0 }), /can no longer be imported/);
 });
 
 test('parseBackup keeps sessions and drops malformed ones', () => {
