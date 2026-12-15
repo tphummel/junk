@@ -7,7 +7,9 @@
  *   away gets a "trade-out" for the basis it passed on and a "trade-cash" for cash received.
  * @typedef {{ id: string, name: string, group: string, kind: "street"|"railroad"|"utility"|"custom", rents: number[] | null,
  *   tiers?: number[] | null, groupSize: number, price: number, mortgageValue: number, houseCost: number, rent: number, level: number, mortgaged: boolean, entries: Entry[] }} Property
- * @typedef {{ id: string, name: string, edition: "classic"|"mega", properties: Property[], archived?: Property[], created?: string }} Game
+ * @typedef {{ id: string, type: "income-tax", amount: number, note?: string, at: number }} GameEvent
+ *   A cost of the game that belongs to no property (income tax). amount is negative: money you paid.
+ * @typedef {{ id: string, name: string, edition: "classic"|"mega", properties: Property[], archived?: Property[], events?: GameEvent[], created?: string }} Game
  * `created` is an ISO time, set when the game is made (older games get it from their id). `archived` holds properties traded away: out of your set counts and lists, still in the game's money totals.
  */
 
@@ -103,8 +105,13 @@ export function gameStats(g) {
   for (const k of ["invested", "rent", "returned", "profit", "loan", "remaining"]) t[k] = round(t[k]);
   // `remaining` adds up what each property you own still owes (never below zero per property), so a property that
   // has paid off does not offset the others. `gameRemaining` nets everything, including traded-away properties.
-  const gameRemaining = Math.max(0, round(-t.profit));
-  return { ...t, gameRemaining, offset: round(t.remaining - gameRemaining), roi: t.invested > 0 ? t.profit / t.invested : 0 };
+  // Game events (income tax) belong to no property: they lower game profit and raise what is left to break even,
+  // but are left out of `offset`, which compares properties only.
+  const expenses = round((g.events || []).reduce((a, e) => a - e.amount, 0));
+  const propertyRemaining = Math.max(0, round(-t.profit));
+  const profit = round(t.profit - expenses);
+  const gameRemaining = Math.max(0, round(-profit));
+  return { ...t, profit, expenses, gameRemaining, offset: round(t.remaining - propertyRemaining), roi: t.invested > 0 ? profit / t.invested : 0 };
 }
 
 let seq = 0;
@@ -447,6 +454,7 @@ const RENAMED = { "Oriental Avenue": "Ornamental Avenue" };
 export function migrateGames(games) {
   for (const g of games) {
     g.archived ||= [];
+    g.events ||= [];
     g.created ||= gameCreated(g)?.toISOString();
     for (const p of [...g.properties, ...g.archived]) {
       for (const [from, to] of Object.entries(RENAMED)) {
@@ -631,7 +639,46 @@ export function parseGames(data) {
   const list = Array.isArray(data) ? data : data && typeof data === "object" && Array.isArray(/** @type {any} */ (data).games) ? /** @type {any} */ (data).games : null;
   if (!list) return null;
   const ok = list.every((g) => g && typeof g.id === "string" && typeof g.name === "string" && (g.edition === "classic" || g.edition === "mega") &&
+    (g.events === undefined || (Array.isArray(g.events) && g.events.every((e) => e && typeof e.id === "string" && Number.isFinite(e.amount) && typeof e.type === "string"))) &&
     Array.isArray(g.properties) && g.properties.every((p) => p && typeof p.id === "string" && typeof p.name === "string" &&
       Number.isFinite(p.price) && Array.isArray(p.entries) && p.entries.every((e) => e && Number.isFinite(e.amount) && typeof e.type === "string")));
   return ok ? list : null;
+}
+
+/** Income tax: a flat amount or a percentage of total worth, the player's choice. */
+export const INCOME_TAX = { flat: 200, rate: 0.1 };
+
+/**
+ * Income tax options: the flat amount or 10% of everything you own. Worth is cash, the printed
+ * price of every property (mortgaged or not) and what each improvement cost to build. Cash is not tracked, so it is passed in.
+ * @param {Game} g @param {number} [cash]
+ */
+export function planIncomeTax(g, cash = 0) {
+  const c = Math.max(0, Number(cash) || 0);
+  const properties = g.properties.reduce((t, p) => t + p.price, 0);
+  const buildings = g.properties.reduce((t, p) => t + p.level * p.houseCost, 0);
+  const worth = c + properties + buildings;
+  const percent = round(worth * INCOME_TAX.rate);
+  return { cash: c, properties, buildings, worth, percent, flat: INCOME_TAX.flat };
+}
+
+/**
+ * Record income tax as a game event with a timestamp. It is not charged to any property.
+ * @param {Game} g @param {"percent"|"flat"} choice @param {number} [cash] @param {number} [at]
+ * @returns {string | null} an error message, or null
+ */
+export function payIncomeTax(g, choice, cash = 0, at = Date.now()) {
+  if (choice !== "percent" && choice !== "flat") return "Choose 10% or the flat $200.";
+  const plan = planIncomeTax(g, cash);
+  const amount = choice === "percent" ? plan.percent : plan.flat;
+  (g.events ||= []).push({ id: uid(), type: "income-tax", amount: -amount, at,
+    note: choice === "percent" ? `10% of $${plan.worth} total worth (cash $${plan.cash})` : "flat $200" });
+  return null;
+}
+
+/** Delete a game event. @param {Game} g @param {string} id */
+export function deleteGameEvent(g, id) {
+  const n = (g.events || []).length;
+  g.events = (g.events || []).filter((e) => e.id !== id);
+  return g.events.length < n ? null : "That entry no longer exists.";
 }

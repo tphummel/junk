@@ -646,3 +646,31 @@ test("in Mega a group can be developed with all but one deed owned", () => {
   assert.equal(sellGroup(g, "red"), null);
   assert.deepEqual(g.properties.map((p) => p.level), [0, 0, 0]);
 });
+
+import { planIncomeTax as _planIncomeTax } from "../web/monopoly-asset-manager/tracker.js";
+test("income tax offers 10% of worth and the flat $200", () => {
+  const g = { properties: [{ price: 60, level: 2, houseCost: 50 }, { price: 100, level: 0, houseCost: 50 }] };
+  assert.equal(_planIncomeTax(g, 0).worth, 260);
+  assert.equal(_planIncomeTax(g, 0).percent, 26);
+  assert.equal(_planIncomeTax(g, 5000).percent, 526);
+  assert.equal(_planIncomeTax(g, 0).flat, 200);
+});
+
+import { payIncomeTax as _pay, deleteGameEvent as _delEvent } from "../web/monopoly-asset-manager/tracker.js";
+test("income tax is a timestamped game event, not charged to any property", () => {
+  const g = { id: "g", name: "G", edition: "classic", properties: [newProperty({ name: "Boardwalk", group: "darkblue", price: 400, houseCost: 200, rent: 50 })] };
+  const before = stats(g.properties[0]);
+  assert.equal(_pay(g, "percent", 100, 1234), null);
+  assert.equal(g.events[0].amount, -50);
+  assert.equal(g.events[0].at, 1234);
+  assert.deepEqual(stats(g.properties[0]), before);
+  assert.equal(gameStats(g).expenses, 50);
+  assert.equal(gameStats(g).profit, -450);
+  assert.equal(gameStats(g).gameRemaining, 450);
+  assert.equal(gameStats(g).offset, 0);
+  assert.ok(_pay(g, "nope"));
+  assert.equal(_delEvent(g, g.events[0].id), null);
+  assert.equal(gameStats(g).expenses, 0);
+  assert.ok(parseGames([{ id: "a", name: "a", edition: "classic", properties: [], events: [{ id: "e", type: "income-tax", amount: -200, at: 1 }] }]));
+  assert.equal(parseGames([{ id: "a", name: "a", edition: "classic", properties: [], events: "x" }]), null);
+});
