@@ -8,10 +8,13 @@ const audio = /** @type {HTMLAudioElement} */ ($("audio"));
 const SETTINGS_KEY = "white-noise:settings";
 const BACKUP_KEY = "white-noise:lastBackupAt";
 const REMIND_KEY = "white-noise:remindAfter";
-const HEARTBEAT_MS = 60000;
+const SAVE_EVERY_MS = 60000;
 const MIN_SESSION_MS = 5000;
 
-// ---- storage (every call survives blocked storage) ----
+const say = (text, ok = false) => { $("msg").textContent = text; $("msg").className = ok ? "ok" : ""; };
+const offsetNow = () => -new Date().getTimezoneOffset();
+
+// ---- storage: settings in localStorage; sessions live in memory and are written through to IndexedDB ----
 
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -22,86 +25,89 @@ let settings = DEFAULT_SETTINGS;
 try { settings = normalizeSettings(JSON.parse(ls.get(SETTINGS_KEY) || "null")); } catch { /* keep defaults */ }
 const saveSettings = () => ls.set(SETTINGS_KEY, JSON.stringify(settings));
 
-let storageBlocked = false;
-const memory = new Map();
-let dbPromise = null;
+/** The open database, or null when IndexedDB is blocked. */
+const db = new Promise((resolve) => {
+  try {
+    const req = indexedDB.open("white-noise:db", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("sessions", { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  } catch { resolve(null); }
+});
 
-function openDb() {
-  dbPromise ||= new Promise((resolve, reject) => {
-    try {
-      const req = indexedDB.open("white-noise:db", 1);
-      req.onupgradeneeded = () => req.result.createObjectStore("sessions", { keyPath: "id" });
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    } catch (e) { reject(e); }
+/** @type {Map<string, import("/white-noise/logic.js").Session>} */
+const sessions = new Map();
+
+async function loadSessions() {
+  const d = await db;
+  if (!d) return;
+  await new Promise((resolve) => {
+    const req = d.transaction("sessions").objectStore("sessions").getAll();
+    req.onsuccess = () => { for (const r of req.result) { const s = normalizeSession(r); if (s) sessions.set(s.id, s); } resolve(); };
+    req.onerror = () => resolve();
   });
-  return dbPromise;
 }
 
-/** Run one request against the sessions store; falls back to memory if IndexedDB is blocked. */
-async function store(mode, run, fallback) {
+/** Write to IndexedDB in one transaction. Memory stays correct if this fails; the user is told once. */
+async function dbWrite(run) {
   try {
-    const db = await openDb();
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction("sessions", mode);
-      const req = run(tx.objectStore("sessions"));
-      tx.oncomplete = () => resolve(req ? req.result : undefined);
+    const d = await db;
+    if (!d) throw new Error("blocked");
+    await new Promise((resolve, reject) => {
+      const tx = d.transaction("sessions", "readwrite");
+      run(tx.objectStore("sessions"));
+      tx.oncomplete = resolve;
       tx.onerror = tx.onabort = () => reject(tx.error);
     });
   } catch {
-    storageBlocked = true;
-    return fallback();
+    say("Storage is blocked in this browser, so listening time is lost when you close the page.");
   }
 }
 
-const allSessions = async () => (await store("readonly", (s) => s.getAll(), () => [...memory.values()]) || []).map(normalizeSession).filter(Boolean);
-const putSessions = (list) => store("readwrite", (s) => { list.forEach((r) => s.put(r)); }, () => list.forEach((r) => memory.set(r.id, r)));
-const clearSessions = () => store("readwrite", (s) => s.clear(), () => memory.clear());
+const putSessions = (list) => { list.forEach((s) => sessions.set(s.id, s)); return dbWrite((st) => list.forEach((s) => st.put(s))); };
 
 // ---- sound ----
 
 const urls = {};
-function urlFor(type) {
-  urls[type] ||= URL.createObjectURL(new Blob([encodeWav(buildNoise(type))], { type: "audio/wav" }));
-  return urls[type];
-}
-
+const urlFor = (type) => (urls[type] ||= URL.createObjectURL(new Blob([encodeWav(buildNoise(type))], { type: "audio/wav" })));
 const noiseName = (id) => NOISES.find((n) => n.id === id)?.name ?? id;
-const say = (text, ok = false) => { $("msg").textContent = text; $("msg").className = ok ? "ok" : ""; };
 
-async function start() {
-  say("");
-  if (audio.dataset.type !== settings.type) {
-    audio.src = urlFor(settings.type);
-    audio.dataset.type = settings.type;
-  }
-  try {
-    await audio.play();
-  } catch {
-    say("The sound could not start. Press Play again.");
-  }
+let loaded = null;
+let switching = false; // true while swapping sounds, so the pause that may come with it is not a real stop
+
+function load() {
+  if (loaded === settings.type) return;
+  audio.src = urlFor(settings.type);
+  loaded = settings.type;
 }
 
-function stop() { audio.pause(); }
-
-$("play").addEventListener("click", () => (audio.paused ? start() : stop()));
+async function play() {
+  say("");
+  load();
+  try { await audio.play(); } catch { say("The sound could not start. Press Play again."); }
+}
 
 function switchSound() {
   if (audio.paused) return;
-  endSession();
-  audio.src = urlFor(settings.type);
-  audio.dataset.type = settings.type;
-  audio.play().catch(() => say("The sound could not start. Press Play again."));
-  updateMediaSession();
+  closeSession();
+  switching = true;
+  load();
+  audio.play().catch(() => { switching = false; timerEnd = null; render(); say("The sound could not start. Press Play again."); });
 }
 
-// A short loop can end or stall if the system interrupts it; start it again while the user wants sound.
-audio.addEventListener("ended", () => { audio.currentTime = 0; audio.play().catch(() => {}); });
-audio.addEventListener("error", () => { if (audio.src) say("The sound stopped. Press Play to restart it."); });
+$("play").addEventListener("click", () => (audio.paused ? play() : audio.pause()));
+audio.addEventListener("error", () => {
+  if (!audio.error) return;
+  say("The sound stopped. Press Play to restart it.");
+  closeSession();
+  timerEnd = null;
+  render();
+});
 
 // ---- sleep timer ----
 
 let timerEnd = null;
+let ticker = null;
 
 function armTimer() {
   timerEnd = settings.timer ? Date.now() + settings.timer * 60000 : null;
@@ -110,84 +116,69 @@ function armTimer() {
 
 function renderTimer() {
   const el = $("remaining");
-  if (timerEnd && !audio.paused) {
-    el.hidden = false;
-    el.textContent = `Stops in ${formatClock(timerEnd - Date.now())}`;
-  } else {
-    el.hidden = true;
-  }
+  el.hidden = !(timerEnd && !audio.paused);
+  if (!el.hidden) el.textContent = `Stops in ${formatClock(timerEnd - Date.now())}`;
 }
 
 function tick() {
-  if (timerEnd && Date.now() >= timerEnd) {
-    timerEnd = null;
-    stop();
-  }
+  if (timerEnd && Date.now() >= timerEnd) { timerEnd = null; audio.pause(); }
   renderTimer();
 }
-// timeupdate keeps firing while the page is in the background and audio plays, so it backs up the interval.
+// timeupdate keeps firing in the background while audio plays, so it backs up the interval.
 audio.addEventListener("timeupdate", tick);
-setInterval(tick, 1000);
 
 // ---- listening sessions ----
 
 let cur = null;
-let beat = null;
+let saver = null;
 
-function newId() {
-  return crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function startSession() {
+function openSession() {
   if (cur) return;
   const now = Date.now();
-  cur = { id: newId(), type: settings.type, time: now, offset: -new Date(now).getTimezoneOffset() };
-  beat = setInterval(heartbeat, HEARTBEAT_MS);
+  cur = { id: crypto.randomUUID?.() ?? `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`, type: settings.type, time: now, offset: offsetNow() };
+  saver = setInterval(() => (audio.paused ? closeSession() : saveSession()), SAVE_EVERY_MS);
 }
 
-async function writeSession(final) {
+function saveSession(final = false) {
   if (!cur) return;
   const now = Date.now();
-  const ms = now - cur.time;
-  if (ms < MIN_SESSION_MS) return;
-  await putSessions([{ ...cur, ms, updatedAt: now }]);
+  if (now - cur.time < MIN_SESSION_MS) return;
+  putSessions([{ ...cur, ms: now - cur.time, updatedAt: now }]);
   if (final) persistOnce();
-  refreshStats();
+  renderStats();
 }
 
-function heartbeat() {
-  if (audio.paused) { endSession(); return; }
-  writeSession(false);
-}
-
-function endSession() {
-  if (!cur) return;
-  clearInterval(beat);
-  const done = writeSession(true);
+function closeSession() {
+  saveSession(true);
+  clearInterval(saver);
   cur = null;
-  return done;
 }
 
 let persisted = false;
 function persistOnce() {
   if (persisted) return;
   persisted = true;
-  try { navigator.storage?.persist?.(); } catch { /* ignore a refusal */ }
+  try { navigator.storage?.persist?.(); } catch { /* a refusal is fine */ }
 }
 
-document.addEventListener("visibilitychange", () => { if (document.hidden) writeSession(false); });
-addEventListener("pagehide", () => writeSession(false));
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveSession(); });
+addEventListener("pagehide", () => saveSession());
 
 // ---- play state, page and lock screen ----
 
 audio.addEventListener("playing", () => {
-  startSession();
+  switching = false;
+  openSession();
   if (timerEnd === null) armTimer();
+  ticker ||= setInterval(tick, 1000);
   render();
 });
 audio.addEventListener("pause", () => {
-  endSession();
+  if (switching) return;
+  closeSession();
   timerEnd = null;
+  clearInterval(ticker);
+  ticker = null;
   render();
 });
 
@@ -213,133 +204,69 @@ function updateMediaSession() {
 }
 
 if ("mediaSession" in navigator) {
-  const handlers = {
-    play: () => start(),
-    pause: () => stop(),
-    stop: () => stop(),
-  };
-  for (const [action, fn] of Object.entries(handlers)) {
+  for (const [action, fn] of [["play", play], ["pause", () => audio.pause()], ["stop", () => audio.pause()]]) {
     try { navigator.mediaSession.setActionHandler(action, fn); } catch { /* action unsupported */ }
   }
-  // The loop has no real length; keep seek buttons off the lock screen.
-  for (const action of ["seekbackward", "seekforward", "seekto", "previoustrack", "nexttrack"]) {
-    try { navigator.mediaSession.setActionHandler(action, null); } catch { /* action unsupported */ }
-  }
-  audio.addEventListener("playing", () => {
-    try { navigator.mediaSession.setPositionState({ duration: Infinity, position: 0, playbackRate: 1 }); } catch { /* not supported */ }
-  });
 }
 
 // ---- controls ----
 
-const soundsEl = $("sounds");
-for (const n of NOISES) {
-  const label = document.createElement("label");
-  label.className = "choice";
-  label.innerHTML = '<input type="radio" name="sound"><span></span>';
-  const input = label.querySelector("input");
-  input.value = n.id;
-  const text = label.querySelector("span");
-  text.textContent = `${n.name} `;
-  const small = document.createElement("small");
-  small.textContent = n.note;
-  text.append(small);
-  input.addEventListener("change", () => {
-    settings = { ...settings, type: n.id };
-    saveSettings();
-    switchSound();
-    updateMediaSession();
-  });
-  soundsEl.append(label);
-}
-function syncControls() {
-  for (const input of soundsEl.querySelectorAll("input")) input.checked = input.value === settings.type;
-  $("volume").value = String(settings.volume);
-  $("timer").value = String(settings.timer);
-  audio.volume = settings.volume;
-}
-
-// iOS ignores audio.volume; only show the slider where it works.
-audio.volume = 0.5;
-if (audio.volume === 0.5) $("volumeRow").hidden = false;
-$("volume").addEventListener("input", (e) => {
-  settings = { ...settings, volume: Number(e.target.value) };
-  audio.volume = settings.volume;
+$("sounds").insertAdjacentHTML("beforeend", NOISES.map((n) =>
+  `<label class="choice"><input type="radio" name="sound" value="${n.id}"><span>${n.name} <small>${n.note}</small></span></label>`).join(""));
+$("sounds").addEventListener("change", (e) => {
+  settings = { ...settings, type: e.target.value };
   saveSettings();
+  switchSound();
+  updateMediaSession();
 });
 
-for (const m of TIMERS) {
-  const o = document.createElement("option");
-  o.value = String(m);
-  o.textContent = m === 0 ? "Never" : m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : `${m / 60} hours`;
-  $("timer").append(o);
-}
+const timerLabel = (m) => (m === 0 ? "Never" : m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : `${m / 60} hours`);
+$("timer").innerHTML = TIMERS.map((m) => `<option value="${m}">${timerLabel(m)}</option>`).join("");
 $("timer").addEventListener("change", (e) => {
   settings = { ...settings, timer: Number(e.target.value) };
   saveSettings();
   if (!audio.paused) armTimer();
 });
 
+// iOS ignores audio.volume; only show the slider where it works.
+audio.volume = 0.5;
+$("volumeRow").hidden = audio.volume !== 0.5;
+$("volume").addEventListener("input", (e) => {
+  settings = { ...settings, volume: Number(e.target.value) };
+  audio.volume = settings.volume;
+  saveSettings();
+});
+
+function syncControls() {
+  for (const input of $("sounds").querySelectorAll("input")) input.checked = input.value === settings.type;
+  $("volume").value = String(settings.volume);
+  $("timer").value = String(settings.timer);
+  audio.volume = settings.volume;
+}
+
 // ---- stats ----
 
-let sessionsCache = [];
+const dl = (rows) => rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 
-function row(dl, name, value) {
-  const dt = document.createElement("dt");
-  dt.textContent = name;
-  const dd = document.createElement("dd");
-  dd.textContent = value;
-  dl.append(dt, dd);
-}
-
-function renderStats(sessions) {
-  const has = sessions.length > 0;
-  $("empty").hidden = has;
-  $("stats").hidden = !has;
-  if (!has) return;
-  const now = Date.now();
-  const s = summarize(sessions, now, -new Date(now).getTimezoneOffset());
-
-  const totals = $("totals");
-  totals.replaceChildren();
-  row(totals, "Today", formatDuration(s.today));
-  row(totals, "Last 7 days", formatDuration(s.week));
-  row(totals, "All time", formatDuration(s.total));
-  row(totals, "Sessions", String(s.count));
-  row(totals, "Average session", formatDuration(s.average));
-  row(totals, "Longest session", formatDuration(s.longest));
-
-  const types = $("types");
-  types.replaceChildren();
-  for (const n of NOISES) row(types, n.name, formatDuration(s.byType[n.id]));
-
-  const days = $("days");
-  days.replaceChildren();
-  const max = Math.max(...s.days.map((d) => d.ms), 1);
-  s.days.forEach((d, i) => {
-    const li = document.createElement("li");
-    if (i === s.days.length - 1) li.className = "today";
-    const label = document.createElement("span");
-    label.textContent = new Date(d.day * 86400000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", timeZone: "UTC" });
-    const track = document.createElement("span");
-    track.className = "track";
-    const bar = document.createElement("span");
-    bar.className = "bar";
-    bar.style.width = `${(d.ms / max) * 100}%`;
-    track.append(bar);
-    const val = document.createElement("span");
-    val.className = "val";
-    val.textContent = d.ms ? formatDuration(d.ms) : "";
-    li.append(label, track, val);
-    days.append(li);
-  });
-}
-
-async function refreshStats() {
-  sessionsCache = await allSessions();
-  renderStats(sessionsCache);
+function renderStats() {
+  const list = [...sessions.values()];
+  $("empty").hidden = list.length > 0;
+  $("stats").hidden = list.length === 0;
   renderBackup();
-  if (storageBlocked) say("Storage is blocked in this browser, so listening time is not saved after you close the page.");
+  if (!list.length) return;
+  const s = summarize(list, Date.now(), offsetNow());
+  $("totals").innerHTML = dl([
+    ["Today", formatDuration(s.today)], ["Last 7 days", formatDuration(s.week)], ["All time", formatDuration(s.total)],
+    ["Sessions", s.count], ["Average session", formatDuration(s.average)], ["Longest session", formatDuration(s.longest)],
+  ]);
+  $("types").innerHTML = dl(NOISES.map((n) => [n.name, formatDuration(s.byType[n.id])]));
+  const max = Math.max(...s.days.map((d) => d.ms), 1);
+  $("days").innerHTML = s.days.map((d, i) => {
+    const label = new Date(d.day * 86400000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", timeZone: "UTC" });
+    return `<li${i === s.days.length - 1 ? ' class="today"' : ""}><span>${label}</span>` +
+      `<span class="track"><span class="bar" style="width:${(d.ms / max) * 100}%"></span></span>` +
+      `<span class="val">${d.ms ? formatDuration(d.ms) : ""}</span></li>`;
+  }).join("");
 }
 
 // ---- backup ----
@@ -347,18 +274,11 @@ async function refreshStats() {
 function renderBackup() {
   const now = Date.now();
   const last = ls.get(BACKUP_KEY);
-  $("lastBackup").textContent = last
-    ? `Last backup: ${new Date(last).toLocaleString()} (${ago(last, now)})`
-    : "Last backup: never";
-  const due = backupDue(sessionsCache.length, last, ls.get(REMIND_KEY), now);
+  $("lastBackup").textContent = last ? `Last backup: ${new Date(last).toLocaleString()} (${ago(last, now)})` : "Last backup: never";
+  const due = backupDue(sessions.size, last, ls.get(REMIND_KEY), now);
   $("banner").hidden = !due;
   if (due) $("bannerText").textContent = `Last backup: ${ago(last, now)}. Export now.`;
 }
-
-const canShareFiles = (() => {
-  try { return !!navigator.canShare && navigator.canShare({ files: [new File(["{}"], "x.json", { type: "application/json" })] }); } catch { return false; }
-})();
-$("share").hidden = !canShareFiles;
 
 function markBackup() {
   ls.set(BACKUP_KEY, new Date().toISOString());
@@ -366,9 +286,8 @@ function markBackup() {
 }
 
 async function exportFile(share) {
-  await writeSession(false);
-  const sessions = await allSessions();
-  const json = JSON.stringify(buildBackup(settings, sessions), null, 2);
+  saveSession();
+  const json = JSON.stringify(buildBackup(settings, [...sessions.values()]), null, 2);
   const name = backupName();
   if (share) {
     try {
@@ -380,17 +299,15 @@ async function exportFile(share) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
   a.download = name;
-  document.body.append(a);
   a.click();
-  a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   markBackup();
 }
 
-$("export").addEventListener("click", () => exportFile(false));
-$("share").addEventListener("click", () => exportFile(true));
-$("bannerExport").addEventListener("click", () => exportFile(false));
-$("exportFirst").addEventListener("click", () => exportFile(false));
+try { $("share").hidden = !navigator.canShare?.({ files: [new File(["{}"], "x.json", { type: "application/json" })] }); } catch { /* stays hidden */ }
+for (const [id, share] of [["export", false], ["share", true], ["bannerExport", false], ["exportFirst", false]]) {
+  $(id).addEventListener("click", () => exportFile(share));
+}
 $("bannerLater").addEventListener("click", () => {
   ls.set(REMIND_KEY, new Date(Date.now() + 86400000).toISOString());
   renderBackup();
@@ -398,45 +315,44 @@ $("bannerLater").addEventListener("click", () => {
 
 // import: read locally, validate, then ask merge or replace
 let pending = null;
+const closeImport = () => { pending = null; $("importPanel").hidden = true; };
 
 async function readFile(file) {
   if (!file) return;
   const result = parseBackup(await file.text());
-  if ("error" in result) { pending = null; $("importPanel").hidden = true; say(result.error); return; }
+  if ("error" in result) { closeImport(); say(result.error); return; }
   say("");
   pending = result;
-  sessionsCache = await allSessions();
-  const known = new Set(sessionsCache.map((s) => s.id));
-  const fresh = result.sessions.filter((s) => !known.has(s.id)).length;
-  const dropped = result.dropped ? ` ${result.dropped} unreadable ${result.dropped === 1 ? "entry was" : "entries were"} skipped.` : "";
-  $("importText").textContent = `${file.name}: ${result.sessions.length} sessions, ${fresh} not on this device yet.${dropped}`;
+  const fresh = result.sessions.filter((s) => !sessions.has(s.id)).length;
+  const skipped = result.dropped ? ` ${result.dropped} unreadable ${result.dropped === 1 ? "entry was" : "entries were"} skipped.` : "";
+  $("importText").textContent = `${file.name}: ${result.sessions.length} sessions, ${fresh} not on this device yet.${skipped}`;
   $("replaceNote").textContent =
-    `Merge adds the new sessions and keeps this device's sound, volume and timer. Replace deletes the ${sessionsCache.length} sessions here and uses the file's sound, volume and timer.`;
+    `Merge adds the new sessions and keeps this device's sound, volume and timer. Replace deletes the ${sessions.size} sessions here and uses the file's sound, volume and timer.`;
   $("importPanel").hidden = false;
 }
 
-$("import").addEventListener("click", () => $("file").click());
-$("file").addEventListener("change", (e) => { readFile(e.target.files[0]); e.target.value = ""; });
-$("cancel").addEventListener("click", () => { pending = null; $("importPanel").hidden = true; });
-
 async function applyImport(replace) {
   if (!pending) return;
-  const { sessions, settings: incoming } = pending;
+  const { sessions: incoming, settings: fileSettings } = pending;
   if (replace) {
-    await clearSessions();
-    await putSessions(sessions);
-    settings = incoming;
+    sessions.clear();
+    incoming.forEach((s) => sessions.set(s.id, s));
+    await dbWrite((st) => { st.clear(); incoming.forEach((s) => st.put(s)); });
+    settings = fileSettings;
     saveSettings();
     syncControls();
     ls.set(BACKUP_KEY, new Date().toISOString());
   } else {
-    await putSessions(mergeSessions(await allSessions(), sessions));
+    await putSessions(mergeSessions([...sessions.values()], incoming));
   }
-  pending = null;
-  $("importPanel").hidden = true;
+  closeImport();
+  renderStats();
   say(replace ? "Replaced with the backup." : "Merged the backup.", true);
-  await refreshStats();
 }
+
+$("import").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", (e) => { readFile(e.target.files[0]); e.target.value = ""; });
+$("cancel").addEventListener("click", closeImport);
 $("merge").addEventListener("click", () => applyImport(false));
 $("replace").addEventListener("click", () => applyImport(true));
 
@@ -450,4 +366,4 @@ dropZone.addEventListener("drop", (e) => { e.preventDefault(); readFile(e.dataTr
 syncControls();
 updateMediaSession();
 render();
-refreshStats();
+loadSessions().then(renderStats);

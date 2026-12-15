@@ -105,6 +105,12 @@ export function normalizeSession(raw) {
   return { id: r.id, type: r.type, time: Math.round(r.time), offset, ms: Math.round(r.ms), updatedAt: Math.round(updatedAt) };
 }
 
+/** Bring an older backup up to the current schema. Add one step per schema bump, so old files always import. @param {any} data */
+export function upgrade(data) {
+  // if (data.schema === 1) data = { ...data, schema: 2, /* reshape */ };
+  return data;
+}
+
 /**
  * Validate a backup file's text. Nothing is written by this; a bad file returns an error.
  * @param {string} text
@@ -116,14 +122,10 @@ export function parseBackup(text) {
   if (!data || typeof data !== "object" || data.app !== APP) return { error: "This file is not a white noise backup." };
   if (!Number.isInteger(data.schema) || data.schema < 1) return { error: "This backup has no version number, so it cannot be read." };
   if (data.schema > SCHEMA) return { error: "This backup was made by a newer version. Reload the page to update, then try again." };
+  data = upgrade(data);
   const list = Array.isArray(data.sessions) ? data.sessions : [];
   const sessions = list.map(normalizeSession).filter((s) => s !== null);
-  return { settings: normalizeSettings(data.settings), sessions: dedupe(sessions), dropped: list.length - sessions.length };
-}
-
-/** @param {Session[]} list */
-function dedupe(list) {
-  return mergeSessions([], list);
+  return { settings: normalizeSettings(data.settings), sessions: mergeSessions([], sessions), dropped: list.length - sessions.length };
 }
 
 /** Merge by id; the later `updatedAt` wins. Safe to repeat. @param {Session[]} a @param {Session[]} b */
