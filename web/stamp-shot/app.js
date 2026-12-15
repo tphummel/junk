@@ -1,4 +1,4 @@
-import { H, W, clampPosition, fileName, outputScale, photoSource, stampScale, svgPath, trace } from "./stamp.js";
+import { H, MAX_BYTES, MIN_HEIGHT, W, clampPosition, fileName, outputScale, photoSource, shrink, stampScale, svgPath, trace } from "./stamp.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -6,6 +6,8 @@ const editor = $("editor");
 const photo = $("photo");
 const overlay = $("overlay");
 const errorBox = $("error");
+const result = $("result");
+const downloadButton = $("download");
 const fileInput = $("file");
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -107,6 +109,7 @@ function load(file) {
     state = { w, h, scale, pos: { x: (w - W * scale) / 2, y: (h - H * scale) / 2 } };
     overlay.setAttribute("viewBox", `0 0 ${w} ${h}`);
     showError("");
+    result.textContent = "";
     drop.hidden = true;
     editor.hidden = false;
     draw();
@@ -152,8 +155,8 @@ addEventListener("drop", (e) => {
 
 // --- making the stamp --------------------------------------------------------
 
-function render() {
-  const k = outputScale(state.scale);
+/** The stamp drawn at `k` output pixels per stamp unit. */
+function render(k) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(W * k);
   canvas.height = Math.round(H * k);
@@ -170,13 +173,28 @@ function render() {
   return canvas;
 }
 
-$("download").addEventListener("click", () => {
-  if (!state) return;
-  render().toBlob((blob) => {
-    if (!blob) {
-      showError("The stamp couldn't be made. Try a smaller image.");
-      return;
+const toBlob = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+
+/** Makes the stamp as large as fits in MAX_BYTES: starts at the image's own resolution and shrinks until it does. */
+async function makeStamp() {
+  let k = outputScale(state.scale);
+  for (let attempt = 0; ; attempt++) {
+    const canvas = render(k);
+    const blob = await toBlob(canvas);
+    if (!blob) throw new Error("no image");
+    if (blob.size <= MAX_BYTES || canvas.height <= MIN_HEIGHT || attempt >= 8) {
+      return { blob, width: canvas.width, height: canvas.height };
     }
+    k = shrink(k, blob.size);
+  }
+}
+
+downloadButton.addEventListener("click", async () => {
+  if (!state) return;
+  downloadButton.disabled = true;
+  result.textContent = "Making stamp…";
+  try {
+    const { blob, width, height } = await makeStamp();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -185,5 +203,11 @@ $("download").addEventListener("click", () => {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-  }, "image/png");
+    result.textContent = `Downloaded ${Math.round(blob.size / 1000)} KB, ${width} × ${height} pixels.`;
+  } catch {
+    result.textContent = "";
+    showError("The stamp couldn't be made. Try a smaller image.");
+  } finally {
+    downloadButton.disabled = false;
+  }
 });

@@ -1,7 +1,7 @@
 // Tests for the stamp geometry shared by the page (web/stamp-shot/stamp.js). Run with `npm test`.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { COVERAGE, H, PITCH, RADIUS, W, clampPosition, fileName, outputScale, photoSource, stampScale, svgPath, trace } from "../web/stamp-shot/stamp.js";
+import { COVERAGE, H, MAX_BYTES, MIN_HEIGHT, PITCH, RADIUS, W, clampPosition, fileName, outputScale, photoSource, shrink, stampScale, svgPath, trace } from "../web/stamp-shot/stamp.js";
 
 function record() {
   const calls = [];
@@ -81,9 +81,28 @@ test("the picture fills the whole stamp, edge to edge, in image pixels", () => {
   assert.deepEqual(photoSource({ x: 100, y: 50 }, 2), { x: 100, y: 50, w: 288, h: 360 });
 });
 
-test("output is at the image's own resolution, capped", () => {
+test("output starts at the image's own resolution, capped at 2000 pixels high", () => {
   assert.equal(outputScale(2), 2);
-  assert.equal(outputScale(50), 3000 / H);
+  assert.equal(outputScale(50), 2000 / H);
+});
+
+test("the size limit is under 500 KB however it is counted", () => {
+  assert.ok(MAX_BYTES <= 500 * 1000);
+});
+
+test("shrinking always makes the stamp smaller, by at most half, and stops at the minimum height", () => {
+  for (const bytes of [MAX_BYTES + 1, 600_000, 1_000_000, 4_000_000, 50_000_000]) {
+    const next = shrink(10, bytes);
+    assert.ok(next < 10, `${bytes} bytes did not shrink`);
+    assert.ok(next >= 5, `${bytes} bytes shrank by more than half`);
+  }
+  assert.equal(shrink(MIN_HEIGHT / H, 5_000_000), MIN_HEIGHT / H);
+  assert.equal(shrink(MIN_HEIGHT / H + 0.01, 50_000_000), MIN_HEIGHT / H);
+});
+
+test("a file twice the limit shrinks each side to about 65%: pixels scale with the square of that", () => {
+  const next = shrink(10, MAX_BYTES * 2);
+  assert.ok(next > 6.4 && next < 6.6, `${next}`);
 });
 
 test("file names carry the local timestamp", () => {

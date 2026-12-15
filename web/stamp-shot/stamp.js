@@ -92,14 +92,31 @@ export function photoSource(pos, scale) {
   return { x: pos.x, y: pos.y, w: W * scale, h: H * scale };
 }
 
+/** The largest file the page aims for, in bytes (decimal, so it's under 500 KB however it's counted). */
+export const MAX_BYTES = 500_000;
+/** The stamp is never made smaller than this many pixels high. */
+export const MIN_HEIGHT = 120;
+
 /**
- * Output pixels per stamp unit: the stamp at the image's own resolution, capped so the file stays
- * a manageable size.
+ * First guess at output pixels per stamp unit: the stamp at the image's own resolution, capped.
  * @param {number} scale image pixels per stamp unit
  * @param {number} [maxHeight]
  */
-export function outputScale(scale, maxHeight = 3000) {
+export function outputScale(scale, maxHeight = 2000) {
   return Math.min(scale, maxHeight / H);
+}
+
+/**
+ * The next, smaller output scale after a file came out `bytes` big. A PNG's size grows roughly with
+ * its pixel count, so each side shrinks by the square root of the ratio, with a margin so the next
+ * try lands under the limit. Always shrinks, by at most half, and stops at MIN_HEIGHT.
+ * @param {number} k current output pixels per stamp unit
+ * @param {number} bytes size of the file made at `k`
+ * @param {number} [maxBytes]
+ */
+export function shrink(k, bytes, maxBytes = MAX_BYTES) {
+  const factor = Math.max(0.5, Math.min(0.95, Math.sqrt(maxBytes / bytes) * 0.92));
+  return Math.max(k * factor, MIN_HEIGHT / H);
 }
 
 /** @param {Date} date local time */
