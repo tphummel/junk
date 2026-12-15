@@ -231,67 +231,46 @@ def lane_player(x0, lane_y, moves, speed, stop_at, tail=None):
     return Sampled(fn)
 
 
-def three_weave():
-    ys = {"L": 10, "M": 25, "R": 40}
-    x0, speed, stop = 9.0, 9.0, 80.0
-    names = ["a", "b", "c"]
-    lane = {"L": "a", "M": "b", "R": "c"}          # lane -> player
-    moves = {n: [] for n in names}
-    ball = Ball("b")
+def weave(lane_y, passes, speed=9.0, stop=80.0, gap=1.3):
+    """Weave down the court. The player in the middle lane passes to the next lane in
+    `passes` (+1 right, -1 left) and runs behind to the far outside lane in that direction;
+    everyone else shifts inward. The last receiver finishes with a layup."""
+    n = len(lane_y)
+    mid = n // 2
+    names = [chr(97 + i) for i in range(n)]
+    order = list(names)
+    moves = {k: [] for k in names}
+    ball = Ball(order[mid])
     t = 0.5
-    last = None
-    for k, side in enumerate(["R", "L", "R", "L", "R"]):
-        t0 = t + 1.3 * k
-        passer, recv = lane["M"], lane[side]
-        moves[passer].append((t0, t0 + 1.0, ys["M"], ys[side], 4.5))
-        moves[recv].append((t0, t0 + 1.0, ys[side], ys["M"], 0))
-        ball.pass_to(t0, t0 + 0.5, passer, recv)
-        lane["M"], lane[side] = recv, passer
-        last = (t0 + 1.0, recv)
-    shooter = last[1]
-    end = last[0]
+    for k, d in enumerate(passes):
+        t0 = t + gap * k
+        holder, recv = order[mid], order[mid + d]
+        new = [p for p in order if p != holder]
+        new = new + [holder] if d > 0 else [holder] + new
+        for lane, p in enumerate(new):
+            old = order.index(p)
+            if old != lane:
+                dip = 4.5 if p == holder else 0
+                moves[p].append((t0, t0 + 1.0, lane_y[old], lane_y[lane], dip))
+        ball.pass_to(t0, t0 + 0.5, holder, recv)
+        order = new
+    end = t + gap * (len(passes) - 1) + 1.0
+    shooter = order[mid]
     players = {}
-    for n, y in zip(names, [10, 25, 40]):
-        tail = None
-        if n == shooter:
-            tail = (87.5, 27, end, end + 1.2)
-        players[n] = lane_player(x0, y, moves[n], speed, stop, tail)
+    for i, k in enumerate(names):
+        tail = (87.5, 27, end, end + 1.2) if k == shooter else None
+        players[k] = lane_player(9.0, lane_y[i], moves[k], speed, stop, tail)
     ball.pass_to(end + 0.7, end + 1.1, shooter, HOOP)
     ball.pass_to(end + 1.1, end + 1.6, HOOP, (87.5, 23.5))
     return FULL, players, [ball], end + 2.2, 0.5
 
 
+def three_weave():
+    return weave([10, 25, 40], [1, -1, 1, -1, 1])
+
+
 def five_weave():
-    lane_y = [6, 15.5, 25, 34.5, 44]
-    x0, speed, stop = 9.0, 9.5, 74.0
-    names = ["a", "b", "c", "d", "e"]
-    order = list(names)            # order[i] is the player in lane i
-    moves = {n: [] for n in names}
-    ball = Ball("a")
-    t = 0.4
-    for cycle in range(3):
-        for i in range(4):
-            passer, recv = order[i], order[i + 1]
-            t0 = t + 0.45 * i
-            moves[passer].append((t0, t0 + 0.75, lane_y[i], lane_y[i + 1], 3.0))
-            ball.pass_to(t0, t0 + 0.5, passer, recv)
-        t_end = t + 0.45 * 3 + 0.5
-        runner = order[4]
-        if cycle < 2:
-            moves[runner].append((t_end, t_end + 1.3, lane_y[4], lane_y[0], 5.0))
-            order = [runner] + order[:4]
-            t = t_end + 0.35
-        else:
-            final, t_fin = runner, t_end
-    players = {}
-    for n in names:
-        tail = None
-        if n == final:
-            tail = (87.5, 28, t_fin, t_fin + 1.8)
-        players[n] = lane_player(x0, lane_y[names.index(n)], moves[n], speed, stop, tail)
-    ball.pass_to(t_fin + 1.3, t_fin + 1.7, final, HOOP)
-    ball.pass_to(t_fin + 1.7, t_fin + 2.2, HOOP, (87.5, 23.5))
-    return FULL, players, [ball], t_fin + 2.8, 0.5
+    return weave([5, 15, 25, 35, 45], [1, -1, 1, -1, 1])
 
 
 # ---------- 3 on 2, then 2 on 1 ----------
@@ -346,54 +325,64 @@ def three_on_two():
 
 
 # ---------- four corners ----------
-def four_corners(balls_n):
-    cs = [(58, 12), (80, 12), (80, 38), (58, 38)]          # clockwise
+def four_corners(n_balls, d):
+    """Three players per line. The player at the front of a line passes to the front of the next
+    line (d=+1 clockwise, -1 counter-clockwise), curves toward the opposite corner, takes the
+    pass back, passes to the front of the opposite line and joins its back.
+    Two balls start at opposite corners; four balls start at every corner."""
+    cs = [(61, 15), (77, 15), (77, 35), (61, 35)]          # clockwise from the top left
     away = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
-    SL = 3.6
+    SP = 2.8
 
     def slot(c, i):
-        return cs[c][0] + away[c][0] * SL * i * 0.7, cs[c][1] + away[c][1] * SL * i
+        return cs[c][0] + away[c][0] * SP * i, cs[c][1] + away[c][1] * SP * i
 
-    lines = [[f"p{c}{i}" for i in range(2)] for c in range(4)]
-    P = {}
-    for c in range(4):
-        for i, n in enumerate(lines[c]):
-            P[n] = Mover(*slot(c, i))
-    holders = {c: lines[c][0] for c in range(4)} if balls_n == 4 else {0: lines[0][0], 2: lines[2][0]}
-    balls = {}
-    for c, h in holders.items():
-        balls[c] = Ball(h)
-    t = 0.6
-    RUN, PASS, RND = 1.0, 0.5, 1.5
-    rounds = 4 if balls_n == 4 else 4
-    for r in range(rounds):
-        active = list(range(4)) if balls_n == 4 else ([0, 2] if r % 2 == 0 else [1, 3])
-        leaving = {c: lines[c][0] for c in active}
-        remain = [[n for n in lines[c] if n not in leaving.values()] for c in range(4)]
-        new = [list(x) for x in remain]
+    lines = [[f"p{c}{i}" for i in range(3)] for c in range(4)]
+    P = {n: Mover(*slot(c, i)) for c in range(4) for i, n in enumerate(lines[c])}
+    active = [0, 2] if n_balls == 2 else [0, 1, 2, 3]
+    ball_of = {lines[c][0]: Ball(lines[c][0]) for c in active}
+    R, rnd, rounds = (2.1, 3.4, 2) if n_balls == 2 else (1.6, 2.6, 3)
+    t = 0.3
+    for _ in range(rounds):
+        fronts = {c: lines[c][0] for c in active}
+        remain = [[p for p in lines[c] if p not in fronts.values()] for c in range(4)]
+        new = [list(r) for r in remain]
+        plan = []
         for c in active:
-            n = leaving[c]
-            tgt = (c + 1) % 4
-            recv = remain[tgt][0]
-            balls[c].pass_to(t, t + PASS, n, recv)
-            new[tgt].append(n)
+            x, yc, dc = fronts[c], (c + d) % 4, (c + 2) % 4
+            plan.append((c, x, remain[yc][0], remain[dc][0], yc, dc))
+            new[dc].append(x)
         for c in range(4):
             for i, n in enumerate(new[c]):
+                if n in fronts.values():
+                    continue
                 x, y = slot(c, i)
                 cx, cy = P[n].pos(t)
                 if abs(cx - x) > 0.01 or abs(cy - y) > 0.01:
-                    P[n].go(t, t + RUN, x, y)
-        # balls follow their receivers
-        newballs = {}
-        for c in active:
-            newballs[(c + 1) % 4] = balls[c]
-        for c, b in balls.items():
-            if c not in active:
-                newballs[c] = b
-        balls = newballs
+                    P[n].go(t, t + 0.45, x, y)
+        for c, x, y, dest, yc, dc in plan:
+            sx, sy = slot(c, 0)
+            ex, ey = slot(dc, 2)
+            ux, uy = ex - sx, ey - sy
+            norm = math.hypot(ux, uy)
+            nx, ny = -uy / norm, ux / norm
+            mx, my = (sx + ex) / 2, (sy + ey) / 2
+            if nx * (cs[yc][0] - mx) + ny * (cs[yc][1] - my) < 0:
+                nx, ny = -nx, -ny
+            steps, t_run = 14, t + 0.2
+            for k in range(1, steps + 1):
+                u = k / steps
+                off = 4.0 * math.sin(math.pi * u)
+                P[x].go(t_run + R * (k - 1) / steps, t_run + R * u,
+                        sx + ux * u + nx * off, sy + uy * u + ny * off, False)
+            b = ball_of.pop(x)
+            b.pass_to(t, t + 0.45, x, y)
+            b.pass_to(t_run + 0.38 * R, t_run + 0.38 * R + 0.4, y, x)
+            b.pass_to(t_run + 0.72 * R, t_run + 0.72 * R + 0.4, x, dest)
+            ball_of[dest] = b
         lines = new
-        t += RND
-    return HALF, P, list(balls.values()), t + 0.2, 0.0
+        t += rnd
+    return HALF, P, [b for b in ball_of.values()], t, 0.0
 
 
 # ---------- layup lines ----------
@@ -470,46 +459,54 @@ def layup_run(kind):
 
 
 def give_and_go():
-    S = line_slots(70, 25)
-    slots = {"S": S}
-    W = (76, 40)
+    """Shooter line and rebound line. The shooter passes to the rebounder on the way to the hoop,
+    cuts, takes the pass back and finishes. The rebounder gets the rebound and passes it to the
+    next shooter without a ball. Two balls are in the shooter line."""
+    S = line_slots(68, 40)
+    R = line_slots(68, 10)
+    slots = {"S": S, "R": R}
     P = {}
-    lines = {"S": []}
-    for i, s in enumerate(S):
-        P[f"s{i}"] = Mover(*s); lines["S"].append(f"s{i}")
-    P["w0"] = Mover(*W)
-    wp = "w0"
-    ball = Ball(lines["S"][0])
-    T, reps = 4.9, 2
+    lines = {"S": [], "R": []}
+    for i, pt in enumerate(S):
+        P[f"s{i}"] = Mover(*pt); lines["S"].append(f"s{i}")
+    for i, pt in enumerate(R):
+        P[f"r{i}"] = Mover(*pt); lines["R"].append(f"r{i}")
+    holds = {"s0": Ball("s0"), "s1": Ball("s1")}
+    balls = list(holds.values())
+    T, reps = 5.2, 2
     for rep in range(reps):
         t0 = rep * T
         s = lines["S"].pop(0)
-        s2 = lines["S"][0]
-        # give: pass to the wing
-        ball.pass_to(t0 + 0.2, t0 + 0.65, s, wp)
-        # go: cut to the basket, take the return pass and finish
-        P[s].go(t0 + 0.5, t0 + 1.35, 80, 27, False)
-        ball.pass_to(t0 + 0.9, t0 + 1.35, wp, s)
-        P[s].go(t0 + 1.35, t0 + 1.95, 87.4, 26.8, False)
-        ball.pass_to(t0 + 1.6, t0 + 1.95, s, HOOP)
-        # the passer follows the play to rebound
-        P[wp].go(t0 + 1.0, t0 + 2.4, 85.6, 22, True)
-        ball.pass_to(t0 + 1.95, t0 + 2.4, HOOP, wp)
-        P[s].go(t0 + 1.95, t0 + 3.5, W[0], W[1], True)
-        ball.pass_to(t0 + 2.7, t0 + 3.2, wp, s2)
-        P[wp].go(t0 + 3.2, t0 + 4.7, S[-1][0], S[-1][1], True)
-        lines["S"].append(wp)
-        settle(P, {"S": lines["S"][:2]}, slots, t0 + 1.5, t0 + 2.5)
-        wp = s
-    return HALF, P, [ball], reps * T, 0.0
+        r = lines["R"].pop(0)
+        b = holds.pop(s)
+        target = lines["S"][1]
+        P[r].go(t0, t0 + 0.8, 76, 14.5, False)
+        P[r].go(t0 + 0.8, t0 + 2.1, 85.4, 21.8, False)
+        b.pass_to(t0 + 0.2, t0 + 0.8, s, r)
+        P[s].go(t0 + 0.4, t0 + 1.5, 81, 29, False)
+        b.pass_to(t0 + 1.0, t0 + 1.5, r, s)
+        P[s].go(t0 + 1.5, t0 + 2.0, 87.3, 27.3, False)
+        b.pass_to(t0 + 1.8, t0 + 2.15, s, HOOP)
+        b.pass_to(t0 + 2.15, t0 + 2.5, HOOP, r)
+        b.pass_to(t0 + 2.7, t0 + 3.2, r, target)
+        holds[target] = b
+        P[s].go(t0 + 2.0, t0 + 3.9, R[2][0], R[2][1], True)
+        P[r].go(t0 + 3.2, t0 + 4.9, S[2][0], S[2][1], True)
+        lines["R"].append(s)
+        lines["S"].append(r)
+        settle(P, {"R": lines["R"][:2]}, slots, t0 + 0.5, t0 + 1.3)
+        settle(P, {"S": lines["S"][:2]}, slots, t0 + 1.0, t0 + 2.0)
+    return HALF, P, balls, reps * T, 0.0
 
 
 DRILLS = {
     "three-player-weave": three_weave,
     "five-player-weave": five_weave,
     "three-on-two-two-on-one": three_on_two,
-    "four-corners-two-balls": lambda: four_corners(2),
-    "four-corners-four-balls": lambda: four_corners(4),
+    "four-corners-two-balls-clockwise": lambda: four_corners(2, 1),
+    "four-corners-two-balls-counter-clockwise": lambda: four_corners(2, -1),
+    "four-corners-four-balls-clockwise": lambda: four_corners(4, 1),
+    "four-corners-four-balls-counter-clockwise": lambda: four_corners(4, -1),
     "layup-lines": lambda: layup_run("standard"),
     "layup-lines-corner-pass": lambda: layup_run("corner"),
     "layup-lines-give-and-go": give_and_go,
