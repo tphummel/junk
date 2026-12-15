@@ -915,7 +915,7 @@ function renderImage(item) {
   const draw = () => {
     const v = get();
     const file = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": `Choose an image for ${label(item)}`, onchange: (/** @type {any} */ e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) take(f); } });
-    box.replaceChildren(h("div", { class: "label" }, label(item)),
+    fill(box, h("div", { class: "label" }, label(item)), // fill drops the nulls (no picture yet) that replaceChildren would print as "null"
       v && h("img", { class: "pic", src: v.data, width: v.w, height: v.h, alt: label(item) }),
       v && h("div", { class: "muted" }, `${kb(imageBytes(v.data))} · ${v.w} × ${v.h} · added ${fmtTime(v)}`),
       h("div", { class: "row" },
