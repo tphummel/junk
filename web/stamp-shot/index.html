@@ -94,8 +94,9 @@
   <p id="error" class="error" role="alert" hidden></p>
 
   <section id="drop" class="drop">
-    <p>Drop an image here</p>
+    <p>Drop or paste an image here</p>
     <button id="choose" type="button">Choose image</button>
+    <button class="paste quiet" type="button">Paste image</button>
   </section>
 
   <section id="editor" hidden>
@@ -113,6 +114,7 @@
       </label>
       <button id="download" type="button">Download stamp</button>
       <button id="another" class="quiet" type="button">Choose another image</button>
+      <button class="paste quiet" type="button">Paste image</button>
     </div>
     <p id="result" class="caption" role="status"></p>
   </section>
@@ -121,7 +123,7 @@
 
   <script type="module" src="/stamp-shot/app.js"></script>
 
-  <small id="version">2026-12-15T07:08:49Z</small>
+  <small id="version">2026-12-15T07:24:32Z</small>
   <script>
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {

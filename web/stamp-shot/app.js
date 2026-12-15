@@ -137,6 +137,35 @@ fileInput.addEventListener("change", () => {
   fileInput.value = "";
 });
 
+// Paste an image anywhere on the page (Cmd/Ctrl+V), for example a screenshot copied to the clipboard.
+addEventListener("paste", (e) => {
+  const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+  if (!file) return; // plain text pasted somewhere else: leave it alone
+  e.preventDefault();
+  load(file);
+});
+
+// The Paste image buttons read the clipboard directly, which is how to paste on a phone, where there is no Cmd+V.
+// They're hidden where the browser can't do that.
+const canReadClipboard = typeof navigator.clipboard?.read === "function";
+for (const button of document.querySelectorAll(".paste")) {
+  button.hidden = !canReadClipboard;
+  button.addEventListener("click", async () => {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type) {
+          load(new File([await item.getType(type)], "pasted", { type }));
+          return;
+        }
+      }
+      showError("There's no image on the clipboard. Copy an image or take a screenshot, then try again.");
+    } catch {
+      showError("The clipboard couldn't be read. Allow access when asked, or press Cmd/Ctrl+V instead.");
+    }
+  });
+}
+
 // Drop anywhere on the page.
 let depth = 0;
 const dragHasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
