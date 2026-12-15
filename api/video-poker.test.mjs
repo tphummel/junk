@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   HANDS, EXPECTED, evaluate, payout, deal, draw, shuffledDeck, heldMask, computeStats, parseBackup,
   mergeById, mergeSessions, activeSession, sessionStats, toCsv, cardName,
+  sessionRows, closeSession, planDeal, endCurrent, shownSession, scopeHands, upsertById, newRound, finishRound,
+  roundToJson, roundFromJson, SESSION_GAP,
 } from '../web/video-poker/game.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
@@ -195,4 +197,103 @@ test('sessionStats counts only that session and measures its length', () => {
   assert.equal(st.hands, 2);
   assert.equal(st.net, -1);
   assert.equal(st.ms, 4000);
+});
+
+const H = 3600 * 1000;
+const S = (id, at, endedAt = null) => ({ id, at, offset: 0, endedAt, updatedAt: endedAt ?? at });
+const inSession = (id, at, sessionId, bet = 1) => ({ ...rec(id, at, bet, hand('2c 5d 8h Js Kc'), 0, hand('3c 5d 8h Js Kc')), sessionId });
+
+test('planDeal opens the first session', () => {
+  const plan = planDeal([], [], 1000, 'new', -300);
+  assert.equal(plan.session.id, 'new');
+  assert.equal(plan.session.offset, -300);
+  assert.deepEqual(plan.changes, [plan.session]);
+});
+
+test('planDeal continues an open session within the idle gap and changes nothing', () => {
+  const open = S('a', 0);
+  const plan = planDeal([open], [inSession('h', 1000, 'a')], 1000 + SESSION_GAP, 'new');
+  assert.equal(plan.session.id, 'a');
+  assert.deepEqual(plan.changes, []);
+});
+
+test('planDeal closes a session idle past the gap at its last hand and opens another', () => {
+  const open = S('a', 0);
+  const plan = planDeal([open], [inSession('h', 2 * H, 'a')], 2 * H + SESSION_GAP + 1, 'new', 60);
+  assert.equal(plan.changes.length, 2);
+  assert.equal(plan.changes[0].id, 'a');
+  assert.equal(plan.changes[0].endedAt, 2 * H, 'ends when the last hand was played, not when the next deal came');
+  assert.equal(plan.session.id, 'new');
+  assert.equal(open.endedAt, null, 'the input is not mutated');
+});
+
+test('planDeal measures idle time from the session start when it has no hands', () => {
+  const plan = planDeal([S('a', 0)], [], SESSION_GAP + 1, 'new');
+  assert.equal(plan.session.id, 'new');
+  assert.equal(plan.changes[0].endedAt, 0);
+});
+
+test('endCurrent ends the open session at its last hand, or returns null', () => {
+  assert.equal(endCurrent([S('a', 0, 5)], [], 10), null);
+  const ended = endCurrent([S('a', 0)], [inSession('h', 4 * H, 'a')], 9 * H);
+  assert.equal(ended.endedAt, 4 * H);
+  assert.equal(ended.updatedAt, 9 * H);
+});
+
+test('closeSession never ends a session before it started', () => {
+  assert.equal(closeSession(S('a', 100), 50, 200).endedAt, 100);
+});
+
+test('shownSession prefers the pick, then the open one, then the latest', () => {
+  const a = S('a', 1, 2), b = S('b', 5, 6), c = S('c', 3);
+  assert.equal(shownSession([a, b, c], 'a').id, 'a');
+  assert.equal(shownSession([a, b, c], null).id, 'c');
+  assert.equal(shownSession([a, b], null).id, 'b');
+  assert.equal(shownSession([a, b, c], 'gone').id, 'c', 'a stale pick falls back');
+  assert.equal(shownSession([], null), null);
+});
+
+test('scopeHands filters to the shown session, or returns everything', () => {
+  const hs = [inSession('1', 1, 'a'), inSession('2', 2, 'b'), inSession('3', 3, null)];
+  assert.equal(scopeHands(hs, 'all', null).length, 3);
+  assert.deepEqual(scopeHands(hs, 'session', S('a', 0)).map((h) => h.id), ['1']);
+  assert.deepEqual(scopeHands(hs, 'session', null), []);
+});
+
+test('sessionRows lists sessions newest first with their own stats', () => {
+  const rows = sessionRows([S('a', 1), S('b', 9)], [inSession('1', 2, 'a'), inSession('2', 3, 'a'), inSession('3', 10, 'b')]);
+  assert.deepEqual(rows.map((r) => r.session.id), ['b', 'a']);
+  assert.deepEqual(rows.map((r) => r.stats.hands), [1, 2]);
+  assert.equal(rows[1].stats.net, -2);
+});
+
+test('upsertById adds new records and replaces matching ones', () => {
+  const out = upsertById([{ id: 'a', v: 1 }, { id: 'b', v: 1 }], [{ id: 'b', v: 2 }, { id: 'c', v: 1 }]);
+  assert.deepEqual(out, [{ id: 'a', v: 1 }, { id: 'b', v: 2 }, { id: 'c', v: 1 }]);
+});
+
+test('newRound and finishRound produce a scored record linked to the session', () => {
+  const round = newRound(3, 's', 500);
+  assert.equal(round.bet, 3);
+  assert.equal(round.sessionId, 's');
+  round.held = [true, true, false, false, false];
+  const h = finishRound(round, 'id1', -60);
+  assert.equal(h.id, 'id1');
+  assert.equal(h.sessionId, 's');
+  assert.equal(h.held, 0b00011);
+  assert.equal(h.rank, evaluate(h.final));
+  assert.equal(h.won, payout(h.rank, 3));
+  assert.deepEqual(h.final.slice(0, 2), h.dealt.slice(0, 2));
+  assert.equal(parseBackup({ app: 'video-poker', schema: 2, hands: [h] }).hands.length, 1, 'a finished hand passes backup validation');
+});
+
+test('a round survives storage and bad stored rounds are refused', () => {
+  const round = newRound(2, 's', 500);
+  round.held[1] = true;
+  assert.deepEqual(roundFromJson(roundToJson(round)), round);
+  assert.equal(roundFromJson(null), null);
+  assert.equal(roundFromJson('{'), null);
+  assert.equal(roundFromJson(JSON.stringify({ ...round, bet: 9 })), null);
+  assert.equal(roundFromJson(JSON.stringify({ ...round, deck: round.deck.slice(1) })), null);
+  assert.equal(roundFromJson(JSON.stringify({ ...round, hand: [...round.hand.slice(1), round.hand[0] === 0 ? 1 : 0] })), null, 'duplicate cards');
 });

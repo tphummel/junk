@@ -230,12 +230,109 @@ export function lastActivity(session, hands) {
   return hands.reduce((m, h) => (h.sessionId === session.id && h.at > m ? h.at : m), session.at);
 }
 
-/** Stats for one session, plus its dates. @param {Session} session @param {Hand[]} hands */
-export function sessionStats(session, hands) {
-  const mine = hands.filter((h) => h.sessionId === session.id);
+/** Stats for one session from its own hands, plus its dates. */
+function statsFor(session, mine) {
   const last = lastActivity(session, mine);
   return { ...computeStats(mine, []), startedAt: session.at, endedAt: session.endedAt, lastAt: last,
     ms: (session.endedAt ?? last) - session.at };
+}
+
+/** Stats for one session, plus its dates. @param {Session} session @param {Hand[]} hands */
+export function sessionStats(session, hands) {
+  return statsFor(session, hands.filter((h) => h.sessionId === session.id));
+}
+
+/** Every session with its stats, newest first, in one pass over the hands. */
+export function sessionRows(sessions, hands) {
+  const by = new Map();
+  for (const h of hands) { if (!by.has(h.sessionId)) by.set(h.sessionId, []); by.get(h.sessionId).push(h); }
+  return [...sessions].sort((a, b) => b.at - a.at).map((x) => ({ session: x, stats: statsFor(x, by.get(x.id) || []) }));
+}
+
+/** A copy of the session, ended at `at`. */
+export function closeSession(session, at, now) {
+  return { ...session, endedAt: Math.max(at, session.at), updatedAt: now };
+}
+
+/**
+ * Which session a deal at `now` belongs to. Continues the open session unless it has been idle
+ * longer than SESSION_GAP, which closes it (at its last hand) and opens a new one.
+ * `changes` are the session records to save.
+ * @param {Session[]} sessions @param {Hand[]} hands @param {number} now @param {string} id id for a new session
+ * @param {number} [offset]
+ */
+export function planDeal(sessions, hands, now, id, offset = 0) {
+  const cur = activeSession(sessions);
+  const changes = [];
+  let session = cur;
+  if (cur) {
+    const lastAt = lastActivity(cur, hands);
+    if (now - lastAt > SESSION_GAP) { changes.push(closeSession(cur, lastAt, now)); session = null; }
+  }
+  if (!session) {
+    session = { id, at: now, offset, endedAt: null, updatedAt: now };
+    changes.push(session);
+  }
+  return { session, changes };
+}
+
+/** The open session ended at its last hand, or null if none is open. */
+export function endCurrent(sessions, hands, now) {
+  const cur = activeSession(sessions);
+  return cur ? closeSession(cur, lastActivity(cur, hands), now) : null;
+}
+
+/** The session the stats show: the one picked, else the open one, else the latest, else none. */
+export function shownSession(sessions, pickedId) {
+  return sessions.find((x) => x.id === pickedId) || activeSession(sessions)
+    || [...sessions].sort((a, b) => b.at - a.at)[0] || null;
+}
+
+/** @param {'all' | 'session'} scope */
+export function scopeHands(hands, scope, shown) {
+  if (scope === 'all') return hands;
+  return shown ? hands.filter((h) => h.sessionId === shown.id) : [];
+}
+
+/** A list with each item added, or replaced when its id is already there. */
+export function upsertById(list, items) {
+  const next = new Map(list.map((r) => [r.id, r]));
+  for (const r of items) next.set(r.id, r);
+  return [...next.values()];
+}
+
+/**
+ * @typedef {{ hand: number[], deck: number[], bet: number, at: number, held: boolean[], sessionId: string | null }} Round
+ */
+
+/** Start a hand: deal five cards and keep the rest of the deck for the draw. @returns {Round} */
+export function newRound(bet, sessionId, now, rand = secureInt) {
+  const { hand, deck } = deal(rand);
+  return { hand, deck, bet, at: now, held: [false, false, false, false, false], sessionId };
+}
+
+/** Draw and score a round into the record that is saved. @param {Round} round */
+export function finishRound(round, id, offset = 0) {
+  const final = draw(round.hand, round.held, round.deck);
+  const rank = evaluate(final);
+  return { id, at: round.at, offset, sessionId: round.sessionId, bet: round.bet, dealt: round.hand,
+    held: heldMask(round.held), final, rank, won: payout(rank, round.bet) };
+}
+
+/** A hand in play, as stored so a reload cannot be used to deal again. @param {Round} round */
+export const roundToJson = (round) => JSON.stringify(round);
+
+/** The stored hand in play, or null when it is missing or not a real deal. @returns {Round | null} */
+export function roundFromJson(text) {
+  let p;
+  try { p = JSON.parse(text || 'null'); } catch { return null; }
+  if (!p || !Array.isArray(p.hand) || p.hand.length !== 5 || !Array.isArray(p.deck) || p.deck.length !== 47) return null;
+  const all = [...p.hand, ...p.deck];
+  if (!all.every(isCard) || new Set(all).size !== 52) return null;
+  if (!Number.isInteger(p.bet) || p.bet < MIN_BET || p.bet > MAX_BET) return null;
+  if (!Array.isArray(p.held) || p.held.length !== 5) return null;
+  return { hand: p.hand, deck: p.deck, bet: p.bet, at: Number.isFinite(p.at) ? p.at : Date.now(), held: p.held.map(Boolean),
+    sessionId: typeof p.sessionId === 'string' ? p.sessionId : null };
 }
 
 /** @param {Hand[]} hands CSV of every hand, as an optional extra beside the JSON backup. */

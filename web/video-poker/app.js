@@ -1,7 +1,7 @@
 import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
-  handInfo, payout, deal, draw, evaluate, heldMask, computeStats, parseBackup, mergeById, mergeSessions,
-  activeSession, lastActivity, sessionStats, SESSION_GAP, toCsv,
+  handInfo, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent,
+  shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson, toCsv,
 } from '/video-poker/game.js';
 
 const NAME = 'video-poker';
@@ -13,7 +13,7 @@ let hands = [];
 let buyIns = [];
 /** @type {import('/video-poker/game.js').Session[]} */
 let sessions = [];
-/** Which numbers the stats show: all hands, or the session picked (the current one unless `viewId` is set). */
+/** Which hands the stats cover: all of them, or one session (the one picked in `viewId`, else the open one). */
 let scope = 'session';
 let viewId = null;
 let bet = MAX_BET;
@@ -59,53 +59,68 @@ const readAll = (store) => new Promise((resolve) => {
   req.onsuccess = () => resolve(req.result);
   req.onerror = () => resolve([]);
 });
-async function writeRecords(records, replace = false) {
-  if (!db) { saveBroken = true; return; }
-  try {
-    const tx = db.transaction(['hands', 'buyins', 'sessions'], 'readwrite');
-    if (replace) for (const n of ['hands', 'buyins', 'sessions']) tx.objectStore(n).clear();
-    for (const r of records.sessions || []) tx.objectStore('sessions').put(r);
-    for (const r of records.hands || []) tx.objectStore('hands').put(r);
-    for (const r of records.buyIns || []) tx.objectStore('buyins').put(r);
-    await done(tx);
-    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  } catch { saveBroken = true; }
+/** Saves go through one queue so they reach the database in the order they were made. */
+let writes = Promise.resolve();
+function persist(records, replace = false) {
+  writes = writes.then(async () => {
+    if (!db) { saveBroken = true; return; }
+    try {
+      const tx = db.transaction(['hands', 'buyins', 'sessions'], 'readwrite');
+      if (replace) for (const n of ['hands', 'buyins', 'sessions']) tx.objectStore(n).clear();
+      for (const r of records.sessions || []) tx.objectStore('sessions').put(r);
+      for (const r of records.hands || []) tx.objectStore('hands').put(r);
+      for (const r of records.buyIns || []) tx.objectStore('buyins').put(r);
+      await done(tx);
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    } catch { saveBroken = true; }
+  });
+  return writes;
 }
 
-function saveRound() {
-  if (round) ls.set('pending', JSON.stringify({ hand: round.hand, deck: round.deck, bet: round.bet, at: round.at, held: round.held, sessionId: round.sessionId }));
-  else ls.del('pending');
-}
-function loadRound() {
-  try {
-    const p = JSON.parse(ls.get('pending') || 'null');
-    const cards = (a, n) => Array.isArray(a) && a.length >= n && a.every((c) => Number.isInteger(c) && c >= 0 && c < 52);
-    if (p && cards(p.hand, 5) && p.hand.length === 5 && cards(p.deck, 5) && Number.isInteger(p.bet)
-      && p.bet >= MIN_BET && p.bet <= MAX_BET && Array.isArray(p.held) && p.held.length === 5
-      && new Set([...p.hand, ...p.deck]).size === p.hand.length + p.deck.length) {
-      return { hand: p.hand, deck: p.deck, bet: p.bet, at: Number(p.at) || Date.now(), held: p.held.map(Boolean),
-        sessionId: typeof p.sessionId === 'string' ? p.sessionId : null };
-    }
-  } catch { /* fall through */ }
-  ls.del('pending');
-  return null;
+// ---- state changes -------------------------------------------------------------------------
+
+/** Bumped whenever hands, buy-ins or sessions change, so `derived()` knows to recompute. */
+let rev = 0;
+let memo = null;
+
+/**
+ * Everything the page shows that comes from the records, computed once per change and shared by
+ * every render function.
+ */
+function derived() {
+  const key = `${rev}|${scope}|${viewId}`;
+  if (memo && memo.key === key) return memo;
+  const all = computeStats(hands, buyIns);
+  const shown = shownSession(sessions, viewId);
+  const inView = scopeHands(hands, scope, shown);
+  memo = {
+    key, all, shown, inView,
+    view: scope === 'all' ? all : computeStats(inView, buyIns),
+    rows: sessionRows(sessions, hands),
+    open: activeSession(sessions),
+  };
+  return memo;
 }
 
-// ---- derived state -------------------------------------------------------------------------
-
-const stats = () => computeStats(hands, buyIns);
-const bySession = (id) => sessions.find((x) => x.id === id) || null;
-/** The session the stats are showing: the one picked, else the one in progress, else the latest. */
-function shownSession() {
-  return bySession(viewId) || activeSession(sessions) || [...sessions].sort((a, b) => b.at - a.at)[0] || null;
-}
-function scopeHands() {
-  if (scope === 'all') return hands;
-  const sh = shownSession();
-  return sh ? hands.filter((h) => h.sessionId === sh.id) : [];
-}
 /** Money available to bet. The coins on a hand in play are already out of it. */
-const balance = () => stats().balance - (round ? round.bet : 0);
+const balance = () => derived().all.balance - (round ? round.bet : 0);
+
+/**
+ * The only way state changes: `mutate` updates the in-memory state, the page redraws from it, and
+ * then `records` (if any) are saved. Pass `dataChanged` when hands, buy-ins or sessions changed.
+ * Resolves once the save has finished.
+ */
+async function commit(mutate, { records = null, replace = false, dataChanged = !!records } = {}) {
+  mutate();
+  if (dataChanged) rev++;
+  if (round) ls.set('pending', roundToJson(round)); else ls.del('pending');
+  const hadError = saveBroken;
+  render();
+  if (records) {
+    await persist(records, replace);
+    if (saveBroken !== hadError) render();
+  }
+}
 
 // ---- rendering -----------------------------------------------------------------------------
 
@@ -180,7 +195,7 @@ function renderBets() {
       b.type = 'button';
       b.textContent = String(n);
       b.setAttribute('aria-label', `Bet $${n}`);
-      b.addEventListener('click', () => { bet = n; ls.set('bet', String(n)); render(); });
+      b.addEventListener('click', () => commit(() => { bet = n; ls.set('bet', String(n)); }));
       box.append(b);
     }
   }
@@ -228,8 +243,7 @@ function length(ms) {
 }
 
 function renderSessions() {
-  const cur = activeSession(sessions);
-  const sh = shownSession();
+  const { open: cur, shown: sh, rows } = derived();
   $('scopeSession').setAttribute('aria-pressed', String(scope === 'session'));
   $('scopeAll').setAttribute('aria-pressed', String(scope === 'all'));
   $('endSession').disabled = !cur || !!round;
@@ -238,10 +252,8 @@ function renderSessions() {
     : 'No session yet. A session starts with your first deal.';
   const ol = $('sessions');
   ol.replaceChildren();
-  const list = [...sessions].sort((a, b) => b.at - a.at);
-  $('sessionsEmpty').hidden = list.length > 0;
-  for (const x of list.slice(0, 30)) {
-    const st = sessionStats(x, hands);
+  $('sessionsEmpty').hidden = rows.length > 0;
+  for (const { session: x, stats: st } of rows.slice(0, 30)) {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.type = 'button';
@@ -255,14 +267,14 @@ function renderSessions() {
     n.className = 'net';
     n.textContent = signed(st.net);
     b.append(l, m, n);
-    b.addEventListener('click', () => { scope = 'session'; viewId = x.id; render(); });
+    b.addEventListener('click', () => commit(() => { scope = 'session'; viewId = x.id; }));
     li.append(b);
     ol.append(li);
   }
 }
 
 function renderStats() {
-  const s = computeStats(scopeHands(), buyIns);
+  const s = derived().view;
   const facts = [
     ['Hands', s.hands.toLocaleString()],
     ['Net', s.hands ? signed(s.net) : '$0'],
@@ -300,7 +312,7 @@ function renderStats() {
 function renderHistory() {
   const ol = $('history');
   ol.replaceChildren();
-  const recent = [...scopeHands()].sort((a, b) => b.at - a.at).slice(0, 20);
+  const recent = [...derived().inView].sort((a, b) => b.at - a.at).slice(0, 20);
   $('historyEmpty').hidden = recent.length > 0;
   $('historyEmpty').textContent = hands.length ? 'No hands in this view.' : 'No hands yet. Add $100 and deal.';
   for (const h of recent) {
@@ -357,74 +369,46 @@ function render() {
 
 function startRound(wanted) {
   const bal = balance();
-  if (bal < MIN_BET) return;
-  bet = Math.min(wanted, bal, MAX_BET);
-  ls.set('bet', String(bet));
+  if (bal < MIN_BET) return Promise.resolve();
   const now = Date.now();
-  let cur = activeSession(sessions);
-  if (cur && now - lastActivity(cur, hands.filter((h) => h.sessionId === cur.id)) > SESSION_GAP) {
-    closeSession(cur, lastActivity(cur, hands.filter((h) => h.sessionId === cur.id)));
-    cur = null;
-  }
-  if (!cur) {
-    cur = { id: uid(), at: now, offset: offset(), endedAt: null, updatedAt: now };
-    sessions.push(cur);
-    writeRecords({ sessions: [cur] });
-  }
-  if (scope === 'session') viewId = null;
-  const { hand, deck } = deal();
-  round = { hand, deck, bet, at: now, held: [false, false, false, false, false], sessionId: cur.id };
-  last = null;
-  saveRound();
-  render();
+  const plan = planDeal(sessions, hands, now, uid(), offset());
+  return commit(() => {
+    bet = Math.min(wanted, bal, MAX_BET);
+    ls.set('bet', String(bet));
+    sessions = upsertById(sessions, plan.changes);
+    round = newRound(bet, plan.session.id, now);
+    last = null;
+    if (scope === 'session') viewId = null;
+  }, { records: plan.changes.length ? { sessions: plan.changes } : null, dataChanged: plan.changes.length > 0 });
 }
 
-function closeSession(x, at) {
-  x.endedAt = Math.max(at, x.at);
-  x.updatedAt = Date.now();
-  return writeRecords({ sessions: [x] });
-}
-
-async function finishRound() {
-  if (!round) return;
-  const final = draw(round.hand, round.held, round.deck);
-  const rank = evaluate(final);
-  const rec = { id: uid(), at: round.at, offset: offset(), sessionId: round.sessionId, bet: round.bet, dealt: round.hand, held: heldMask(round.held),
-    final, rank, won: payout(rank, round.bet) };
-  hands.push(rec);
-  last = { ...rec, held: round.held };
-  round = null;
-  saveRound();
-  render();
-  await writeRecords({ hands: [rec] });
-  render();
+function finishHand() {
+  if (!round) return Promise.resolve();
+  const rec = finishRound(round, uid(), offset());
+  return commit(() => {
+    hands = hands.concat(rec);
+    last = { ...rec, held: round.held };
+    round = null;
+  }, { records: { hands: [rec] } });
 }
 
 function toggle(i) {
   if (!round) return;
-  round.held[i] = !round.held[i];
-  saveRound();
-  renderCards();
+  commit(() => { round.held[i] = !round.held[i]; });
 }
 
-$('main').addEventListener('click', () => (round ? finishRound() : startRound(bet)));
+$('main').addEventListener('click', () => (round ? finishHand() : startRound(bet)));
 $('max').addEventListener('click', () => startRound(MAX_BET));
-$('endSession').addEventListener('click', async () => {
-  const cur = activeSession(sessions);
-  if (!cur || round) return;
-  const saved = closeSession(cur, lastActivity(cur, hands.filter((h) => h.sessionId === cur.id)));
-  viewId = cur.id;
-  render();
-  await saved;
+$('endSession').addEventListener('click', () => {
+  const ended = round ? null : endCurrent(sessions, hands, Date.now());
+  if (!ended) return;
+  return commit(() => { sessions = upsertById(sessions, [ended]); scope = 'session'; viewId = ended.id; }, { records: { sessions: [ended] } });
 });
-$('scopeSession').addEventListener('click', () => { scope = 'session'; viewId = null; render(); });
-$('scopeAll').addEventListener('click', () => { scope = 'all'; render(); });
-$('buyin').addEventListener('click', async () => {
+$('scopeSession').addEventListener('click', () => commit(() => { scope = 'session'; viewId = null; }));
+$('scopeAll').addEventListener('click', () => commit(() => { scope = 'all'; }));
+$('buyin').addEventListener('click', () => {
   const rec = { id: uid(), at: Date.now(), offset: offset(), amount: BUY_IN };
-  buyIns.push(rec);
-  render();
-  await writeRecords({ buyIns: [rec] });
-  render();
+  return commit(() => { buyIns = buyIns.concat(rec); }, { records: { buyIns: [rec] } });
 });
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLInputElement)) return;
@@ -473,24 +457,23 @@ async function doImport(replace) {
   if (replace) {
     if (!confirm(`Replace the ${hands.length} hands on this device with the ${parsed.hands.length} in the file? `
       + 'This cannot be undone. Choose Cancel and export first to keep a copy.')) return;
-    hands = parsed.hands; buyIns = parsed.buyIns; sessions = parsed.sessions; viewId = null;
-    if (parsed.settings.bet) { bet = parsed.settings.bet; ls.set('bet', String(bet)); }
-    last = null;
-    await writeRecords({ hands, buyIns, sessions }, true);
+    await commit(() => {
+      hands = parsed.hands; buyIns = parsed.buyIns; sessions = parsed.sessions; viewId = null; last = null;
+      if (parsed.settings.bet) { bet = parsed.settings.bet; ls.set('bet', String(bet)); }
+    }, { records: { hands: parsed.hands, buyIns: parsed.buyIns, sessions: parsed.sessions }, replace: true });
     ls.set('lastBackupAt', new Date().toISOString());
     importMsg(`Replaced with ${parsed.hands.length} hands.${dropped}`);
   } else {
     const newHands = mergeById(hands, parsed.hands);
     const newBuyIns = mergeById(buyIns, parsed.buyIns);
     const newSessions = mergeSessions(sessions, parsed.sessions);
-    hands = hands.concat(newHands); buyIns = buyIns.concat(newBuyIns);
-    const ids = new Set(newSessions.map((x) => x.id));
-    sessions = sessions.filter((x) => !ids.has(x.id)).concat(newSessions);
-    await writeRecords({ hands: newHands, buyIns: newBuyIns, sessions: newSessions });
+    await commit(() => {
+      hands = hands.concat(newHands); buyIns = buyIns.concat(newBuyIns); sessions = upsertById(sessions, newSessions);
+    }, { records: { hands: newHands, buyIns: newBuyIns, sessions: newSessions } });
     importMsg(`Added ${newHands.length} hands. Settings on this device were kept.${dropped}`);
   }
   $('file').value = '';
-  render();
+  renderBackup();
 }
 $('merge').addEventListener('click', () => doImport(false));
 $('replace').addEventListener('click', () => doImport(true));
@@ -503,7 +486,9 @@ $('replace').addEventListener('click', () => doImport(true));
   db = await openDb();
   if (!db) saveBroken = true;
   else { hands = await readAll('hands'); buyIns = await readAll('buyins'); sessions = await readAll('sessions'); }
-  round = loadRound();
+  rev++;
+  round = roundFromJson(ls.get('pending'));
+  if (!round) ls.del('pending');
   if (round) bet = round.bet;
   if (!round && balance() >= MIN_BET && bet > balance()) bet = Math.max(MIN_BET, Math.floor(balance()));
   render();
