@@ -78,11 +78,23 @@ To record it, copy the folder's `index.html` and `bottom.html` and its media int
 <script>
   const slides = [...document.querySelectorAll("section")];
   let i = 0;
+  const deckTitle = document.title;
+  // The tab and history title for a slide: its data-title if it has one, else its first heading.
+  function slideTitle(s) {
+    const t = s.dataset.title || (s.querySelector("h1") || {}).textContent || "";
+    return t.trim() && t.trim() !== deckTitle ? t.trim() + " \u2013 " + deckTitle : deckTitle;
+  }
   function show(n) {
     i = Math.max(0, Math.min(slides.length - 1, n));
     slides.forEach((s, j) => s.classList.toggle("on", j === i));
-    location.hash = i + 1;
+    if (location.hash !== "#" + (i + 1)) location.hash = i + 1; // one history entry per slide
+    document.title = slideTitle(slides[i]); // set after the hash so the new entry gets this title
   }
+  // Back and Forward change the hash, so follow it.
+  addEventListener("hashchange", () => {
+    const n = (parseInt(location.hash.slice(1), 10) || 1) - 1;
+    if (n !== i) show(n);
+  });
   const keys = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 };
   addEventListener("keydown", (e) => {
     if (e.key in keys) show(i + keys[e.key]);
@@ -94,19 +106,21 @@ To record it, copy the folder's `index.html` and `bottom.html` and its media int
   addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
   addEventListener("pointerup", (e) => {
     if (!down) return;
+    if (e.target.closest("a")) { down = null; return; }
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     down = null;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) show(i + (dx < 0 ? 1 : -1));
     else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) show(i + (e.clientX < innerWidth / 3 ? -1 : 1));
   });
   addEventListener("pointercancel", () => { down = null; });
+  if (!location.hash) history.replaceState(null, "", "#1"); // the first slide is the page's own entry
   show((parseInt(location.hash.slice(1), 10) || 1) - 1);
 </script>
 </body>
 </html>
 ```
 
-The deck never binds Space, `L`, `D` or Esc (the studio's keys). Add a slide by adding a `<section>`; there is no other registry.
+The deck never binds Space, `L`, `D` or Esc (the studio's keys). Add a slide by adding a `<section>`; there is no other registry. Each slide is one browser history entry, titled by its first `<h1>` (or a `data-title` on the `<section>`), and Back and Forward move between slides.
 
 ## Template: `bottom.html`
 

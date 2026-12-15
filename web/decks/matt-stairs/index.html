@@ -16,12 +16,15 @@
   }
   html, body { margin: 0; height: 100%; touch-action: none; user-select: none; background: var(--bg); color: var(--text);
                font-family: system-ui, sans-serif; }
-  section { display: none; height: 100%; box-sizing: border-box; padding: 6vh 6vw; }
+  section { display: none; position: relative; height: 100%; box-sizing: border-box; padding: 6vh 6vw; }
   section.on { display: flex; flex-direction: column; justify-content: center; }
   h1 { font-size: 7vmin; line-height: 1.1; margin: 0 0 3vmin; color: var(--primary); }
   h2 { font-size: 4.4vmin; font-weight: 400; margin: 0 0 3vmin; color: var(--support); }
   p, li { font-size: 4.6vmin; line-height: 1.4; margin: 0 0 1.5vmin; }
   p.label { font-size: 3.6vmin; color: var(--support); margin: 0; }
+  p.src { position: absolute; left: 6vw; bottom: 4vh; font-size: 3.2vmin; color: var(--support); margin: 0; }
+  p.src a { color: var(--support); }
+  table + p { margin-top: 2.5vmin; }
   hr { border: 0; border-top: 0.4vmin solid var(--support); width: 12vmin; margin: 0 0 3vmin; }
   img { max-width: 100%; max-height: 46vh; object-fit: contain; align-self: flex-start; }
   table { border-collapse: collapse; font-size: 4.4vmin; width: min(100%, 70vmin); }
@@ -62,10 +65,6 @@
   <p>Appeared in 17 career postseason games</p>
   <img src="stairs-nlcs-2008.gif" alt="Matt Stairs hitting a home run for the Phillies in the 2008 NLCS" style="height: 46vh;">
 </section>
-<section>
-  <h1>14.1 career WAR</h1>
-  <p>Career .262/.356/.477</p>
-</section>
 <section><h1>One of the best Canadian hitters of all time</h1></section>
 <section>
   <h1>Most career MLB plate appearances</h1>
@@ -80,6 +79,7 @@
           <tr class="me"><td>Matt Stairs</td><td>6,024</td></tr>
     </tbody>
   </table>
+  <p class="src">Source: <a href="https://www.sports-reference.com/stathead/tiny/R6e7s" target="_blank" rel="noopener">Stathead</a></p>
 </section>
 <section>
   <h1>Most career MLB home runs</h1>
@@ -94,15 +94,45 @@
           <tr><td>Jason Bay</td><td>222</td></tr>
     </tbody>
   </table>
+  <p>Vladimir Guerrero Jr. is the next active player likely to pass Stairs</p>
+  <p class="src">Source: <a href="https://www.sports-reference.com/stathead/tiny/DBYIU" target="_blank" rel="noopener">Stathead</a></p>
+</section>
+<section>
+  <h1>14.1 career WAR</h1>
+  <p>Career .262/.356/.477</p>
+</section>
+<section>
+  <h1>9th most pinch-hit appearances since 1969</h1>
+  <h2>The divisional era</h2>
+  <p>490 appearances</p>
+  <p class="src">Source: <a href="https://www.sports-reference.com/stathead/tiny/sOfut" target="_blank" rel="noopener">Stathead</a></p>
+</section>
+<section>
+  <h1>Pinch-hit home run leader since 1974</h1>
+  <h2>Data limits the search to 1974 and later</h2>
+  <p>23 pinch-hit home runs</p>
+  <p class="src">Source: <a href="https://www.sports-reference.com/stathead/tiny/9J6rL" target="_blank" rel="noopener">Stathead</a></p>
 </section>
 <script>
   const slides = [...document.querySelectorAll("section")];
   let i = 0;
+  const deckTitle = document.title;
+  // The tab and history title for a slide: its data-title if it has one, else its first heading.
+  function slideTitle(s) {
+    const t = s.dataset.title || (s.querySelector("h1") || {}).textContent || "";
+    return t.trim() && t.trim() !== deckTitle ? t.trim() + " \u2013 " + deckTitle : deckTitle;
+  }
   function show(n) {
     i = Math.max(0, Math.min(slides.length - 1, n));
     slides.forEach((s, j) => s.classList.toggle("on", j === i));
-    location.hash = i + 1;
+    if (location.hash !== "#" + (i + 1)) location.hash = i + 1; // one history entry per slide
+    document.title = slideTitle(slides[i]); // set after the hash so the new entry gets this title
   }
+  // Back and Forward change the hash, so follow it.
+  addEventListener("hashchange", () => {
+    const n = (parseInt(location.hash.slice(1), 10) || 1) - 1;
+    if (n !== i) show(n);
+  });
   const keys = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 };
   addEventListener("keydown", (e) => {
     if (e.key in keys) show(i + keys[e.key]);
@@ -114,12 +144,14 @@
   addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
   addEventListener("pointerup", (e) => {
     if (!down) return;
+    if (e.target.closest("a")) { down = null; return; }
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     down = null;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) show(i + (dx < 0 ? 1 : -1));
     else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) show(i + (e.clientX < innerWidth / 3 ? -1 : 1));
   });
   addEventListener("pointercancel", () => { down = null; });
+  if (!location.hash) history.replaceState(null, "", "#1"); // the first slide is the page's own entry
   show((parseInt(location.hash.slice(1), 10) || 1) - 1);
 </script>
 </body>
