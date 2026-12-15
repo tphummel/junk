@@ -805,7 +805,7 @@ const PICTURE_WIDTH = 640;
 const PICTURE_PAD = 16;
 /** Only the page's rules the card uses (the colors, the page basics and the card's own), so a picture file is small. */
 function cardCss() {
-  const used = /(^|[\s,])(:root|\*|h[1-3]|\.view|\.v-card|\.cd-[\w-]+|\.cs|\.st|\.c|\.e|\.pic(?:-s)?)(?![\w-])/;
+  const used = /(^|[\s,])(:root|\*|h[1-3]|\.view|\.v-card|\.cd-[\w-]+|\.cs|\.st|\.c|\.e|\.pic(?:-[sf])?)(?![\w-])/;
   const keep = (/** @type {CSSRule} */ r) => (r instanceof CSSMediaRule ? /prefers-color-scheme/.test(r.conditionText) : used.test(/** @type {CSSStyleRule} */ (r).selectorText ?? ""));
   return [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules].filter(keep).map((r) => r.cssText)).join("\n");
 }

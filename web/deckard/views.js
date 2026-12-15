@@ -89,8 +89,8 @@ const factsOf = (day) => dateFacts(day.id, day.loc, day.meta.place);
 const utc = (m) => `UTC${m < 0 ? "-" : "+"}${Math.floor(Math.abs(m) / 60)}${Math.abs(m) % 60 ? ":" + two(Math.abs(m) % 60) : ""}`;
 const offsetOf = (day) => day.meta.place?.offset ?? day.log[0]?.offset ?? day.offset;
 
-/** A stored image as a small picture, its size known so the layout does not move. @param {any} h @param {any} v @param {string} alt */
-const pic = (h, v, alt) => h("img", { class: "pic pic-s", src: v.data, width: v.w, height: v.h, alt });
+/** A stored image as a small picture, its size known so the layout does not move: `pic-s` sits in a line (the timeline), `pic-f` floats right of the text (the card). @param {any} h @param {any} v @param {string} alt @param {string} [size] */
+const pic = (h, v, alt, size = "pic-s") => h("img", { class: `pic ${size}`, src: v.data, width: v.w, height: v.h, alt });
 /** A card face as a small colored mark. @param {any} h @param {string} c */
 const face = (h, c) => h("b", { class: isRed(c) ? "red" : "" }, cardFace(c));
 /** A part's value as elements. @param {any} h @param {Part} m */
@@ -148,7 +148,7 @@ function card(h, day, rd) {
   const cell = (m) => h("span", { class: "c" }, h("i", {}, m.label), " ",
     m.kind === "check" ? "✓"
       : m.kind === "list" ? /** @type {any[]} */ (m.list).map((e) => h("span", { class: "e" }, h("time", {}, clock(e.at, e.offset ?? off)), " ", e.text))
-        : m.kind === "image" ? pic(h, m.img, m.label)
+        : m.kind === "image" ? "photo"
           : m.kind === "prose" ? (m.text ?? "").replace(/\n+/g, " ¶ ")
           : m.kind === "cards" ? value(h, m) : m.kind === "chips" ? plain(m) : plain(m));
   const blank = all.filter((m) => !m.filled);
@@ -161,7 +161,7 @@ function card(h, day, rd) {
   return h("article", { class: "view v-card" },
     h("header", { class: "cd-h" }, day.emoji && h("span", { class: "cd-emo" }, day.emoji), h("h2", {}, longDate(day.id)), h("div", {}, sky), h("div", {}, nums)),
     h("div", { class: "cd-b" },
-      rd.map((sec) => { const parts = sec.parts.filter((m) => m.filled); return parts.length ? h("p", { class: "cs" }, sec.title && h("b", { class: "st" }, sec.title), parts.map(cell)) : null; }),
+      rd.map((sec) => { const parts = sec.parts.filter((m) => m.filled); return parts.length ? h("p", { class: "cs" }, parts.filter((m) => m.kind === "image").map((m) => pic(h, m.img, m.label, "pic-f")), sec.title && h("b", { class: "st" }, sec.title), parts.map(cell)) : null; }),
       blank.length ? h("p", { class: "cs blank" }, h("b", { class: "st" }, "Blank"), blank.map((m) => m.label).join(" · ")) : null),
     h("footer", { class: "cd-f" }, h("span", { class: "cd-bars", "aria-hidden": "true" }, bars.map((w) => h("i", { style: `width:${w}px` }))),
       h("i", {}, "Card"), ` ${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"} · created ${created}`,
