@@ -69,11 +69,11 @@
     #mouth-wrap { position: relative; flex: 1; display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
     #mouth-stage { position: relative; width: 100%; }
     #mouth { display: block; width: 100%; max-height: calc(100dvh - 16rem); }
-    #mouth g { fill: var(--text); transition: fill .2s; }
-    #mouth.live g { fill: var(--support); }
+    #mouth { --neutral: color-mix(in srgb, var(--text) 22%, var(--bg)); }
+    #mouth g { fill: var(--neutral); transition: fill .2s; }
     #mouth.live g.done, #mouth.finished g { fill: var(--primary); }
-    /* The active quadrant's teeth blend from the base color to the done color as its two steps run down (--p is 0 to 1). */
-    #mouth.live g.active { fill: color-mix(in srgb, var(--primary) calc(var(--p, 0) * 100%), var(--text)); transition: none; }
+    /* The active quadrant's teeth blend from neutral to the done color as its two steps run down (--p is 0 to 1). */
+    #mouth.live g.active { fill: color-mix(in srgb, var(--primary) calc(var(--p, 0) * 100%), var(--neutral)); transition: none; }
     #mouth .guide { stroke: var(--support); stroke-width: 3; stroke-linecap: round; opacity: .35; }
     #mouth.live .guide.done, #mouth.finished .guide { stroke: var(--primary); opacity: 1; }
     #mouth.live .guide.active { stroke: var(--accent); stroke-width: 6; opacity: 1; }
