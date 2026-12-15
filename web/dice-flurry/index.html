@@ -46,6 +46,11 @@
     .labels span { flex: 1; text-align: center; font-size: .75rem; min-width: 0; }
     .many .count { display: none; }
     .stats { margin-top: .5rem; }
+    fieldset { border: 0; padding: 0; margin: 0 0 1.5rem; }
+    .pad { display: grid; grid-template-columns: repeat(auto-fill, minmax(4rem, 1fr)); gap: .5rem; margin-bottom: .75rem; }
+    .pad button { font-size: 1.4rem; padding: .75rem 0; }
+    button.secondary { background: var(--bg); color: var(--text); border: 1px solid var(--support); }
+    [hidden] { display: none !important; }
   </style>
   <meta name="theme-color" content="#111111">
   <link rel="icon" href="/dice-flurry/icon.svg" type="image/svg+xml">
@@ -55,6 +60,13 @@
 <body>
   <h1>dice flurry</h1>
 
+  <fieldset>
+    <legend class="muted">mode</legend>
+    <label><input type="radio" name="mode" value="simulate" checked> simulate rolls</label>
+    <label><input type="radio" name="mode" value="manual"> record physical 2d6</label>
+  </fieldset>
+
+  <div id="mode-simulate">
   <section>
     <h2>100 dice</h2>
     <p class="muted">Roll 100 d6 and count how often each face comes up.</p>
@@ -72,9 +84,23 @@
     </div>
     <div id="sums-out" aria-live="polite"></div>
   </section>
+  </div>
+
+  <div id="mode-manual" hidden>
+  <section>
+    <h2>physical 2d6</h2>
+    <p class="muted">Roll two real d6 and press the total. Only the sum is kept.</p>
+    <div class="pad" id="pad"></div>
+    <div class="controls">
+      <button id="undo" type="button" class="secondary">undo last</button>
+      <button id="clear" type="button" class="secondary">clear all</button>
+    </div>
+    <div id="manual-out" aria-live="polite"></div>
+  </section>
+  </div>
 
   <script type="module">
-    import { rollFaces, rollSums, sumProbability } from './dice.js';
+    import { rollFaces, rollSums, sumProbability, tallySums, cleanLog } from './dice.js';
 
     function fill(sel, values, selected) {
       for (const v of values) sel.add(new Option(v, v, false, v === selected));
@@ -112,8 +138,45 @@
       render(document.getElementById('sums-out'), dice, dice * 6, counts, rolls,
         `${rolls} rolls of ${dice}d6, mean ${(sum / rolls).toFixed(2)} (expected ${(dice * 3.5).toFixed(2)})`, (v) => sumProbability(dice, v));
     });
+
+    // Mode switch: simulate (default) or record physical 2d6 rolls by button.
+    const KEY = 'dice-flurry:manual-2d6';
+    let log = [];
+    try { log = cleanLog(JSON.parse(localStorage.getItem(KEY))); } catch {}
+    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(log)); } catch {} };
+
+    function renderManual() {
+      const { counts, sum } = tallySums(log);
+      const n = log.length;
+      const summary = n ? `${n} roll${n === 1 ? '' : 's'}, mean ${(sum / n).toFixed(2)} (expected 7.00)` : 'no rolls recorded yet';
+      render(document.getElementById('manual-out'), 2, 12, counts, n, summary, (v) => sumProbability(2, v));
+      document.getElementById('undo').disabled = !n;
+      document.getElementById('clear').disabled = !n;
+    }
+
+    const pad = document.getElementById('pad');
+    for (let v = 2; v <= 12; v++) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = v;
+      b.addEventListener('click', () => { log.push(v); save(); renderManual(); });
+      pad.append(b);
+    }
+    document.getElementById('undo').addEventListener('click', () => { log.pop(); save(); renderManual(); });
+    document.getElementById('clear').addEventListener('click', () => {
+      if (log.length && confirm('Clear all recorded rolls?')) { log = []; save(); renderManual(); }
+    });
+
+    for (const r of document.querySelectorAll('input[name=mode]')) {
+      r.addEventListener('change', () => {
+        const manual = r.value === 'manual' && r.checked;
+        if (!r.checked) return;
+        document.getElementById('mode-simulate').hidden = manual;
+        document.getElementById('mode-manual').hidden = !manual;
+      });
+    }
+    renderManual();
   </script>
-  <small id="version">2026-12-05T13:37:58Z</small>
+  <small id="version">2026-12-15T06:50:11Z</small>
   <script>
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {

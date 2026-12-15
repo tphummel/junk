@@ -37,3 +37,16 @@ test('sumProbability sums to 1 for 10d6', () => {
   for (let s = 10; s <= 60; s++) t += sumProbability(10, s);
   assert.ok(Math.abs(t - 1) < 1e-9);
 });
+
+test('tallySums counts a recorded log', async () => {
+  const { tallySums } = await import('../web/dice-flurry/dice.js');
+  const { counts, sum } = tallySums([7, 7, 2, 12]);
+  assert.deepEqual([...counts].sort((a, b) => a[0] - b[0]), [[2, 1], [7, 2], [12, 1]]);
+  assert.equal(sum, 28);
+});
+
+test('cleanLog drops anything that is not a 2d6 total', async () => {
+  const { cleanLog } = await import('../web/dice-flurry/dice.js');
+  assert.deepEqual(cleanLog([1, 2, 7, 13, 7.5, '8', 12]), [2, 7, 12]);
+  assert.deepEqual(cleanLog(null), []);
+});

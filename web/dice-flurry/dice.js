@@ -56,3 +56,23 @@ export function sumProbability(dice, total) {
   }
   return (ways[total] || 0) / 6 ** dice;
 }
+
+/**
+ * Tally a log of recorded 2d6 totals (physical dice, entered by hand).
+ * @param {number[]} log
+ * @returns {{ counts: Map<number, number>, sum: number }}
+ */
+export function tallySums(log) {
+  const counts = new Map();
+  let sum = 0;
+  for (const s of log) {
+    sum += s;
+    counts.set(s, (counts.get(s) || 0) + 1);
+  }
+  return { counts, sum };
+}
+
+/** Keep only valid 2d6 totals (integers 2..12), e.g. when loading saved data. @param {unknown} raw @returns {number[]} */
+export function cleanLog(raw) {
+  return Array.isArray(raw) ? raw.filter((s) => Number.isInteger(s) && s >= 2 && s <= 12) : [];
+}
