@@ -1,12 +1,13 @@
 // Offline support: cache the page's own files, never the requests the page sends.
 // Bump CACHE_NAME when a file is removed or renamed so the old entries are deleted on activate.
-const CACHE_NAME = 'video-poker-v4';
+const CACHE_NAME = 'video-poker-v5';
 const SCOPE_PATH = '/video-poker/';
 
 const PRECACHE = [
   '/video-poker/',
   '/video-poker/app.js',
   '/video-poker/game.js',
+  '/video-poker/coach.js',
   '/video-poker/manifest.webmanifest',
   '/video-poker/icon.svg',
   '/video-poker/icon-192.png',

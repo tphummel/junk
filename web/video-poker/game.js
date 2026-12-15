@@ -112,7 +112,8 @@ export const cardName = (c) => RANKS[c % 13] + SUITS[Math.floor(c / 13)];
 /**
  * @typedef {{ id: string, at: number, offset: number, sessionId: string | null, bet: number, dealt: number[],
  *   held: number, final: number[], rank: string, won: number }} Hand
- * @typedef {{ id: string, at: number, offset: number, endedAt: number | null, updatedAt: number }} Session
+ * `coach` on a hand is the coach's verdict (best hold mask, best play, your play), absent when it was off.
+ * @typedef {{ id: string, at: number, offset: number, endedAt: number | null, updatedAt: number, coach: boolean }} Session
  * @typedef {{ id: string, at: number, offset: number, amount: number }} BuyIn
  */
 
@@ -148,7 +149,7 @@ export function computeStats(hands, buyIns) {
   };
 }
 
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 /** A hand dealt this long after the previous one starts a new session. */
 export const SESSION_GAP = 6 * 3600 * 1000;
 export const APP = 'video-poker';
@@ -167,14 +168,22 @@ function cleanHand(h) {
   const rank = evaluate(h.final);
   return { id: h.id, at: h.at, offset: Number.isFinite(h.offset) ? h.offset : 0,
     sessionId: typeof h.sessionId === 'string' && h.sessionId ? h.sessionId : null, bet: h.bet,
-    dealt: h.dealt.slice(), held, final: h.final.slice(), rank, won: payout(rank, h.bet) };
+    dealt: h.dealt.slice(), held, final: h.final.slice(), rank, won: payout(rank, h.bet), ...cleanCoach(h.coach) };
+}
+
+/** The coach's verdict on a hand, kept only if it is well formed. Hands played without the coach have none. */
+function cleanCoach(c) {
+  if (!c || typeof c.ok !== 'boolean' || !Number.isInteger(c.best) || c.best < 0 || c.best > 31) return {};
+  if (typeof c.play !== 'string' || !c.play || c.play.length > 40) return {};
+  const mine = typeof c.mine === 'string' && c.mine.length <= 40 ? c.mine : null;
+  return { coach: { ok: c.ok, best: c.best, play: c.play, mine } };
 }
 
 function cleanSession(x) {
   if (!x || typeof x.id !== 'string' || !x.id || !Number.isFinite(x.at)) return null;
   const endedAt = Number.isFinite(x.endedAt) && x.endedAt >= x.at ? x.endedAt : null;
   return { id: x.id, at: x.at, offset: Number.isFinite(x.offset) ? x.offset : 0, endedAt,
-    updatedAt: Number.isFinite(x.updatedAt) ? x.updatedAt : (endedAt ?? x.at) };
+    updatedAt: Number.isFinite(x.updatedAt) ? x.updatedAt : (endedAt ?? x.at), coach: x.coach === true };
 }
 
 function cleanBuyIn(b) {
@@ -190,6 +199,8 @@ function cleanBuyIn(b) {
 const UPGRADES = {
   // Schema 1 had no sessions: its hands load outside any session.
   1: (d) => ({ ...d, schema: 2, sessions: Array.isArray(d.sessions) ? d.sessions : [] }),
+  // Schema 3 added the coach: sessions say whether it was on, hands may carry its verdict. Older sessions had it off.
+  2: (d) => ({ ...d, schema: 3, sessions: (Array.isArray(d.sessions) ? d.sessions : []).map((x) => ({ ...x, coach: false })) }),
 };
 
 /** Bring an older backup up to the current schema, one step at a time. */
@@ -281,7 +292,7 @@ export function closeSession(session, at, now) {
  * @param {Session[]} sessions @param {Hand[]} hands @param {number} now @param {string} id id for a new session
  * @param {number} [offset]
  */
-export function planDeal(sessions, hands, now, id, offset = 0) {
+export function planDeal(sessions, hands, now, id, offset = 0, coach = false) {
   const cur = activeSession(sessions);
   const changes = [];
   let session = cur;
@@ -290,10 +301,15 @@ export function planDeal(sessions, hands, now, id, offset = 0) {
     if (now - lastAt > SESSION_GAP) { changes.push(closeSession(cur, lastAt, now)); session = null; }
   }
   if (!session) {
-    session = { id, at: now, offset, endedAt: null, updatedAt: now };
+    session = { id, at: now, offset, endedAt: null, updatedAt: now, coach };
     changes.push(session);
   }
   return { session, changes };
+}
+
+/** Whether a deal at `now` would open a new session, the only time the coach can be switched. */
+export function startsSession(sessions, hands, now) {
+  return planDeal(sessions, hands, now, '').changes.some((x) => x.endedAt === null);
 }
 
 /** The open session ended at its last hand, or null if none is open. */
@@ -322,21 +338,21 @@ export function upsertById(list, items) {
 }
 
 /**
- * @typedef {{ hand: number[], deck: number[], bet: number, at: number, held: boolean[], sessionId: string | null }} Round
+ * @typedef {{ hand: number[], deck: number[], bet: number, at: number, held: boolean[], sessionId: string | null, coach: boolean }} Round
  */
 
 /** Start a hand: deal five cards and keep the rest of the deck for the draw. @returns {Round} */
-export function newRound(bet, sessionId, now, rand = secureInt) {
+export function newRound(bet, sessionId, now, rand = secureInt, coach = false) {
   const { hand, deck } = deal(rand);
-  return { hand, deck, bet, at: now, held: [false, false, false, false, false], sessionId };
+  return { hand, deck, bet, at: now, held: [false, false, false, false, false], sessionId, coach };
 }
 
-/** Draw and score a round into the record that is saved. @param {Round} round */
-export function finishRound(round, id, offset = 0) {
+/** Draw and score a round into the record that is saved. `verdict` is the coach's, when it was on. @param {Round} round */
+export function finishRound(round, id, offset = 0, verdict = null) {
   const final = draw(round.hand, round.held, round.deck);
   const rank = evaluate(final);
   return { id, at: round.at, offset, sessionId: round.sessionId, bet: round.bet, dealt: round.hand,
-    held: heldMask(round.held), final, rank, won: payout(rank, round.bet) };
+    held: heldMask(round.held), final, rank, won: payout(rank, round.bet), ...(verdict ? { coach: verdict } : {}) };
 }
 
 /** A hand in play, as stored so a reload cannot be used to deal again. @param {Round} round */
@@ -352,5 +368,5 @@ export function roundFromJson(text) {
   if (!Number.isInteger(p.bet) || p.bet < MIN_BET || p.bet > MAX_BET) return null;
   if (!Array.isArray(p.held) || p.held.length !== 5) return null;
   return { hand: p.hand, deck: p.deck, bet: p.bet, at: Number.isFinite(p.at) ? p.at : Date.now(), held: p.held.map(Boolean),
-    sessionId: typeof p.sessionId === 'string' ? p.sessionId : null };
+    sessionId: typeof p.sessionId === 'string' ? p.sessionId : null, coach: p.coach === true };
 }
