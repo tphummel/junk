@@ -139,13 +139,36 @@ fileInput.addEventListener("change", () => {
   fileInput.value = "";
 });
 
+/** The first image in a paste, whether the browser lists it under files or items. */
+function pastedImage(data) {
+  const files = [...(data?.files ?? [])];
+  const items = [...(data?.items ?? [])].filter((i) => i.kind === "file").map((i) => i.getAsFile());
+  return [...files, ...items].find((f) => f?.type.startsWith("image/"));
+}
+
 // Paste an image anywhere on the page (Cmd/Ctrl+V), for example a screenshot copied to the clipboard.
 addEventListener("paste", (e) => {
-  const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+  if (e.defaultPrevented) return; // the paste box below already dealt with it
+  const file = pastedImage(e.clipboardData);
   if (!file) return; // plain text pasted somewhere else: leave it alone
   e.preventDefault();
   load(file);
 });
+
+// The paste box is for touch screens, where there is no Cmd+V and the Paste image button depends on the browser asking
+// for clipboard access: touch and hold in the box, then choose Paste from the menu that appears. It accepts only images.
+const pasteBox = $("pastebox");
+pasteBox.addEventListener("paste", (e) => {
+  e.preventDefault();
+  const file = pastedImage(e.clipboardData);
+  if (file) {
+    showError("");
+    load(file);
+  } else {
+    showError("That wasn't an image. Copy an image or take a screenshot, then paste again.");
+  }
+});
+pasteBox.addEventListener("beforeinput", (e) => e.preventDefault()); // no typing, cutting or dropping text into it
 
 // The Paste image buttons read the clipboard directly, which is how to paste on a phone, where there is no Cmd+V.
 // They're hidden where the browser can't do that.
