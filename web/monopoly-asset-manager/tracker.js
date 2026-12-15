@@ -9,7 +9,9 @@
  *   tiers?: number[] | null, groupSize: number, price: number, mortgageValue: number, houseCost: number, rent: number, level: number, mortgaged: boolean, entries: Entry[] }} Property
  * @typedef {{ id: string, type: "income-tax", amount: number, note?: string, at: number }} GameEvent
  *   A cost of the game that belongs to no property (income tax). amount is negative: money you paid.
- * @typedef {{ id: string, name: string, edition: "classic"|"mega", properties: Property[], archived?: Property[], events?: GameEvent[], created?: string }} Game
+ * @typedef {"win"|"lose"|"draw"} Result
+ * @typedef {{ id: string, name: string, edition: "classic"|"mega", properties: Property[], archived?: Property[], events?: GameEvent[], created?: string, result?: Result, result_at?: string, result_notes?: string }} Game
+ * `result` is how the game ended, with `result_at` (ISO time it was recorded) and free-text `result_notes`; all absent while the game is open.
  * `created` is an ISO time, set when the game is made (older games get it from their id). `archived` holds properties traded away: out of your set counts and lists, still in the game's money totals.
  */
 
@@ -639,7 +641,7 @@ export function parseGames(data) {
   const list = Array.isArray(data) ? data : data && typeof data === "object" && Array.isArray(/** @type {any} */ (data).games) ? /** @type {any} */ (data).games : null;
   if (!list) return null;
   const ok = list.every((g) => g && typeof g.id === "string" && typeof g.name === "string" && (g.edition === "classic" || g.edition === "mega") &&
-    (g.events === undefined || (Array.isArray(g.events) && g.events.every((e) => e && typeof e.id === "string" && Number.isFinite(e.amount) && typeof e.type === "string"))) &&
+    (g.result === undefined || RESULTS.includes(g.result)) && (g.events === undefined || (Array.isArray(g.events) && g.events.every((e) => e && typeof e.id === "string" && Number.isFinite(e.amount) && typeof e.type === "string"))) &&
     Array.isArray(g.properties) && g.properties.every((p) => p && typeof p.id === "string" && typeof p.name === "string" &&
       Number.isFinite(p.price) && Array.isArray(p.entries) && p.entries.every((e) => e && Number.isFinite(e.amount) && typeof e.type === "string")));
   return ok ? list : null;
@@ -681,4 +683,21 @@ export function deleteGameEvent(g, id) {
   const n = (g.events || []).length;
   g.events = (g.events || []).filter((e) => e.id !== id);
   return g.events.length < n ? null : "That entry no longer exists.";
+}
+
+/** How a game can end. */
+export const RESULTS = ["win", "lose", "draw"];
+/** @param {Result} r */
+export const resultLabel = (r) => ({ win: "Win", lose: "Loss", draw: "Draw" })[r] ?? "";
+
+/**
+ * End the game: set its result, a timestamp and optional notes. Ending again replaces the earlier result.
+ * @param {Game} g @param {string} result @param {string} [notes] @param {Date} [at] @returns {string | null}
+ */
+export function endGame(g, result, notes = "", at = new Date()) {
+  if (!RESULTS.includes(result)) return "Choose win, lose or draw.";
+  g.result = /** @type {Result} */ (result);
+  g.result_at = at.toISOString();
+  g.result_notes = String(notes).trim();
+  return null;
 }

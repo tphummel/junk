@@ -674,3 +674,19 @@ test("income tax is a timestamped game event, not charged to any property", () =
   assert.ok(parseGames([{ id: "a", name: "a", edition: "classic", properties: [], events: [{ id: "e", type: "income-tax", amount: -200, at: 1 }] }]));
   assert.equal(parseGames([{ id: "a", name: "a", edition: "classic", properties: [], events: "x" }]), null);
 });
+
+import { endGame as _end, resultLabel as _label } from "../web/monopoly-asset-manager/tracker.js";
+test("ending a game sets result, result_at and notes, and the report shows them", () => {
+  const g = { id: "g", name: "G", edition: "classic", properties: [], created: "2026-01-01T00:00:00.000Z" };
+  assert.ok(_end(g, "nope"));
+  assert.equal(g.result, undefined);
+  assert.equal(_end(g, "draw", "  agreed to split <b>  ", new Date("2026-02-03T04:05:00Z")), null);
+  assert.deepEqual([g.result, g.result_at, g.result_notes], ["draw", "2026-02-03T04:05:00.000Z", "agreed to split <b>"]);
+  assert.equal(_label("lose"), "Loss");
+  const html = reportHtml(g);
+  assert.match(html, /Result: Draw/);
+  assert.match(html, /agreed to split &lt;b&gt;/);
+  assert.ok(parseGames([g]));
+  assert.equal(parseGames([{ ...g, result: "tie" }]), null);
+  assert.doesNotMatch(reportHtml({ ...g, result: undefined }), /Result:/);
+});

@@ -159,6 +159,18 @@
     </form>
   </dialog>
 
+  <dialog id="endDlg">
+    <form id="endForm">
+      <h2>End game</h2>
+      <label>Result <select id="endResult" class="mon-select"><option value="win">Win</option><option value="lose">Lose</option><option value="draw">Draw</option></select></label>
+      <label>Notes <textarea id="endNotes" class="mon-input" rows="4" maxlength="2000" style="width:100%"></textarea></label>
+      <div class="row">
+        <button class="mon-button" value="go">Save result</button>
+        <button type="button" id="endCancel" class="mon-button mon-button--paper">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="taxDlg">
     <form id="taxForm" method="dialog">
       <h2>Income tax</h2>
@@ -200,10 +212,12 @@
   <p class="crumb"><a href="#/">&larr; All games</a></p>
   <div class="row bar">
     <h2 id="gameTitle" style="margin:0"></h2>
+    <button id="endGame" class="mon-button mon-button--paper">End game</button>
     <button id="renameGame" class="mon-button mon-button--paper">Rename</button>
     <button id="deleteGame" class="mon-button mon-button--paper danger">Delete</button>
   </div>
   <p class="muted" id="gameMeta" style="margin:0 0 .5rem"></p>
+  <p id="gameResultNotes" style="margin:0 0 .5rem;white-space:pre-wrap" hidden></p>
 
   <div id="main">
     <div class="summary" id="summary"></div>
@@ -263,11 +277,11 @@
   </details>
   </div>
 
-  <small id="version">2026-12-15T04:55:50Z</small>
+  <small id="version">2026-12-15T04:59:31Z</small>
 
   <script type="module">
     import { reportFileName, reportHtml } from './report.js';
-    import { gameCreated, ymd, CARDS, GROUPS, REPAIR_RATES, buyProperty, canDeleteEntry, collectAutoRent, deleteEntry, executeTrade, gameStats, improve, improveGroup, sellGroup, developableSet, levelName, maxLevel, exportFileName, migrateGames, newProperty, parseGames, partialAt, payRepairs, deleteGameEvent, payIncomeTax, planIncomeTax, planRepairs, planTrade, pricePaid, rentFor, setPricePaid, sellImprovement, stats, toggleMortgage, tradeBlock, uid } from './tracker.js';
+    import { gameCreated, ymd, CARDS, GROUPS, REPAIR_RATES, buyProperty, canDeleteEntry, collectAutoRent, deleteEntry, executeTrade, gameStats, improve, improveGroup, sellGroup, developableSet, levelName, maxLevel, exportFileName, migrateGames, newProperty, parseGames, partialAt, payRepairs, deleteGameEvent, endGame, resultLabel, payIncomeTax, planIncomeTax, planRepairs, planTrade, pricePaid, rentFor, setPricePaid, sellImprovement, stats, toggleMortgage, tradeBlock, uid } from './tracker.js';
 
     // Kept from this page's earlier name so games already saved in the browser still load.
     const KEY = 'monopoly-tracker-v1';
@@ -318,8 +332,8 @@
       $('games').replaceChildren(...(sorted.length ? sorted.map((g) => {
         const t = gameStats(g), d = gameCreated(g);
         const a = h('a', { class: 'gamecard', href: '#/game/' + encodeURIComponent(g.id) },
-          h('div', { class: 'gc-head' }, h('span', { class: 'gc-name', text: g.name }), h('span', { class: 'mon-badge', text: g.edition === 'mega' ? 'Mega' : 'Original' })),
-          h('div', { class: 'gc-meta', text: (d ? 'Created ' + ymd(d) + ' · ' : '') + t.count + (t.count === 1 ? ' property owned' : ' properties owned') }),
+          h('div', { class: 'gc-head' }, h('span', { class: 'gc-name', text: g.name }), h('span', { class: 'mon-badge', text: g.edition === 'mega' ? 'Mega' : 'Original' }), ...(g.result ? [h('span', { class: 'mon-badge mon-badge--solid', text: resultLabel(g.result) })] : [])),
+          h('div', { class: 'gc-meta', text: (d ? 'Created ' + ymd(d) + ' · ' : '') + (g.result ? resultLabel(g.result) + (g.result_at ? ' ' + ymd(new Date(g.result_at)) : '') + ' · ' : '') + t.count + (t.count === 1 ? ' property owned' : ' properties owned') }),
           h('div', { class: 'nums' }, h('span', { text: 'invested ' }, h('b', { text: money(t.invested) })), h('span', { text: 'rent ' }, h('b', { text: money(t.rent) })),
             h('span', { text: 'profit ' }, h('b', { class: cls(t.profit), text: money(t.profit) })), h('span', { text: 'ROI ' }, h('b', { class: cls(t.profit), text: t.invested ? pct(t.roi) : '–' }))));
         return a;
@@ -333,7 +347,10 @@
       if (!g) { renderList(); return; }
       const made = gameCreated(g);
       $('gameTitle').textContent = g.name;
-      $('gameMeta').textContent = (g.edition === 'mega' ? 'Monopoly Mega' : 'Monopoly (original)') + (made ? ' · created ' + ymd(made) : '');
+      $('gameMeta').textContent = (g.edition === 'mega' ? 'Monopoly Mega' : 'Monopoly (original)') + (made ? ' · created ' + ymd(made) : '') + (g.result ? ' · ' + resultLabel(g.result) + (g.result_at ? ' ' + new Date(g.result_at).toLocaleString() : '') : '');
+      $('gameResultNotes').textContent = g.result_notes || '';
+      $('gameResultNotes').hidden = !g.result_notes;
+      $('endGame').textContent = g.result ? 'Edit result' : 'End game';
       fillDeeds(g);
       const t = gameStats(g);
       const stat = (label, value, c = '') => h('div', { class: 'stat' }, h('b', { class: c, text: value }), h('span', { text: label }));
@@ -664,6 +681,21 @@
       const err = payRepairs(g, repairCard());
       if (err) { $('repairPreview').textContent = err; return; }
       rdlg.close(); say(plan.card + ' repairs paid: ' + money(plan.total) + ' across ' + plan.lines.length + (plan.lines.length === 1 ? ' property.' : ' properties.')); save(); render();
+    });
+
+    // --- end game: a result and notes ---
+    const edlg = $('endDlg');
+    $('endGame').addEventListener('click', () => {
+      const g = game(); if (!g) return;
+      $('endResult').value = g.result || 'win'; $('endNotes').value = g.result_notes || '';
+      edlg.showModal();
+    });
+    $('endCancel').addEventListener('click', () => edlg.close());
+    $('endForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const g = game(), err = endGame(g, $('endResult').value, $('endNotes').value);
+      if (err) { say(err); return; }
+      edlg.close(); say('Game ended: ' + resultLabel(g.result) + '.'); save(); render();
     });
 
     // --- income tax: you choose 10% of total worth or a flat $200 ---
