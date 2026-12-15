@@ -463,13 +463,14 @@ def settle(P, lines, slots, t0, t1):
 
 
 def layup(kind):
-    """Shooter line on the top wing and rebound line along the top sideline, two balls in the
-    shooter line. Everyone curls to the outside after finishing or rebounding so the next player
-    is not blocked. The rebounder passes to the second player in the shooter line because the
-    front of the line is already starting their layup.
-    kind: standard, corner (the rebounder passes to a corner player first) or giveandgo."""
-    S = line_slots(68, 16)
-    R = line_slots(80, 6.5)
+    """Shooter line on the bottom wing and rebound line on the top wing, two balls in the
+    shooter line. Everyone curls to the outside after finishing or rebounding and jogs the
+    sideline to the back of their own line, so the next player is never blocked. The rebounder
+    passes to the second player in the shooter line because the front of the line is already
+    starting their layup.
+    kind: standard, corner (the pass goes through a corner player) or giveandgo."""
+    S = line_slots(68, 40)
+    R = line_slots(68, 10)
     slots = {"S": S, "R": R}
     P = {}
     lines = {"S": [], "R": []}
@@ -477,11 +478,9 @@ def layup(kind):
         P[f"s{i}"] = Mover(*pt); lines["S"].append(f"s{i}")
     for i, pt in enumerate(R):
         P[f"r{i}"] = Mover(*pt); lines["R"].append(f"r{i}")
-    corner = (87.5, 9.5)
-    cp = None
+    corner = (88, 5)
     if kind == "corner":
         P["c0"] = Mover(*corner)
-        cp = "c0"
     holds = {"s0": Ball("s0"), "s1": Ball("s1")}
     balls = list(holds.values())
     T = 2.4 if kind == "standard" else 2.8
@@ -493,56 +492,46 @@ def layup(kind):
         target = lines["S"][1]
         at = lambda dt: t0 + dt
         if kind == "giveandgo":
-            # give: pass to the rebounder on his way in, go: cut and take the pass back
-            P[r].go(at(0.4), at(0.95), 84, 10.5, False)
-            b.pass_to(at(0.2), at(0.7), s, r)
-            P[s].go(at(0.3), at(1.0), 80, 19.5, False)
-            P[s].go(at(1.0), at(1.5), 87.3, 22.7, False)
-            b.pass_to(at(0.95), at(1.4), r, s)
-            P[r].go(at(0.95), at(2.0), 85.5, 21.2, False)
+            # give: pass to the rebounder on his way in; go: cut and take the pass back
+            P[r].go(at(0), at(0.85), 76, 14, False)
+            b.pass_to(at(0.15), at(0.7), s, r)
+            P[s].go(at(0.25), at(1.15), 80, 31, False)
+            P[r].go(at(0.85), at(2.0), 85.4, 21.8, False)
+            b.pass_to(at(0.9), at(1.35), r, s)
+            P[s].go(at(1.15), at(1.55), 87.3, 27.3, False)
             b.pass_to(at(1.5), at(1.85), s, HOOP)
             b.pass_to(at(1.85), at(2.2), HOOP, r)
-            curl_s, t_curl = at(1.5), 0.0
-            r_after = at(2.0)
+            curl_s, r_after = at(1.55), at(2.2)
         else:
-            P[s].go(at(0), at(0.75), 80, 19.5, False)
-            P[s].go(at(0.75), at(1.15), 87.3, 22.7, False)
+            P[s].go(at(0), at(0.75), 80, 31, False)
+            P[s].go(at(0.75), at(1.15), 87.3, 27.3, False)
             b.pass_to(at(0.95), at(1.3), s, HOOP)
-            P[r].go(at(0.4), at(1.4), 85.5, 21.2, False)
+            P[r].go(at(0.4), at(1.4), 85.4, 21.8, False)
             b.pass_to(at(1.3), at(1.6), HOOP, r)
-            curl_s, t_curl = at(1.15), 0.0
-            r_after = at(1.6)
-        # the shooter curls out past the baseline side, then jogs the sideline to the rebound line
-        P[s].go(curl_s, curl_s + 0.6, 91.5, 15.5)
-        P[s].go(curl_s + 0.6, curl_s + 0.95, 92.5, 8.5)
-        P[s].go(curl_s + 0.95, curl_s + 1.25, 88, 2.5)
-        P[s].go(curl_s + 1.25, curl_s + 1.65, 77, 2.5)
-        P[s].go(curl_s + 1.65, curl_s + 1.95, 69.5, 3.5)
-        P[s].go(curl_s + 1.95, curl_s + 2.25, *R[2])
-        # the rebounder curls toward the sideline and passes to the second player in line
-        tp = r_after + (0.9 if kind != "corner" else 0.0)
+            curl_s, r_after = at(1.15), at(1.6)
+        # the shooter curls out past the baseline, jogs the bottom sideline to the back of the line
+        P[s].go(curl_s, curl_s + 0.6, 91.5, 33)
+        P[s].go(curl_s + 0.6, curl_s + 1.1, 88, 45.5)
+        P[s].go(curl_s + 1.1, curl_s + 1.9, 70, 46.5)
+        P[s].go(curl_s + 1.9, curl_s + 2.3, 59, 45)
+        P[s].go(curl_s + 2.3, curl_s + 2.6, *S[2])
         if kind == "corner":
-            P[r].go(r_after, r_after + 0.6, 84, 13.5)
-            b.pass_to(r_after + 0.4, r_after + 0.85, r, cp)
-            b.pass_to(r_after + 1.3, r_after + 1.8, cp, target)
-            P[cp].go(r_after + 1.8, r_after + 2.5, 80, 2.5)
-            P[cp].go(r_after + 2.5, r_after + 3.0, 66, 4)
-            P[cp].go(r_after + 3.0, r_after + 3.5, 62, 11.5)
-            P[cp].go(r_after + 3.5, r_after + 3.8, *S[2])
-            P[r].go(r_after + 0.6, r_after + 1.2, 88.5, 14)
-            P[r].go(r_after + 2.2, r_after + 2.7, *corner)
-            holds[target] = b
-            lines["R"].append(s)
-            lines["S"].append(cp)
-            cp = r
+            # the rebounder curls to the top corner, passes to the corner player, who passes in
+            P[r].go(r_after, r_after + 0.6, 84, 13)
+            b.pass_to(r_after + 0.4, r_after + 0.85, r, "c0")
+            b.pass_to(r_after + 1.2, r_after + 1.9, "c0", target)
+            tr = r_after + 0.6
         else:
-            P[r].go(r_after, r_after + 0.7, 79, 11.2)
-            b.pass_to(r_after + 0.9, r_after + 1.35, r, target)
-            P[r].go(r_after + 0.7, r_after + 1.7, 62, 11.5)
-            P[r].go(r_after + 1.7, r_after + 2.1, *S[2])
-            holds[target] = b
-            lines["R"].append(s)
-            lines["S"].append(r)
+            P[r].go(r_after, r_after + 0.7, 80, 7.5)
+            b.pass_to(r_after + 0.9, r_after + 1.4, r, target)
+            tr = r_after + 0.7
+        # then jogs the top sideline to the back of the rebound line
+        P[r].go(tr, tr + 0.9, 66, 3.5)
+        P[r].go(tr + 0.9, tr + 1.25, 58.5, 5.5)
+        P[r].go(tr + 1.25, tr + 1.55, *R[2])
+        holds[target] = b
+        lines["S"].append(s)
+        lines["R"].append(r)
         settle(P, {"S": lines["S"][:2]}, slots, t0 + 0.3, t0 + 1.2)
         settle(P, {"R": lines["R"][:2]}, slots, t0 + 0.6, t0 + 1.5)
     length = max(m.keys[-1][0] for m in P.values()) + 0.2
