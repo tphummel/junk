@@ -96,3 +96,28 @@ test('needsBackup and describeAgo follow the weekly rule', async () => {
   assert.equal(describeAgo(null, now), 'never');
   assert.equal(describeAgo('2026-12-06T00:00:00Z', now), '9 days ago');
 });
+
+test('chiSquareP matches textbook critical values', async () => {
+  const { chiSquareP } = await import(D);
+  assert.ok(Math.abs(chiSquareP(18.307, 10) - 0.05) < 1e-3);
+  assert.ok(Math.abs(chiSquareP(10, 10) - 0.4405) < 1e-3);
+  assert.ok(Math.abs(chiSquareP(3.841, 1) - 0.05) < 1e-3);
+});
+
+test('analyze: a perfect 360-roll sample has chi-square 0 and mean 7', async () => {
+  const { analyze, sumProbability } = await import(D);
+  const sums = [];
+  for (let v = 2; v <= 12; v++) for (let i = 0; i < sumProbability(2, v) * 360; i++) sums.push(v);
+  const a = analyze(sums);
+  assert.equal(a.n, 360);
+  assert.ok(a.chi2 < 1e-9 && Math.abs(a.mean - 7) < 1e-9 && Math.abs(a.z) < 1e-9);
+  assert.ok(a.enough && a.chiP > 0.99);
+  assert.ok(Math.abs(a.seven.obs - 1 / 6) < 1e-9 && Math.abs(a.mid.exp - 16 / 36) < 1e-9);
+});
+
+test('analyze: loaded dice get a tiny p, and few rolls get no chi-square p', async () => {
+  const { analyze } = await import(D);
+  assert.ok(analyze(Array(400).fill(7)).chiP < 1e-6);
+  assert.equal(analyze([7, 7, 7]).chiP, null);
+  assert.equal(analyze([]).mean, null);
+});

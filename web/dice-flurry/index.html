@@ -53,6 +53,9 @@
     .banner { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; border: 1px solid var(--accent); border-radius: .25rem; padding: .5rem; margin-bottom: .75rem; }
     .drop { border: 1px dashed var(--support); border-radius: .25rem; padding: .75rem; margin-bottom: .75rem; }
     .drop.over { border-color: var(--accent); }
+    table.fair { border-collapse: collapse; width: 100%; margin-top: 1rem; font-variant-numeric: tabular-nums; }
+    table.fair th, table.fair td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--support); vertical-align: top; }
+    table.fair th { font-weight: 600; }
     .error { color: var(--primary); }
     button:disabled { opacity: .5; cursor: default; }
     [hidden] { display: none !important; }
@@ -101,6 +104,7 @@
       <button id="clear" type="button" class="secondary">clear all</button>
     </div>
     <div id="manual-out" aria-live="polite"></div>
+    <div id="manual-stats"></div>
   </section>
 
   <section>
@@ -129,7 +133,7 @@
   </div>
 
   <script type="module">
-    import { rollFaces, rollSums, sumProbability, tallySums, makeRoll, normalizeRolls, buildBackup, parseBackup, mergeRolls, describeAgo, needsBackup } from './dice.js';
+    import { rollFaces, rollSums, sumProbability, tallySums, makeRoll, normalizeRolls, analyze, buildBackup, parseBackup, mergeRolls, describeAgo, needsBackup } from './dice.js';
 
     function fill(sel, values, selected) {
       for (const v of values) sel.add(new Option(v, v, false, v === selected));
@@ -207,11 +211,34 @@
       $('export').disabled = !rolls.length;
     }
 
+    const pct = (x) => `${(x * 100).toFixed(1)}%`;
+    const fmtP = (p) => (p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`);
+    const verdict = (p) => (p < 0.01 ? 'very unlikely from fair dice' : p < 0.05 ? 'unlikely from fair dice' : 'consistent with fair dice');
+
+    /** Table of fairness checks against 2d6. */
+    function renderFair(sums) {
+      const a = analyze(sums);
+      if (!a.n) { $('manual-stats').innerHTML = ''; return; }
+      const chi = a.enough
+        ? `&chi;&sup2; = ${a.chi2.toFixed(1)} (${a.df} df), ${fmtP(a.chiP)}: ${verdict(a.chiP)}`
+        : `&chi;&sup2; = ${a.chi2.toFixed(1)} (${a.df} df); needs ${a.minNeeded} rolls for a p-value (${a.minNeeded - a.n} more)`;
+      const mean = a.n >= 30
+        ? `${a.mean.toFixed(2)} vs 7.00, z = ${a.z.toFixed(2)}, ${fmtP(a.zP)}: ${verdict(a.zP)}`
+        : `${a.mean.toFixed(2)} vs 7.00; needs 30 rolls for a z-score (${30 - a.n} more)`;
+      $('manual-stats').innerHTML = `<table class="fair"><tbody>
+        <tr><th scope="row">distribution</th><td>${chi}</td></tr>
+        <tr><th scope="row">mean</th><td>${mean}</td></tr>
+        <tr><th scope="row">sevens</th><td>${pct(a.seven.obs)} vs ${pct(a.seven.exp)} expected</td></tr>
+        <tr><th scope="row">6, 7 or 8</th><td>${pct(a.mid.obs)} vs ${pct(a.mid.exp)} expected</td></tr>
+      </tbody></table><p class="muted">A p-value is the chance of a result this far off from fair dice. Small p means suspicious, but over many checks an occasional small one is normal.</p>`;
+    }
+
     function renderManual() {
       const { counts, sum } = tallySums(rolls.map((r) => r.sum));
       const n = rolls.length;
       const summary = n ? `${n} roll${n === 1 ? '' : 's'}, mean ${(sum / n).toFixed(2)} (expected 7.00)` : 'no rolls recorded yet';
       render($('manual-out'), 2, 12, counts, n, summary, (v) => sumProbability(2, v));
+      renderFair(rolls.map((r) => r.sum));
       $('undo').disabled = !n;
       $('clear').disabled = !n;
       renderBackup();
@@ -307,7 +334,7 @@
     }
     renderManual();
   </script>
-  <small id="version">2026-12-15T06:55:01Z</small>
+  <small id="version">2026-12-15T07:14:11Z</small>
   <script>
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {

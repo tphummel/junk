@@ -161,3 +161,76 @@ export function needsBackup(count, lastBackupAt, remindAfter, now = new Date()) 
   const last = Date.parse(lastBackupAt || '');
   return !Number.isFinite(last) || now.getTime() - last > WEEK_MS;
 }
+
+// ---- Fairness stats for recorded 2d6 totals ----
+
+/** Natural log of the gamma function (Lanczos). */
+function lnGamma(x) {
+  const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let y = x, t = x + 5.5;
+  t -= (x + 0.5) * Math.log(t);
+  let ser = 1.000000000190015;
+  for (const k of c) ser += k / ++y;
+  return -t + Math.log(2.5066282746310005 * ser / x);
+}
+
+/** Upper regularized incomplete gamma Q(a, x): series below a+1, continued fraction above. */
+function gammaQ(a, x) {
+  if (x <= 0) return 1;
+  const lead = Math.exp(-x + a * Math.log(x) - lnGamma(a));
+  if (x < a + 1) {
+    let sum = 1 / a, term = sum;
+    for (let n = 1; n < 500; n++) { term *= x / (a + n); sum += term; if (Math.abs(term) < Math.abs(sum) * 1e-14) break; }
+    return 1 - lead * sum;
+  }
+  const tiny = 1e-300;
+  let b = x + 1 - a, c = 1 / tiny, d = 1 / b, h = d;
+  for (let i = 1; i < 500; i++) {
+    const an = -i * (i - a);
+    b += 2;
+    d = an * d + b; if (Math.abs(d) < tiny) d = tiny;
+    c = b + an / c; if (Math.abs(c) < tiny) c = tiny;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < 1e-14) break;
+  }
+  return lead * h;
+}
+
+/** Chance of a chi-square statistic at least `x` from fair dice, with `df` degrees of freedom. */
+export const chiSquareP = (x, df) => gammaQ(df / 2, x / 2);
+
+/** Two-sided normal tail: chance of |z| at least this large. Uses erfc (Numerical Recipes, ~1e-7). */
+export function normalTwoSidedP(z) {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.5 * x);
+  const erfc = t * Math.exp(-x * x - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 +
+    t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+  return erfc;
+}
+
+/**
+ * Compare `sums` (recorded 2d6 totals) with fair dice.
+ * chi-square p is null until every total is expected at least 5 times (180 rolls).
+ * @param {number[]} sums
+ */
+export function analyze(sums) {
+  const n = sums.length;
+  const counts = tallySums(sums).counts;
+  const share = (vals) => ({
+    obs: n ? vals.reduce((a, v) => a + (counts.get(v) || 0), 0) / n : 0,
+    exp: vals.reduce((a, v) => a + sumProbability(2, v), 0),
+  });
+  const out = { n, mean: null, z: null, zP: null, chi2: null, df: 10, chiP: null, enough: false, minNeeded: 180, seven: share([7]), mid: share([6, 7, 8]) };
+  if (!n) return out;
+  out.mean = sums.reduce((a, b) => a + b, 0) / n;
+  out.z = (out.mean - 7) / Math.sqrt(35 / 6 / n);
+  out.zP = normalTwoSidedP(out.z);
+  let chi2 = 0;
+  for (let v = 2; v <= 12; v++) { const e = n * sumProbability(2, v); chi2 += ((counts.get(v) || 0) - e) ** 2 / e; }
+  out.chi2 = chi2;
+  out.enough = n / 36 >= 5;
+  if (out.enough) out.chiP = chiSquareP(chi2, 10);
+  return out;
+}
