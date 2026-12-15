@@ -163,6 +163,10 @@
     .entry { display: flex; gap: .5rem; align-items: baseline; padding: .25rem 0; }
     .entry:last-child { border-bottom: 1px solid var(--line); } /* one rule under the last entry, none between them */
     .entry time { color: var(--support); font-size: .8rem; white-space: nowrap; }
+    .pic { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: .5rem; margin: .35rem 0; }
+    .pic-s { display: inline-block; vertical-align: middle; width: auto; max-height: 7rem; margin: .15rem .25rem .15rem 0; }
+    .pic-f { float: right; width: auto; max-width: 40%; max-height: 8rem; margin: .15rem 0 .25rem .6rem; }
+    .pic-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: .5rem; }
     .copy { cursor: pointer; } .entry time.copy:hover, .item > label.copy:hover { text-decoration: underline dotted; }
     .copied { color: var(--accent); font-weight: 400; font-size: .8rem; }
     .req { gap: .5rem; flex-wrap: wrap; align-items: center; font-size: .85rem; } .req label.check { display: inline-flex; align-items: center; gap: .25rem; font-weight: 400; margin: 0; min-height: 2rem; } .req input[type=radio] { width: 1.1rem; height: 1.1rem; }
@@ -214,7 +218,7 @@
     .cd-h div { font-size: .74rem; opacity: .92; }
     .cd-emo { float: right; font-size: 2rem; line-height: 1; margin: .1rem 0 0 .5rem; }
     .cd-b { padding: .35rem .75rem; }
-    .cs { margin: .4rem 0; }
+    .cs { margin: .4rem 0; display: flow-root; } /* flow-root so a floated picture stays inside its section */
     .cs.blank { color: var(--support); font-size: .8rem; }
     .st { text-transform: uppercase; font-size: .66rem; letter-spacing: .12em; color: var(--primary); margin-right: .45rem; }
     .c i { font-style: normal; font-weight: 700; margin-right: .2rem; }
@@ -235,7 +239,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-07T20:00:33Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-15T08:37:59Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

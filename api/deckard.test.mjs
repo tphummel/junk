@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
@@ -199,7 +199,7 @@ test("stamp-only files round-trip, and full backups can supply a stamp", () => {
   assert.deepEqual(parseStampImport(JSON.stringify(buildExport(t, [], T0))).stamp, t);
   assert.match(parseImport(JSON.stringify(file)).error, /only a stamp/);
   assert.equal(parseStampImport(JSON.stringify({ app: "other", schema: 1 })).ok, false);
-  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 19, settings: {} })).error, /newer/);
+  assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 20, settings: {} })).error, /newer/);
   assert.match(parseStampImport(JSON.stringify({ app: "deckard", schema: 1, settings: {} })).error, /no stamp/);
   assert.equal(parseStampImport("{").ok, false);
 });
@@ -844,7 +844,7 @@ test("files from an earlier version of this change, which called the stamp `sche
   assert.deepEqual(parseStampImport(only).stamp, DEFAULT_STAMP);
   assert.match(parseImport(only).error, /only a stamp/);
   // `schema` at the top of a file is still the format version, and nothing else
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 19 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 20 })).error, /newer/);
   assert.equal(parseImport(JSON.stringify({ app: "deckard", schema: "11", days: [] })).ok, false);
 });
 
@@ -1348,7 +1348,7 @@ test("a card deal item: every deal recorded with its time, logged, checked, and 
 test("parseImport rejects bad files and drops bad days", () => {
   assert.equal(parseImport("{").ok, false);
   assert.equal(parseImport(JSON.stringify({ app: "toothup", schema: 1 })).ok, false);
-  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 19 })).error, /newer/);
+  assert.match(parseImport(JSON.stringify({ app: "deckard", schema: 20 })).error, /newer/);
   const r = parseImport(JSON.stringify({ app: "deckard", schema: 1, settings: {}, days: [{ id: "bad" }, day()] }));
   assert.ok(r.ok);
   assert.equal(r.days.length, 1);
@@ -1580,4 +1580,53 @@ test("required items: every day or weekdays, kept by the stamp, and completion c
   assert.equal(completion(back.days[0]).done, 4);
   // and a card keeps the stamp it was made with
   assert.equal(completion(mergeDays([d1], [])[0]).total, 4);
+});
+
+test("image items: a small stored picture, kept out of the edit log, checked on the way in", () => {
+  // a 1x1 transparent PNG, and a big fake one
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  assert.equal(imageBytes(PNG), 70);
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "p", type: "image", label: "Photo", required: "daily" }] }] });
+  assert.equal(stamp.sections[0].items[0].type, "image");
+  const item = stamp.sections[0].items[0];
+  const v = makeImage(PNG, 1, 1, T0 + 5, -300);
+  assert.deepEqual(v, { at: T0 + 5, offset: -300, w: 1, h: 1, data: PNG });
+  assert.equal(makeImage("data:text/html;base64,AAAA", 1, 1, T0, 0), null, "only pictures");
+  assert.equal(makeImage(PNG, 0, 1, T0, 0), null, "a size is needed");
+  const big = "data:image/jpeg;base64," + "A".repeat(Math.ceil((MAX_IMAGE_BYTES + 10) / 3) * 4);
+  assert.ok(imageBytes(big) > MAX_IMAGE_BYTES && !isImageValue({ at: 1, offset: 0, w: 5, h: 5, data: big }), "over the limit is refused");
+  const edge = "data:image/jpeg;base64," + "A".repeat(Math.floor(MAX_IMAGE_BYTES / 3) * 4); // the biggest whole number of 3-byte groups
+  assert.ok(imageBytes(edge) <= MAX_IMAGE_BYTES && MAX_IMAGE_BYTES - imageBytes(edge) < 3);
+  assert.ok(isImageValue({ at: 1, offset: 0, w: 5, h: 5, data: edge }), "just under the limit fits");
+  let d = makeDay("2027-01-04", stamp, T0, -300);
+  assert.equal(getValue(d, item), null);
+  assert.ok(!isFilled(item, null) && completion(d).done === 0);
+  d = editValue(d, item, v, T0 + 5, -300);
+  assert.deepEqual(getValue(d, item), v);
+  assert.ok(isFilled(item, v) && completion(d).done === 1);
+  // the log keeps the size, never the picture
+  assert.deepEqual(d.log[0].value, { bytes: 70, w: 1, h: 1 });
+  assert.equal(d.log[0].prev, null);
+  assert.ok(!JSON.stringify(d.log).includes("base64"));
+  assert.equal(richness(d), 0, "a picture is not characters");
+  const gone = editValue(d, item, null, T0 + 9, -300);
+  assert.equal(getValue(gone, item), null);
+  assert.deepEqual(gone.log[1], { ...gone.log[1], prev: { bytes: 70, w: 1, h: 1 }, value: null });
+  assert.equal(editValue(d, item, v, T0 + 9, -300), d, "the same picture is no edit");
+  // text exports say so; the checksum covers the picture
+  assert.ok(cardText(d).includes("photo, 0 KB, 1 × 1") && !cardText(d).includes("base64"));
+  assert.notEqual(cardChecksum(d), cardChecksum(gone));
+  // a backup round trip keeps it; a stored picture that is too big or not a picture is dropped
+  const back = parseImport(JSON.stringify(buildExport(stamp, [d], T0))).days[0];
+  assert.deepEqual(getValue(back, item), v);
+  const bad = JSON.parse(JSON.stringify(d)); bad.values.p = { ...v, data: big };
+  assert.equal(getValue(normalizeDay(bad), item), null);
+  // views show it
+  const h = (tag, props = {}, ...kids) => ({ tag, props, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
+  const find = (n, f, out = []) => { if (typeof n === "string") return out; if (f(n)) out.push(n); n.kids.forEach((k) => find(k, f, out)); return out; };
+  for (const mode of ["card", "timeline"]) {
+    const imgs = find(renderView(mode, d, h), (n) => n.tag === "img");
+    assert.equal(imgs.length, 1, `${mode} shows the picture once`);
+    assert.deepEqual([imgs[0].props.src, imgs[0].props.width, imgs[0].props.height, imgs[0].props.alt], [PNG, 1, 1, "Photo"]);
+  }
 });

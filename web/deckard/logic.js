@@ -5,7 +5,7 @@ import { EMOJI } from "./emoji.js";
 import { sunTimes } from "./sky.js";
 
 export const APP = "deckard";
-export const FORMAT = 18; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on; 16: counter items; 17: a card notes the format it was made under; 18: a stamp item may be required every day or on weekdays (older backups still import)
+export const FORMAT = 19; // 2: days carry an edit log; 3: interaction counts and the location of the first edit; 4: card metadata, with views; 5: interaction counts moved into the metadata; 6: card origin; 7: provenance carried through imports, with the Notion origin; 8: a layer in the card's import history for every import; 9: time on card, scroll distance and typing stats; 10: input type counts; 11: the card layout is called the stamp (it was the template) and each card notes its stamp's id; 12: the card's place (time zone, daylight saving, sunrise and sunset); 13: location checkpoints; 14: each card has a uuid, a star and, once edited, an emoji; 15: a location may carry altitude and speed, and a card notes the device it was first edited on; 16: counter items; 17: a card notes the format it was made under; 18: a stamp item may be required every day or on weekdays; 19: image items (older backups still import)
 export const DAY_MS = 86400000;
 export const BACKUP_EVERY_MS = 7 * DAY_MS;
 /** Text edits to one item closer together than this count as one edit in the log. */
@@ -93,6 +93,19 @@ export const INTERACTIONS = {
   copies: "copies",
 };
 
+/** The most an image item can hold, in bytes of the picture itself (a bigger picture is refused, never shrunk). */
+export const MAX_IMAGE_BYTES = 100 * 1024;
+const IMAGE_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+/** The size in bytes of the picture inside a base64 data URL. @param {string} url */
+export const imageBytes = (url) => { const b64 = url.slice(url.indexOf(",") + 1); return (b64.length / 4) * 3 - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0); };
+/** Is this a stored image: a small PNG, JPEG, GIF or WebP data URL with its width, height and the moment it was added? @param {any} v */
+export const isImageValue = (v) => !!v && typeof v === "object" && typeof v.data === "string" && IMAGE_URL.test(v.data) && imageBytes(v.data) <= MAX_IMAGE_BYTES
+  && Number.isFinite(v.at) && Number.isFinite(v.offset) && Number.isInteger(v.w) && Number.isInteger(v.h) && v.w > 0 && v.h > 0 && v.w <= 16384 && v.h <= 16384;
+/** An image value from a data URL and its size, or null when it is not a picture that fits. @param {string} data @param {number} w @param {number} h @param {number} now @param {number} offset */
+export const makeImage = (data, w, h, now, offset) => { const v = { at: now, offset, w, h, data }; return isImageValue(v) ? v : null; };
+/** What the edit log keeps of an image: its size, never the picture. @param {any} v */
+export const imageNote = (v) => (isImageValue(v) ? { bytes: Math.round(imageBytes(v.data)), w: v.w, h: v.h } : null);
+
 /** Item types a stamp can hold. */
 export const TYPES = {
   line: "Single line",
@@ -106,6 +119,7 @@ export const TYPES = {
   dice: "Dice roll fidget",
   deal: "Card deal fidget",
   counter: "Counter (tap to count)",
+  image: "Image (PNG, JPEG, GIF or WebP, 100 KB at most)",
   note: "Reference note",
 };
 
@@ -333,6 +347,7 @@ function fits(item, v) {
     case "single": case "pick": return typeof v === "string";
     case "multi": case "tags": return Array.isArray(v) && v.every((x) => typeof x === "string");
     case "entries": case "dice": case "deal": case "counter": return Array.isArray(v);
+    case "image": return v === null || isImageValue(v);
     default: return false;
   }
 }
@@ -341,12 +356,14 @@ function fits(item, v) {
 export function getValue(day, item) {
   const v = day.values[item.id];
   if (v !== undefined && fits(item, v)) return v;
+  if (item.type === "image") return null;
   return item.type === "checkbox" ? false : item.type === "multi" || item.type === "tags" || item.type === "entries" || item.type === "dice" || item.type === "deal" || item.type === "counter" ? [] : "";
 }
 
 /** Has the user put anything in this item? @param {Item} item @param {any} v */
 export function isFilled(item, v) {
   if (!fits(item, v)) return false;
+  if (item.type === "image") return v !== null;
   return item.type === "text" || item.type === "line" || item.type === "single" || item.type === "pick" ? v.trim() !== "" : item.type === "checkbox" ? v === true : v.length > 0;
 }
 
@@ -387,7 +404,8 @@ function logEdit(day, item, kind, prev, value, now, offset) {
 export function editValue(day, item, value, now, offset, inputType = "") {
   const prev = getValue(day, item);
   if (same(prev, value)) return day;
-  const next = logEdit(setValue(day, item.id, value, now), item, "set", prev, value, now, offset);
+  const note = item.type === "image" ? imageNote : (/** @type {any} */ x) => x; // the log never holds the picture itself
+  const next = logEdit(setValue(day, item.id, value, now), item, "set", note(prev), note(value), now, offset);
   if (item.type !== "text" && item.type !== "line") return next;
   const delta = chars(value) - chars(prev);
   const kind = inputKind(inputType);
@@ -942,6 +960,7 @@ function cardReadable(day, fmt) {
         case "dice":
           blocks.push(`${bold(`${name} (d${item.sides || DEFAULT_SIDES})`)}\n${v.length ? v.map((/** @type {{ at: number, offset: number, n: number }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}${md ? " ·" : " "} ${r.n}`).join("\n") : none}`);
           break;
+        case "image": blocks.push(`${bold(name)} ${v ? `photo, ${Math.round(imageBytes(v.data) / 1024)} KB, ${v.w} × ${v.h} (in the JSON export, not here)` : md ? "_(none)_" : "(none)"}`); break;
         case "counter":
           blocks.push(`${bold(`${name}: ${v.length}`)}${v.length ? "\n" + v.map((/** @type {{ at: number, offset: number }} */ r) => `${md ? "-" : "  -"} ${clock(r.at, r.offset, true)}`).join("\n") : ""}`);
           break;

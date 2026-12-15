@@ -27,7 +27,7 @@ const span = (ms) => { const m = Math.round(ms / 60000); return m >= 60 ? `${Mat
 
 /**
  * One item of the card as the views need it.
- * @typedef {{ item: import("./logic.js").Item, label: string, filled: boolean, kind: "check" | "chips" | "list" | "rolls" | "cards" | "count" | "prose" | "line", text?: string, on?: boolean, list?: any[] }} Part
+ * @typedef {{ item: import("./logic.js").Item, label: string, filled: boolean, kind: "check" | "chips" | "list" | "rolls" | "cards" | "count" | "prose" | "line" | "image", text?: string, img?: any, on?: boolean, list?: any[] }} Part
  */
 
 /** @param {import("./logic.js").Day} day @param {import("./logic.js").Item} item @returns {Part} */
@@ -41,6 +41,7 @@ function part(day, item) {
     case "dice": return { ...base, kind: "rolls", list: v };
     case "deal": return { ...base, kind: "cards", list: v };
     case "counter": return { ...base, kind: "count", list: v };
+    case "image": return { ...base, kind: "image", text: "photo", img: v };
     case "text": return { ...base, kind: "prose", text: String(v).trim() };
     default: return { ...base, kind: "line", text: String(v).trim() }; // line, single, pick
   }
@@ -65,7 +66,7 @@ function plain(m) {
 
 /** Everything with a time, oldest first: list entries each at their own time, other items at the time they were last set, plus sunrise and sunset. @param {import("./logic.js").Day} day @param {Read} rd */
 function events(day, rd) {
-  /** @type {{ at: number, offset: number, label: string, kind: string, text: string, card?: string }[]} */
+  /** @type {{ at: number, offset: number, label: string, kind: string, text: string, card?: string, img?: any }[]} */
   const out = [];
   const lastSet = new Map();
   for (const e of day.log) if (e.kind === "set") lastSet.set(e.item, e);
@@ -74,8 +75,8 @@ function events(day, rd) {
     if (m.kind === "list" || m.kind === "rolls" || m.kind === "cards" || m.kind === "count") {
       for (const e of /** @type {any[]} */ (m.list)) out.push({ at: e.at, offset: e.offset, label: m.label, kind: m.kind, text: m.kind === "list" ? e.text : m.kind === "rolls" ? `rolled ${e.n}` : m.kind === "cards" ? cardFace(e.card) : "counted one", card: e.card });
     } else {
-      const e = lastSet.get(m.item.id);
-      out.push({ at: e?.at ?? day.createdAt, offset: e?.offset ?? day.offset, label: m.label, kind: m.kind, text: plain(m) });
+      const e = m.img ?? lastSet.get(m.item.id); // a picture knows when it was added
+      out.push({ at: e?.at ?? day.createdAt, offset: e?.offset ?? day.offset, label: m.label, kind: m.kind, text: plain(m), ...(m.img ? { img: m.img } : {}) });
     }
   }
   return out.sort((a, b) => a.at - b.at);
@@ -88,6 +89,8 @@ const factsOf = (day) => dateFacts(day.id, day.loc, day.meta.place);
 const utc = (m) => `UTC${m < 0 ? "-" : "+"}${Math.floor(Math.abs(m) / 60)}${Math.abs(m) % 60 ? ":" + two(Math.abs(m) % 60) : ""}`;
 const offsetOf = (day) => day.meta.place?.offset ?? day.log[0]?.offset ?? day.offset;
 
+/** A stored image as a small picture, its size known so the layout does not move: `pic-s` sits in a line (the timeline), `pic-f` floats right of the text (the card). @param {any} h @param {any} v @param {string} alt @param {string} [size] */
+const pic = (h, v, alt, size = "pic-s") => h("img", { class: `pic ${size}`, src: v.data, width: v.w, height: v.h, alt });
 /** A card face as a small colored mark. @param {any} h @param {string} c */
 const face = (h, c) => h("b", { class: isRed(c) ? "red" : "" }, cardFace(c));
 /** A part's value as elements. @param {any} h @param {Part} m */
@@ -116,7 +119,7 @@ function timeline(h, day, rd) {
   }
   return h("ol", { class: "view v-timeline" }, groups.map((g) => h("li", { class: "tl-hour" },
     h("span", { class: "tl-h" }, `${g.hour % 12 || 12} ${g.hour >= 12 ? "PM" : "AM"}`),
-    h("ul", {}, g.items.map((e) => h("li", { class: "tl-ev k-" + e.kind }, h("time", {}, clock(e.at, e.offset)), " ", h("b", {}, e.label), " ", e.card ? face(h, e.card) : e.text))))));
+    h("ul", {}, g.items.map((e) => h("li", { class: "tl-ev k-" + e.kind }, h("time", {}, clock(e.at, e.offset)), " ", h("b", {}, e.label), " ", e.card ? face(h, e.card) : e.text, e.img && [" ", pic(h, e.img, e.label)]))))));
 }
 
 /* ---------- card: the whole day as one dense, themed card ---------- */
@@ -145,7 +148,8 @@ function card(h, day, rd) {
   const cell = (m) => h("span", { class: "c" }, h("i", {}, m.label), " ",
     m.kind === "check" ? "✓"
       : m.kind === "list" ? /** @type {any[]} */ (m.list).map((e) => h("span", { class: "e" }, h("time", {}, clock(e.at, e.offset ?? off)), " ", e.text))
-        : m.kind === "prose" ? (m.text ?? "").replace(/\n+/g, " ¶ ")
+        : m.kind === "image" ? "photo"
+          : m.kind === "prose" ? (m.text ?? "").replace(/\n+/g, " ¶ ")
           : m.kind === "cards" ? value(h, m) : m.kind === "chips" ? plain(m) : plain(m));
   const blank = all.filter((m) => !m.filled);
   const bars = (day.uuid.replace(/-/g, "").match(/.{1,2}/g) ?? []).map((x) => 1 + (parseInt(x, 16) % 3));
@@ -157,7 +161,7 @@ function card(h, day, rd) {
   return h("article", { class: "view v-card" },
     h("header", { class: "cd-h" }, day.emoji && h("span", { class: "cd-emo" }, day.emoji), h("h2", {}, longDate(day.id)), h("div", {}, sky), h("div", {}, nums)),
     h("div", { class: "cd-b" },
-      rd.map((sec) => { const parts = sec.parts.filter((m) => m.filled); return parts.length ? h("p", { class: "cs" }, sec.title && h("b", { class: "st" }, sec.title), parts.map(cell)) : null; }),
+      rd.map((sec) => { const parts = sec.parts.filter((m) => m.filled); return parts.length ? h("p", { class: "cs" }, parts.filter((m) => m.kind === "image").map((m) => pic(h, m.img, m.label, "pic-f")), sec.title && h("b", { class: "st" }, sec.title), parts.map(cell)) : null; }),
       blank.length ? h("p", { class: "cs blank" }, h("b", { class: "st" }, "Blank"), blank.map((m) => m.label).join(" · ")) : null),
     h("footer", { class: "cd-f" }, h("span", { class: "cd-bars", "aria-hidden": "true" }, bars.map((w) => h("i", { style: `width:${w}px` }))),
       h("i", {}, "Card"), ` ${day.meta.origin ? ORIGINS[day.meta.origin] : "not edited yet"} · created ${created}`,
