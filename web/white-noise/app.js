@@ -8,7 +8,7 @@ const audio = /** @type {HTMLAudioElement} */ ($("audio"));
 const SETTINGS_KEY = "white-noise:settings";
 const BACKUP_KEY = "white-noise:lastBackupAt";
 const REMIND_KEY = "white-noise:remindAfter";
-const HEARTBEAT_MS = 15000;
+const HEARTBEAT_MS = 60000;
 const MIN_SESSION_MS = 5000;
 
 // ---- storage (every call survives blocked storage) ----
