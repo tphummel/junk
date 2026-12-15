@@ -1,5 +1,5 @@
 import {
-  DEFAULT_SETTINGS, backupDue, GOAL_TYPES, MAX_DAY_STARTS_AT, MAX_GOAL, MAX_REMINDER_MONTHS, REMINDER_TYPES, ROUTINE_STEPS, STEPS, stepsBefore, TOTAL_SECONDS, buildExport, addMonthKey, currentStreak, dayGoals, dayKey, firstMonth, firstYear, formatClock, groupByDay, longestStreak,
+  DEFAULT_SETTINGS, backupDue, GOAL_TYPES, MAX_DAY_STARTS_AT, MAX_GOAL, MAX_REMINDER_MONTHS, REMINDER_TYPES, ROUTINE_STEPS, STEPS, TOTAL_SECONDS, buildExport, addMonthKey, currentStreak, dayGoals, dayKey, firstMonth, firstYear, formatClock, groupByDay, longestStreak,
   makeEvent, mergeEvents, normalizePlace, monthGrid, monthReport, yearReport, normalizeEvents, normalizeSettings, parseDay, parseImport, rangeStats, reminderStatus, todayKey, versionOf,
 } from "./logic.js";
 import { CHART_CSS, annualReportHtml, esc, heatmapSvg, hoursMinutes, monthBarsSvg, shortDate, weekdayBarsSvg } from "./report.js";
@@ -155,16 +155,6 @@ function pause() {
   renderBrush();
 }
 
-function skip() {
-  if (run.phase === "idle" || run.phase === "done") return;
-  run.elapsed += STEPS[run.step].seconds - Math.ceil(run.left);
-  if (run.step + 1 < STEPS.length) {
-    startStep(run.step + 1);
-    cue(false);
-    renderBrush();
-  } else finish(ROUTINE_STEPS);
-}
-
 function finish(steps) {
   clearInterval(run.timer);
   keepAwake(false);
@@ -176,21 +166,6 @@ function finish(steps) {
   save();
   setPlace(s.id, run.place ?? locate());
   cue(true);
-  renderBrush();
-}
-
-function stopEarly() {
-  if (run.phase === "running" || run.phase === "paused") {
-    finish(stepsBefore(run.step));
-  }
-}
-
-function reset() {
-  clearInterval(run.timer);
-  keepAwake(false);
-  run.phase = "idle";
-  run.step = 0;
-  run.left = STEPS[0].seconds;
   renderBrush();
 }
 
@@ -222,7 +197,9 @@ function buildMouth() {
           const a = (k / 16) * SPAN;
           pts.push(`${(100 + side * (82 + d) * Math.sin(a)).toFixed(1)},${(cy + (up ? -1 : 1) * (ry + d) * Math.cos(a)).toFixed(1)}`);
         }
-        mk("polyline", { points: pts.join(" "), class: "guide", "data-q": q, "data-surface": surface, fill: "none" });
+        const attrs = { points: pts.join(" "), "data-q": q, "data-surface": surface, fill: "none" };
+        mk("polyline", { ...attrs, class: "guide" });
+        mk("polyline", { ...attrs, class: "trace", pathLength: 1 }); // the heavy line drawn along the curve as the step runs down
       }
     }
   };
@@ -265,9 +242,11 @@ function renderBrush() {
     else el.style.removeProperty("--p");
     el.classList.toggle("done", live && cur >= idx(q, "lingual") + 1);
   });
-  mouth.querySelectorAll(".guide").forEach((el) => {
+  mouth.querySelectorAll(".guide, .trace").forEach((el) => {
     const i = idx(Number(el.dataset.q), el.dataset.surface);
     el.classList.toggle("active", live && i === cur);
+    if (live && i === cur) el.style.setProperty("--p", String(Math.min(1, Math.max(0, 1 - run.left / STEPS[cur].seconds))));
+    else el.style.removeProperty("--p");
     el.classList.toggle("done", done || (live && i < cur));
   });
   const arc = document.querySelector("#go .arc");
@@ -277,13 +256,7 @@ function renderBrush() {
   $("go").setAttribute("aria-label", label);
   document.querySelector("#go .glyph").textContent = run.phase === "running" ? "❚❚" : "▶";
   $("go").onclick = run.phase === "running" ? pause : begin;
-  $("skip").hidden = !live;
-  $("stop").hidden = !live;
-  $("reset").hidden = idle;
 }
-$("skip").onclick = skip;
-$("stop").onclick = stopEarly;
-$("reset").onclick = reset;
 // Floss and mouthwash are separate events stamped when tapped. Every tap adds one; deleting is done in the calendar.
 // The button fills in after its first tap this routine, as a cue only.
 function clearLogged() {
