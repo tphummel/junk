@@ -14,3 +14,12 @@
 - Launch at login uses `SMAppService.mainApp`, toggled in Settings. It works best from a properly signed app in `/Applications`.
 - Icon: no `iconutil` here (Linux), so `tools/make_icon.py` draws it with Pillow and writes the `.icns` container directly (PNG-compressed entries, 16 to 1024 px).
 - Tests: XCTest with `@testable import` of the executable target. Pulled the pure bits (`Capturer.sourceRect`, `Output.fileName`, `Output.save`, `Output.pngData`) out so they can be tested without touching the clipboard or screen. Tests have not been run, since there is no Swift toolchain here.
+
+## Hot key shows the frame; Space takes the stamp
+
+- The frame is now hidden at launch. ⇧⌘7 shows it, Space takes the stamp and clears it, Esc clears it without a stamp. Pressing ⇧⌘7 while it shows just brings it back to the front and gives it the keyboard.
+- To get Space and Esc without activating the app (which would change the frontmost app, its menu bar and window focus), the panel is a non-activating panel that can become key (`canBecomeKey = true`) and handles `keyDown` itself. `FrameKey.action` holds the key rules so they can be unit tested: Space and Esc only, no held-down repeats, nothing with Command, Control or Option (Command-Space is Spotlight).
+- Fallback, untested on a real Mac: if the panel isn't key 0.1 s after showing, the app activates itself; hiding the frame then calls `NSApp.hide` to give focus back.
+- Space clears the frame right after the window under it is recorded, before the capture, so the frame can't be in the picture. The capture still excludes the app's own windows.
+- The shutter flash is gone: the frame disappearing and the Tink sound are the feedback.
+- Left as is: if you click another app while the frame shows, the frame stays but no longer gets keys. Press ⇧⌘7 again or click the frame to give them back.
