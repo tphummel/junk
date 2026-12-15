@@ -45,7 +45,7 @@
     a { color: var(--primary); }
     button, input[type=file] { font: inherit; color: var(--text); }
     button { background: var(--surface); border: 1px solid var(--support); border-radius: 0.6rem; padding: 0.55rem 0.9rem; cursor: pointer; min-height: 2.75rem; }
-    button:hover:not(:disabled) { border-color: var(--primary); }
+    @media (hover: hover) { button:hover:not(:disabled) { border-color: var(--primary); } }
     button:disabled { opacity: 0.55; cursor: default; }
     .seg button[aria-pressed=true]:disabled { opacity: 1; }
     button:focus-visible, input:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
@@ -184,7 +184,7 @@
   </div>
   <p id="importMsg" class="muted" role="status"></p>
 
-  <small id="version">2026-12-15T07:59:02Z</small>
+  <small id="version">2026-12-15T20:30:53Z</small>
 </main>
 <script type="module" src="/video-poker/app.js"></script>
 <script>

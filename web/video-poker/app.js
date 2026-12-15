@@ -1,6 +1,6 @@
 import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
-  handInfo, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent,
+  handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent,
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
 } from '/video-poker/game.js';
 
@@ -165,6 +165,12 @@ function renderCards() {
   }
 }
 
+/** The winning hand to light up: the dealt hand while in play, else the last finished hand. */
+function shownRank() {
+  if (round) return evaluate(round.hand);
+  return last ? last.rank : null;
+}
+
 function renderPay() {
   const body = $('pay').querySelector('tbody');
   const head = $('pay').querySelectorAll('thead th');
@@ -183,7 +189,7 @@ function renderPay() {
   for (const tr of body.children) {
     tr.children[bet].classList.add('bet');
     for (let c = 1; c <= MAX_BET; c++) if (c !== bet) tr.children[c].classList.remove('bet');
-    tr.classList.toggle('won', !round && !!last && last.rank === tr.dataset.key);
+    tr.classList.toggle('won', shownRank() === tr.dataset.key);
   }
 }
 
@@ -225,7 +231,10 @@ function renderControls() {
 function renderMessage() {
   const m = $('msg');
   m.className = '';
-  if (round) m.textContent = 'Tap the cards to keep, then draw.';
+  if (round) {
+    const r = evaluate(round.hand);
+    m.textContent = r === 'none' ? 'Tap the cards to keep, then draw.' : `Dealt ${handInfo(r).name.toLowerCase()}. Tap the cards to keep, then draw.`;
+  }
   else if (last) {
     const h = handInfo(last.rank);
     if (last.won > 0) m.textContent = `${h.name}. Paid ${money(last.won)}.`;
