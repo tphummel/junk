@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   HANDS, EXPECTED, evaluate, payout, deal, draw, shuffledDeck, heldMask, computeStats, parseBackup,
-  mergeById, mergeSessions, activeSession, sessionStats, toCsv, cardName,
+  mergeById, mergeSessions, activeSession, sessionStats, cardName,
   sessionRows, closeSession, planDeal, endCurrent, shownSession, scopeHands, upsertById, newRound, finishRound,
   roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA,
 } from '../web/video-poker/game.js';
@@ -147,13 +147,6 @@ test('mergeById adds only records that are new, so importing twice changes nothi
   const a = { id: '1' }, b = { id: '2' };
   assert.deepEqual(mergeById([a], [a, b]), [b]);
   assert.deepEqual(mergeById([a, b], [a, b]), []);
-});
-
-test('toCsv lists one row per hand, oldest first', () => {
-  const h = rec('a', 0, 1, hand('Jc Jd 8h 4s 2c'), 0b00011, hand('Jc Jd 8h 4s 2c'));
-  const lines = toCsv([h]).trim().split('\n');
-  assert.equal(lines.length, 2);
-  assert.match(lines[1], /^1970-01-01T00:00:00.000Z,,1,J♣ J♦ 8♥ 4♠ 2♣,J♣ J♦,J♣ J♦ 8♥ 4♠ 2♣,Jacks or better,1$/);
 });
 
 test('held cards convert between the array and the saved mask', () => {

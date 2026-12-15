@@ -354,15 +354,3 @@ export function roundFromJson(text) {
   return { hand: p.hand, deck: p.deck, bet: p.bet, at: Number.isFinite(p.at) ? p.at : Date.now(), held: p.held.map(Boolean),
     sessionId: typeof p.sessionId === 'string' ? p.sessionId : null };
 }
-
-/** @param {Hand[]} hands CSV of every hand, as an optional extra beside the JSON backup. */
-export function toCsv(hands, sessions = []) {
-  const start = new Map(sessions.map((x) => [x.id, new Date(x.at).toISOString()]));
-  const rows = [['time', 'session', 'bet', 'dealt', 'held', 'final', 'result', 'won']];
-  for (const h of [...hands].sort((a, b) => a.at - b.at)) {
-    rows.push([new Date(h.at).toISOString(), start.get(h.sessionId) || '', h.bet, h.dealt.map(cardName).join(' '),
-      h.dealt.filter((_, i) => heldFromMask(h.held)[i]).map(cardName).join(' '),
-      h.final.map(cardName).join(' '), handInfo(h.rank).name, h.won]);
-  }
-  return rows.map((r) => r.join(',')).join('\n') + '\n';
-}

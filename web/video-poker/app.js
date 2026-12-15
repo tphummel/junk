@@ -1,7 +1,7 @@
 import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
   handInfo, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent,
-  shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson, toCsv,
+  shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
 } from '/video-poker/game.js';
 
 const NAME = 'video-poker';
@@ -436,9 +436,6 @@ function exportJson() { download(backupFile()); markBackedUp(); }
 $('export').addEventListener('click', exportJson);
 $('bannerExport').addEventListener('click', exportJson);
 $('bannerLater').addEventListener('click', () => { ls.set('remindAfter', String(Date.now() + DAY)); renderBackup(); });
-$('csv').addEventListener('click', () => {
-  download(new File([toCsv(hands, sessions)], `${NAME}-hands-${new Date().toISOString().slice(0, 10)}.csv`, { type: 'text/csv' }));
-});
 $('share').addEventListener('click', async () => {
   try { await navigator.share({ files: [backupFile()], title: 'Jacks or Better backup' }); markBackedUp(); } catch { /* cancelled */ }
 });
