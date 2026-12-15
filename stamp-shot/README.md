@@ -22,7 +22,23 @@ Every push to `main` that touches this folder publishes a GitHub release with a 
 - `stamp-shot-<short-sha>` is immutable, one per commit.
 - `stamp-shot-latest` is a prerelease recreated on every such push.
 
-The app is not signed with a developer certificate or notarized, so macOS blocks the first launch. Unzip it, move `StampShot.app` to Applications, then right-click it, choose Open, and confirm. Or run `xattr -dr com.apple.quarantine /Applications/StampShot.app` once. Because each build has a different ad-hoc signature, macOS may ask for Screen Recording permission again after you update.
+Releases built with the signing secrets below are signed with a Developer ID certificate and notarized: they open normally, and Screen Recording permission survives updates because the signature is the same every time. Release notes say which kind a build is.
+
+An unsigned build (no secrets set) is blocked by macOS on first launch. Unzip it, move `StampShot.app` to Applications, then right-click it, choose Open, and confirm. Or run `xattr -dr com.apple.quarantine /Applications/StampShot.app` once. Because each unsigned build has a different ad-hoc signature, macOS may ask for Screen Recording permission again after you update (`tccutil reset ScreenCapture com.tomhummel.stampshot`).
+
+### Signing and notarizing releases
+
+Needs the Apple Developer Program. Add these repository secrets (Settings, Secrets and variables, Actions):
+
+| Secret | What it is |
+| --- | --- |
+| `MACOS_CERT_P12` | A **Developer ID Application** certificate with its private key, exported from Keychain Access as `.p12` and base64 encoded: `base64 -i cert.p12 \| pbcopy` |
+| `MACOS_CERT_PASSWORD` | The password you set when exporting the `.p12` |
+| `NOTARY_KEY` | The contents of an App Store Connect API key file (`AuthKey_XXXX.p8`) |
+| `NOTARY_KEY_ID` | That key's ID |
+| `NOTARY_ISSUER_ID` | The issuer ID shown on the App Store Connect keys page |
+
+With all five set, the release job signs with the hardened runtime (`bundle/StampShot.entitlements` declares Location, which the hardened runtime would otherwise block), submits the app to Apple, waits for approval, staples the ticket and publishes. If any secret is missing it builds unsigned as before. To sign a local build the same way, run `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./build.sh`.
 
 ## Build
 
