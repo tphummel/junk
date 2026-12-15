@@ -2,7 +2,7 @@
 // Pure functions, no DOM; tested by api/monopoly-asset-manager.test.mjs. The file has its own inline styles and no
 // scripts, so it opens anywhere and prints cleanly.
 
-import { exportFileName, gameCreated, gameStats, levelName, pricePaid, stats, ymd } from "./tracker.js";
+import { exportFileName, gameCreated, gameStats, levelName, pricePaid, resultLabel, stats, ymd } from "./tracker.js";
 
 /** @typedef {import("./tracker.js").Game} Game */
 /** @typedef {import("./tracker.js").Property} Property */
@@ -84,6 +84,9 @@ export function reportHtml(g, now = new Date()) {
   const traded = gone.length
     ? `<h2>Traded away</h2><table><thead><tr><th scope="col">Property</th><th scope="col" class="num">Invested</th><th scope="col" class="num">Rent</th><th scope="col" class="num">Profit</th></tr></thead><tbody>${goneRows}</tbody></table>`
     : "";
+  const resultBlock = g.result
+    ? `<p class="result"><b>Result: ${esc(resultLabel(g.result))}</b>${g.result_at ? ` <span class="muted">· ${esc(when(Date.parse(g.result_at)))}</span>` : ""}</p>${g.result_notes ? `<p class="notes">${esc(g.result_notes)}</p>` : ""}`
+    : "";
   const events = g.events || [];
   const eventRows = [...events].reverse().map((e) =>
     `<tr><td>${esc(e.at ? when(e.at) : "")}</td><td>${esc(e.type)}</td><td>${esc(e.note || "")}</td><td class="num ${tone(e.amount)}">${money(e.amount)}</td></tr>`).join("");
@@ -106,6 +109,7 @@ export function reportHtml(g, now = new Date()) {
   h1 { font-size: 1.8rem; margin-top: 0; } h2 { font-size: 1.15rem; } h3 { font-size: .95rem; }
   small { font-weight: 400; color: #4A5A4E; text-transform: none; letter-spacing: 0; }
   .muted { color: #4A5A4E; }
+  .result { font-size: 1.15rem; margin: .5rem 0 0; } .notes { white-space: pre-wrap; margin: .25rem 0 0; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .5rem; margin: 1rem 0; }
   .tile { border: 1px solid #121712; padding: .5rem .7rem; }
   .tile b { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
@@ -128,6 +132,7 @@ export function reportHtml(g, now = new Date()) {
 <body>
 <h1>${esc(g.name)}</h1>
 <p class="muted">Monopoly ${g.edition === "mega" ? "Mega" : "(original)"}${made ? ` · created ${esc(ymd(made))}` : ""} · report made ${esc(ymd(now))}</p>
+${resultBlock}
 <div class="tiles">${tiles}</div>
 ${note}
 <h2>Properties</h2>
