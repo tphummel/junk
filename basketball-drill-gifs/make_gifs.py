@@ -385,9 +385,9 @@ def four_corners(n_balls, d):
     line (d=+1 clockwise, -1 counter-clockwise), curves toward the opposite corner, takes the
     pass back, passes to the front of the opposite line and joins its back.
     Two balls start at opposite corners; four balls start at every corner."""
-    cs = [(61, 15), (77, 15), (77, 35), (61, 35)]          # clockwise from the top left
+    cs = [(57, 11), (81, 11), (81, 39), (57, 39)]          # clockwise from the top left
     away = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
-    SP = 2.8
+    SP = 3.2
 
     def slot(c, i):
         return cs[c][0] + away[c][0] * SP * i, cs[c][1] + away[c][1] * SP * i
@@ -396,7 +396,8 @@ def four_corners(n_balls, d):
     P = {n: Mover(*slot(c, i)) for c in range(4) for i, n in enumerate(lines[c])}
     active = [0, 2] if n_balls == 2 else [0, 1, 2, 3]
     ball_of = {lines[c][0]: Ball(lines[c][0]) for c in active}
-    R, rnd, rounds = (2.1, 3.4, 2) if n_balls == 2 else (1.6, 2.6, 3)
+    R, rounds = (3.4, 2) if n_balls == 2 else (2.7, 3)
+    rnd = 0.5 + R + 0.1
     t = 0.3
     for _ in range(rounds):
         fronts = {c: lines[c][0] for c in active}
@@ -414,7 +415,7 @@ def four_corners(n_balls, d):
                 x, y = slot(c, i)
                 cx, cy = P[n].pos(t)
                 if abs(cx - x) > 0.01 or abs(cy - y) > 0.01:
-                    P[n].go(t, t + 0.45, x, y)
+                    P[n].go(t, t + 0.5, x, y)
         for c, x, y, dest, yc, dc in plan:
             sx, sy = slot(c, 0)
             ex, ey = slot(dc, 2)
@@ -424,16 +425,18 @@ def four_corners(n_balls, d):
             mx, my = (sx + ex) / 2, (sy + ey) / 2
             if nx * (cs[yc][0] - mx) + ny * (cs[yc][1] - my) < 0:
                 nx, ny = -nx, -ny
-            steps, t_run = 14, t + 0.2
+            steps, t_run = 18, t + 0.5
             for k in range(1, steps + 1):
                 u = k / steps
-                off = 4.0 * math.sin(math.pi * u)
+                off = 4.5 * math.sin(math.pi * u)
                 P[x].go(t_run + R * (k - 1) / steps, t_run + R * u,
                         sx + ux * u + nx * off, sy + uy * u + ny * off, False)
             b = ball_of.pop(x)
-            b.pass_to(t, t + 0.45, x, y)
-            b.pass_to(t_run + 0.38 * R, t_run + 0.38 * R + 0.4, y, x)
-            b.pass_to(t_run + 0.72 * R, t_run + 0.72 * R + 0.4, x, dest)
+            b.pass_to(t, t + 0.55, x, y)                                    # pass to the next line
+            b.pass_to(t_run + 0.30 * R, t_run + 0.30 * R + 0.5, y, x)        # pass back to the cutter
+            rx, ry = P[x].pos(t_run + 0.48 * R)                              # long pass to the opposite corner
+            b.pass_to(t_run + 0.48 * R, t_run + 0.48 * R + 0.6,
+                      (rx + Ball.OFF[0], ry + Ball.OFF[1]), dest)
             ball_of[dest] = b
         lines = new
         t += rnd
