@@ -3,11 +3,12 @@
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
   INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
-  parseStampImport, removeEntry, restamp, completion, stats, stampExportName, todayKey, uid,
+  parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { MODES, renderView } from "/deckard/views.js";
 import { cardHtml, cardSvg } from "/deckard/cardfile.js";
+import { clipboardImage, fitImage, pastedImage } from "/deckard/image.js";
 import { clampMonth, monthLabel, monthOf, monthWeeks, shiftMonth } from "/deckard/calendar.js";
 import { dateFacts, dayPart, describeCheckpoint, describeFacts, deviceText, distanceKm, distanceText, locText, noonOf, zoneFacts, zoneText } from "/deckard/sky.js";
 
@@ -341,6 +342,7 @@ function describe(e) {
   if (e.kind === "update") return `changed “${snip(e.prev?.text || "")}” to “${snip(e.value?.text || "")}”`;
   if (e.kind === "add") return `added “${snip(e.value?.text || "")}”`;
   if (e.kind === "remove") return `removed “${snip(e.prev?.text || "")}”`;
+  if (e.type === "image") return e.value ? `set an image (${Math.round(e.value.bytes / 1024)} KB, ${e.value.w} × ${e.value.h})` : "removed the image";
   if (e.type === "checkbox") return e.value ? "checked" : "unchecked";
   if (e.type === "multi" || e.type === "tags") return e.value?.length ? `now: ${snip(e.value.join(", "))}` : "cleared";
   if (e.type === "single" || e.type === "pick") return e.value ? `chose “${snip(e.value)}”` : "cleared";
@@ -683,6 +685,7 @@ function renderItem(item) {
     case "dice": return renderDice(item);
     case "deal": return renderDeal(item);
     case "counter": return renderCounter(item);
+    case "image": return renderImage(item);
     case "entries": {
       const box = h("div", { class: "item" });
       /** @type {string | null} the entry being edited */
@@ -802,7 +805,7 @@ const PICTURE_WIDTH = 640;
 const PICTURE_PAD = 16;
 /** Only the page's rules the card uses (the colors, the page basics and the card's own), so a picture file is small. */
 function cardCss() {
-  const used = /(^|[\s,])(:root|\*|h[1-3]|\.view|\.v-card|\.cd-[\w-]+|\.cs|\.st|\.c|\.e)(?![\w-])/;
+  const used = /(^|[\s,])(:root|\*|h[1-3]|\.view|\.v-card|\.cd-[\w-]+|\.cs|\.st|\.c|\.e|\.pic(?:-s)?)(?![\w-])/;
   const keep = (/** @type {CSSRule} */ r) => (r instanceof CSSMediaRule ? /prefers-color-scheme/.test(r.conditionText) : used.test(/** @type {CSSStyleRule} */ (r).selectorText ?? ""));
   return [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules].filter(keep).map((r) => r.cssText)).join("\n");
 }
@@ -889,6 +892,49 @@ const copyLabel = (item, id, get) => h("label", { for: id, class: "copy", title:
 const copyTime = (e) => h("time", { class: "copy", role: "button", tabindex: "0", title: "Tap to copy", "aria-label": `Copy entry: ${e.text}`,
   onclick: (/** @type {any} */ ev) => copyAndSay(ev.currentTarget, e.text),
   onkeydown: (/** @type {any} */ ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); copyAndSay(ev.currentTarget, e.text); } } }, fmtTime(e));
+
+/** An image item: pick or take a photo, or paste a picture. Anything over the limit is shrunk to fit; the card keeps one picture, and replacing or removing it asks first. @param {import("./logic.js").Item} item */
+function renderImage(item) {
+  const get = () => getValue(currentDay(), item);
+  const box = h("div", { class: "item pic-item", tabindex: "0" });
+  const msg = h("div", { class: "muted", role: "status" });
+  const say = (/** @type {string} */ t) => { msg.textContent = t; };
+  const kb = (/** @type {number} */ n) => `${Math.round(n / 1024)} KB`;
+  /** @param {Blob} blob */
+  const take = async (blob) => {
+    if (locked()) return;
+    say("Shrinking…");
+    const fit = await fitImage(blob);
+    const v = fit && makeImage(fit.data, fit.w, fit.h, Date.now(), offsetNow());
+    if (!v) return say(`That is not a picture, or it cannot be made small enough (${kb(MAX_IMAGE_BYTES)} at most).`);
+    if (get() && !confirm("Replace the current image with this one?")) return say("");
+    userEdit(editValue(currentDay(), item, v, Date.now(), offsetNow()), true);
+    draw();
+    say(`Added ${kb(imageBytes(v.data))}${blob.size > imageBytes(v.data) * 1.05 ? `, shrunk from ${kb(blob.size)}` : ""}.`);
+  };
+  const draw = () => {
+    const v = get();
+    const file = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": `Choose an image for ${label(item)}`, onchange: (/** @type {any} */ e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) take(f); } });
+    box.replaceChildren(h("div", { class: "label" }, label(item)),
+      v && h("img", { class: "pic", src: v.data, width: v.w, height: v.h, alt: label(item) }),
+      v && h("div", { class: "muted" }, `${kb(imageBytes(v.data))} · ${v.w} × ${v.h} · added ${fmtTime(v)}`),
+      h("div", { class: "row" },
+        h("button", { class: "ghost small", onclick: () => file.click() }, v ? "Replace…" : "Choose photo…"),
+        navigator.clipboard?.read && h("button", { class: "ghost small", onclick: async () => {
+          try { const blob = await clipboardImage(); if (blob) take(blob); else say("There is no image on the clipboard."); } catch { say("Could not read the clipboard. Tap here and paste instead."); }
+        } }, "Paste"),
+        v && h("button", { class: "ghost small", "aria-label": "Remove image", onclick: () => {
+          if (!confirm("Remove this image? It cannot be brought back.")) return;
+          userEdit(editValue(currentDay(), item, null, Date.now(), offsetNow()), true);
+          draw();
+          say("Removed.");
+        } }, "✕")),
+      file, msg);
+  };
+  box.addEventListener("paste", (e) => { const f = pastedImage(e.clipboardData); if (f) { e.preventDefault(); take(f); } });
+  draw();
+  return box;
+}
 
 /** What the card's stamp requires that day and how much is done, or nothing when nothing is required. @param {import("./logic.js").Day} day */
 function requiredLine(day) {
