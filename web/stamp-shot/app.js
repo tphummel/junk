@@ -9,6 +9,7 @@ const overlay = $("overlay");
 const errorBox = $("error");
 const result = $("result");
 const downloadButton = $("download");
+const copyButton = $("copy");
 const sizeSelect = $("size");
 
 const SIZE_KEY = "stamp-shot-size";
@@ -245,15 +246,32 @@ async function encode(canvas) {
   }
 }
 
-downloadButton.addEventListener("click", async () => {
+/** The stamp as a PNG, and the size it was made at, as the result line reports it. */
+async function makeStamp() {
+  const canvas = render();
+  const blob = await encode(canvas);
+  if (!blob) throw new Error("no image");
+  return { blob, text: `${Math.round(blob.size / 1000)} KB, ${canvas.width} × ${canvas.height} pixels.` };
+}
+
+/** Runs one of the two ways of getting the stamp out, keeping both buttons off while it works. */
+async function deliver(working, run, failure) {
   if (!state) return;
-  downloadButton.disabled = true;
-  result.textContent = "Making stamp…";
+  downloadButton.disabled = copyButton.disabled = true;
+  result.textContent = working;
   try {
-    const canvas = render();
-    const blob = await encode(canvas);
-    if (!blob) throw new Error("no image");
-    const { width, height } = canvas;
+    result.textContent = await run();
+  } catch {
+    result.textContent = "";
+    showError(failure);
+  } finally {
+    downloadButton.disabled = copyButton.disabled = false;
+  }
+}
+
+downloadButton.addEventListener("click", () =>
+  deliver("Making stamp…", async () => {
+    const { blob, text } = await makeStamp();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -262,11 +280,16 @@ downloadButton.addEventListener("click", async () => {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    result.textContent = `Downloaded ${Math.round(blob.size / 1000)} KB, ${width} × ${height} pixels.`;
-  } catch {
-    result.textContent = "";
-    showError("The stamp couldn't be made. Try a smaller image.");
-  } finally {
-    downloadButton.disabled = false;
-  }
-});
+    return `Downloaded ${text}`;
+  }, "The stamp couldn't be made. Try a smaller image."));
+
+// Copy stamp puts the PNG on the clipboard, transparent perforations included. The clipboard item is given the
+// still-pending PNG rather than the finished one, because Safari only allows the write inside the click itself.
+copyButton.hidden = !(typeof ClipboardItem === "function" && typeof navigator.clipboard?.write === "function");
+copyButton.addEventListener("click", () =>
+  deliver("Making stamp…", async () => {
+    const made = makeStamp();
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": made.then(({ blob }) => blob) })]);
+    return `Copied ${(await made).text}`;
+  }, "The stamp couldn't be copied. Download it instead."));
+
