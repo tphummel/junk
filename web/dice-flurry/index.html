@@ -56,6 +56,12 @@
     table.fair { border-collapse: collapse; width: 100%; margin-top: 1rem; font-variant-numeric: tabular-nums; }
     table.fair th, table.fair td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--support); vertical-align: top; }
     table.fair th { font-weight: 600; }
+    .session-line { margin: 0 0 .75rem; }
+    button.small { padding: .1rem .5rem; font-size: .85rem; }
+    input[type=text] { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .25rem; padding: .3rem; }
+    .item { border-top: 1px solid var(--support); padding: .6rem 0; }
+    .item .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+    .badge { margin-left: .5rem; padding: 0 .4rem; border: 1px solid var(--accent); border-radius: .25rem; font-size: .75rem; color: var(--accent); }
     .error { color: var(--primary); }
     button:disabled { opacity: .5; cursor: default; }
     [hidden] { display: none !important; }
@@ -98,13 +104,25 @@
   <section>
     <h2>physical 2d6</h2>
     <p class="muted">Roll two real d6 and press the total. Only the sum is kept.</p>
+    <p class="session-line">session: <strong id="cur-name"></strong> <button id="rename" type="button" class="secondary small" hidden>rename</button><br><span id="cur-meta" class="muted"></span></p>
     <div class="pad" id="pad"></div>
     <div class="controls">
       <button id="undo" type="button" class="secondary">undo last</button>
-      <button id="clear" type="button" class="secondary">clear all</button>
+      <button id="clear" type="button" class="secondary">clear session rolls</button>
+      <label id="scope" hidden>show <select><option value="session">this session</option><option value="all">all sessions</option></select></label>
     </div>
     <div id="manual-out" aria-live="polite"></div>
     <div id="manual-stats"></div>
+  </section>
+
+  <section>
+    <h2>sessions</h2>
+    <form id="new-session" class="controls">
+      <label>name <input id="new-name" type="text" placeholder="today's date" autocomplete="off"></label>
+      <button type="submit">start new session</button>
+    </form>
+    <p class="muted">Starting a session makes it the current one. Earlier sessions are kept and can be resumed.</p>
+    <div id="session-list"></div>
   </section>
 
   <section>
@@ -133,7 +151,7 @@
   </div>
 
   <script type="module">
-    import { rollFaces, rollSums, sumProbability, tallySums, makeRoll, normalizeRolls, analyze, buildBackup, parseBackup, mergeRolls, describeAgo, needsBackup } from './dice.js';
+    import { rollFaces, rollSums, sumProbability, tallySums, makeRoll, makeSession, normalizeData, analyze, buildBackup, parseBackup, mergeData, describeAgo, needsBackup } from './dice.js';
 
     function fill(sel, values, selected) {
       for (const v of values) sel.add(new Option(v, v, false, v === selected));
@@ -173,33 +191,62 @@
     });
 
     // Mode switch: simulate (default) or record physical 2d6 rolls by button.
-    // Rolls are records {id, t, offset, sum}; a few thousand fit comfortably in localStorage.
-    // Location is not recorded: where you rolled is not part of this page's purpose.
-    const K = { rolls: 'dice-flurry:rolls', legacy: 'dice-flurry:manual-2d6', last: 'dice-flurry:lastBackupAt', remind: 'dice-flurry:remindAfter' };
+    // Data: sessions {id, name, createdAt, offset, updatedAt} and rolls {id, sessionId, t, offset, sum}.
+    // A few thousand rolls fit comfortably in localStorage. Location is not recorded: where you
+    // rolled is not part of this page's purpose.
+    const K = {
+      rolls: 'dice-flurry:rolls', sessions: 'dice-flurry:sessions', current: 'dice-flurry:currentSession',
+      legacy: 'dice-flurry:manual-2d6', last: 'dice-flurry:lastBackupAt', remind: 'dice-flurry:remindAfter',
+    };
     const store = {
       get(k) { try { return localStorage.getItem(k); } catch { return null; } },
       set(k, v) { try { localStorage.setItem(k, v); } catch {} },
       del(k) { try { localStorage.removeItem(k); } catch {} },
     };
     const $ = (id) => document.getElementById(id);
+    const parse = (k) => { try { return JSON.parse(store.get(k)); } catch { return null; } };
 
-    let rolls = [];
-    try { rolls = normalizeRolls(JSON.parse(store.get(K.rolls))); } catch {}
-    // One-time move from the first version, which stored bare totals with no times.
-    if (!rolls.length) {
-      try {
-        const old = JSON.parse(store.get(K.legacy));
-        if (Array.isArray(old)) rolls = normalizeRolls(old.map((sum, i) => ({ ...makeRoll(sum, new Date(Date.now() + i)) })));
-      } catch {}
+    let rawRolls = parse(K.rolls);
+    // One-time move from the first version, which stored bare totals with no times or sessions.
+    if (!Array.isArray(rawRolls) || !rawRolls.length) {
+      const old = parse(K.legacy);
+      if (Array.isArray(old)) rawRolls = old.map((sum, i) => makeRoll(sum, '', new Date(Date.now() + i)));
     }
     store.del(K.legacy);
+    let { sessions, rolls } = normalizeData(parse(K.sessions), rawRolls);
+    let currentId = store.get(K.current);
+    if (!sessions.some((s) => s.id === currentId)) currentId = sessions.length ? sessions[sessions.length - 1].id : null;
+    let scope = 'session'; // histogram and stats: this session, or all of them
 
     let persisted = false;
     function save() {
+      store.set(K.sessions, JSON.stringify(sessions));
       store.set(K.rolls, JSON.stringify(rolls));
+      if (currentId) store.set(K.current, currentId); else store.del(K.current);
       if (rolls.length && !persisted) { persisted = true; navigator.storage?.persist?.().catch(() => {}); }
     }
     save();
+
+    const current = () => sessions.find((s) => s.id === currentId) || null;
+    const rollsOf = (id) => rolls.filter((r) => r.sessionId === id);
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const when = (t) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+    /** Tiny DOM builder: text is always set as text, never as HTML. */
+    function h(tag, props, ...kids) {
+      const e = document.createElement(tag);
+      for (const [k, v] of Object.entries(props || {})) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e[k] = v; }
+      e.append(...kids.filter((x) => x != null));
+      return e;
+    }
+
+    function startSession(name) {
+      const s = makeSession(name, sessions);
+      sessions.push(s);
+      currentId = s.id;
+      save();
+      return s;
+    }
 
     function renderBackup() {
       const last = store.get(K.last);
@@ -233,14 +280,65 @@
       </tbody></table><p class="muted">A p-value is the chance of a result this far off from fair dice. Small p means suspicious, but over many checks an occasional small one is normal.</p>`;
     }
 
+    function renderCurrent() {
+      const s = current();
+      $('cur-name').textContent = s ? s.name : 'none yet';
+      $('cur-meta').textContent = s ? `started ${when(s.createdAt)}, ${plural(rollsOf(s.id).length, 'roll')}` : 'Press a total to start one, or name one below.';
+      $('rename').hidden = !s;
+      $('scope').hidden = sessions.length < 2;
+    }
+
+    function renderSessions() {
+      const list = $('session-list');
+      if (!sessions.length) { list.replaceChildren(h('p', { class: 'muted', textContent: 'No sessions yet.' })); return; }
+      list.replaceChildren(...sessions.slice().reverse().map((s) => {
+        const mine = rollsOf(s.id);
+        const a = analyze(mine.map((r) => r.sum));
+        const isCur = s.id === currentId;
+        const detail = a.n
+          ? `${plural(a.n, 'roll')}, mean ${a.mean.toFixed(2)}${a.enough ? `, ${fmtP(a.chiP)} (${verdict(a.chiP)})` : ''}`
+          : 'no rolls';
+        return h('div', { class: 'item' },
+          h('div', { class: 'top' },
+            h('span', {}, h('strong', { textContent: s.name }), isCur ? h('span', { class: 'badge', textContent: 'current' }) : null),
+            h('span', { class: 'muted', textContent: when(s.createdAt) })),
+          h('div', { class: 'muted', textContent: detail }),
+          h('div', { class: 'controls' },
+            isCur ? null : h('button', { type: 'button', class: 'secondary', textContent: 'Resume', onclick: () => { currentId = s.id; save(); renderManual(); } }),
+            h('button', { type: 'button', class: 'secondary', textContent: 'Rename', onclick: () => renameSession(s) }),
+            h('button', { type: 'button', class: 'secondary', textContent: 'Export JSON', disabled: !mine.length, onclick: () => exportBackup([s], mine, `dice-flurry-session-${slug(s.name)}`, false) }),
+            h('button', { type: 'button', class: 'secondary', textContent: 'Delete', onclick: () => deleteSession(s) })));
+      }));
+    }
+
+    const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'session';
+
+    function renameSession(s) {
+      const name = prompt('Session name', s.name);
+      if (name && name.trim()) { s.name = name.trim(); s.updatedAt = Date.now(); save(); renderManual(); }
+    }
+    function deleteSession(s) {
+      const n = rollsOf(s.id).length;
+      if (!confirm(`Delete session "${s.name}" and its ${plural(n, 'roll')}? This cannot be undone.`)) return;
+      sessions = sessions.filter((x) => x.id !== s.id);
+      rolls = rolls.filter((r) => r.sessionId !== s.id);
+      if (currentId === s.id) currentId = sessions.length ? sessions[sessions.length - 1].id : null;
+      save(); renderManual();
+    }
+
     function renderManual() {
-      const { counts, sum } = tallySums(rolls.map((r) => r.sum));
-      const n = rolls.length;
-      const summary = n ? `${n} roll${n === 1 ? '' : 's'}, mean ${(sum / n).toFixed(2)} (expected 7.00)` : 'no rolls recorded yet';
+      renderCurrent();
+      const shown = scope === 'all' || sessions.length < 2 ? rolls : rollsOf(currentId);
+      const sums = shown.map((r) => r.sum);
+      const { counts, sum } = tallySums(sums);
+      const n = sums.length;
+      const label = scope === 'all' && sessions.length > 1 ? ` across ${plural(sessions.length, 'session')}` : '';
+      const summary = n ? `${plural(n, 'roll')}${label}, mean ${(sum / n).toFixed(2)} (expected 7.00)` : 'no rolls recorded yet';
       render($('manual-out'), 2, 12, counts, n, summary, (v) => sumProbability(2, v));
-      renderFair(rolls.map((r) => r.sum));
-      $('undo').disabled = !n;
-      $('clear').disabled = !n;
+      renderFair(sums);
+      $('undo').disabled = !currentId || !rollsOf(currentId).length;
+      $('clear').disabled = $('undo').disabled;
+      renderSessions();
       renderBackup();
     }
 
@@ -248,22 +346,37 @@
     for (let v = 2; v <= 12; v++) {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = v;
-      b.addEventListener('click', () => { rolls.push(makeRoll(v)); save(); renderManual(); });
+      // Pressing a total with no session open starts one named for today.
+      b.addEventListener('click', () => { if (!current()) startSession(''); rolls.push(makeRoll(v, currentId)); save(); renderManual(); });
       pad.append(b);
     }
-    $('undo').addEventListener('click', () => { rolls.pop(); save(); renderManual(); });
-    $('clear').addEventListener('click', () => {
-      if (rolls.length && confirm('Clear all recorded rolls?')) { rolls = []; save(); renderManual(); }
+    $('undo').addEventListener('click', () => {
+      const i = rolls.findLastIndex((r) => r.sessionId === currentId);
+      if (i >= 0) { rolls.splice(i, 1); save(); renderManual(); }
     });
+    $('clear').addEventListener('click', () => {
+      const n = rollsOf(currentId).length;
+      if (n && confirm(`Clear the ${plural(n, 'roll')} in this session? The session stays.`)) { rolls = rolls.filter((r) => r.sessionId !== currentId); save(); renderManual(); }
+    });
+    $('new-session').addEventListener('submit', (e) => {
+      e.preventDefault();
+      startSession($('new-name').value);
+      $('new-name').value = '';
+      renderManual();
+    });
+    $('rename').addEventListener('click', () => current() && renameSession(current()));
+    $('scope').addEventListener('change', (e) => { scope = e.target.value; renderManual(); });
 
     // ---- export ----
-    async function exportBackup() {
-      if (!rolls.length) return;
+    // A full export (every session) counts as a backup; a single-session export does not.
+    async function exportBackup(sess = sessions, rs = rolls, base = 'dice-flurry-backup', full = true) {
+      if (!rs.length) return;
       const now = new Date();
-      const name = `dice-flurry-backup-${now.toISOString().slice(0, 10)}.json`;
-      const file = new File([JSON.stringify(buildBackup(rolls, now), null, 2)], name, { type: 'application/json' });
+      const name = `${base}-${now.toISOString().slice(0, 10)}.json`;
+      const file = new File([JSON.stringify(buildBackup(sess, rs, now), null, 2)], name, { type: 'application/json' });
+      const done = () => { if (full) { store.set(K.last, new Date().toISOString()); renderBackup(); } };
       if (navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: name }); store.set(K.last, new Date().toISOString()); renderBackup(); return; }
+        try { await navigator.share({ files: [file], title: name }); done(); return; }
         catch (e) { if (e?.name === 'AbortError') return; /* share failed: fall back to download */ }
       }
       const url = URL.createObjectURL(file);
@@ -271,11 +384,10 @@
       a.href = url; a.download = name;
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      store.set(K.last, new Date().toISOString());
-      renderBackup();
+      done();
     }
-    $('export').addEventListener('click', exportBackup);
-    $('banner-export').addEventListener('click', exportBackup);
+    $('export').addEventListener('click', () => exportBackup());
+    $('banner-export').addEventListener('click', () => exportBackup());
     $('banner-later').addEventListener('click', () => {
       store.set(K.remind, new Date(Date.now() + 86400000).toISOString());
       renderBackup();
@@ -283,7 +395,7 @@
 
     // ---- import (file picker or drop; validate, then ask merge or replace) ----
     let pending = null;
-    const msg = (text, bad) => { const m = $('import-msg'); m.textContent = text; m.style.color = bad ? '' : 'var(--accent)'; m.className = bad ? 'error' : 'muted'; };
+    const msg = (text, bad) => { const m = $('import-msg'); m.textContent = text; m.className = bad ? 'error' : 'muted'; };
     function closeImport() { pending = null; $('import-choice').hidden = true; $('import-file').value = ''; }
 
     async function readImport(file) {
@@ -291,10 +403,10 @@
       if (!file) return;
       const r = parseBackup(await file.text());
       if (!r.ok) { msg(r.error, true); return; }
-      pending = r.rolls;
+      pending = r;
       const have = new Set(rolls.map((x) => x.id));
       const fresh = r.rolls.filter((x) => !have.has(x.id)).length;
-      msg(`${r.rolls.length} roll${r.rolls.length === 1 ? '' : 's'} in the file, ${fresh} new to this device${r.dropped ? `, ${r.dropped} malformed dropped` : ''}.`);
+      msg(`${plural(r.rolls.length, 'roll')} in ${plural(r.sessions.length, 'session')} in the file, ${fresh} new to this device${r.dropped ? `, ${r.dropped} malformed dropped` : ''}.`);
       $('import-choice').hidden = false;
     }
     $('import-file').addEventListener('change', (e) => readImport(e.target.files[0]));
@@ -303,24 +415,25 @@
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
     drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); readImport(e.dataTransfer.files[0]); });
 
+    const keepCurrent = () => { if (!sessions.some((s) => s.id === currentId)) currentId = sessions.length ? sessions[sessions.length - 1].id : null; };
     $('import-merge').addEventListener('click', () => {
       if (!pending) return;
       const before = rolls.length;
-      rolls = mergeRolls(rolls, pending);
-      save(); closeImport(); renderManual();
-      msg(`Merged: added ${rolls.length - before} roll${rolls.length - before === 1 ? '' : 's'}.`);
+      ({ sessions, rolls } = mergeData({ sessions, rolls }, pending));
+      keepCurrent(); save(); closeImport(); renderManual();
+      msg(`Merged: added ${plural(rolls.length - before, 'roll')}.`);
     });
     $('import-replace').addEventListener('click', async () => {
       if (!pending) return;
       if (rolls.length) {
-        if (confirm(`Replace deletes the ${rolls.length} roll${rolls.length === 1 ? '' : 's'} recorded here and keeps the ${pending.length} from the file.\n\nExport your current rolls first?`)) await exportBackup();
+        if (confirm(`Replace deletes the ${plural(rolls.length, 'roll')} in ${plural(sessions.length, 'session')} recorded here and keeps what is in the file.\n\nExport your current rolls first?`)) await exportBackup();
         if (!confirm('Replace now?')) return;
       }
-      rolls = pending;
-      save(); closeImport();
+      ({ sessions, rolls } = pending);
+      keepCurrent(); save(); closeImport();
       store.set(K.last, new Date().toISOString());
       renderManual();
-      msg(`Replaced: ${rolls.length} roll${rolls.length === 1 ? '' : 's'} loaded.`);
+      msg(`Replaced: ${plural(rolls.length, 'roll')} in ${plural(sessions.length, 'session')} loaded.`);
     });
     $('import-cancel').addEventListener('click', () => { closeImport(); msg(''); });
 
@@ -334,7 +447,7 @@
     }
     renderManual();
   </script>
-  <small id="version">2026-12-15T07:14:11Z</small>
+  <small id="version">2026-12-15T07:46:19Z</small>
   <script>
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {

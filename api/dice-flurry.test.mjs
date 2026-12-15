@@ -47,10 +47,22 @@ test('tallySums counts a recorded log', async () => {
 
 const D = '../web/dice-flurry/dice.js';
 
-test('makeRoll records id, time, offset and total', async () => {
+test('makeSession names itself by date and avoids duplicate names', async () => {
+  const { makeSession } = await import(D);
+  const now = new Date('2026-12-15T10:00:00Z');
+  const a = makeSession('', [], now);
+  assert.equal(a.name, 'Dec 15, 2026');
+  const b = makeSession('  ', [a], now);
+  assert.equal(b.name, 'Dec 15, 2026 #2');
+  assert.equal(makeSession(' Friday game ', [a], now).name, 'Friday game');
+  assert.equal(a.createdAt, now.getTime());
+});
+
+test('makeRoll records id, session, time, offset and total', async () => {
   const { makeRoll } = await import(D);
-  const r = makeRoll(7, new Date('2026-12-15T10:00:00Z'));
+  const r = makeRoll(7, 's1', new Date('2026-12-15T10:00:00Z'));
   assert.equal(r.sum, 7);
+  assert.equal(r.sessionId, 's1');
   assert.equal(r.t, Date.parse('2026-12-15T10:00:00Z'));
   assert.ok(r.id && Number.isInteger(r.offset));
 });
@@ -58,23 +70,62 @@ test('makeRoll records id, time, offset and total', async () => {
 test('normalizeRolls drops malformed and duplicate records and sorts by time', async () => {
   const { normalizeRolls } = await import(D);
   const out = normalizeRolls([
-    { id: 'b', t: 2, offset: 0, sum: 7 }, { id: 'a', t: 1, offset: -300, sum: 2 },
-    { id: 'a', t: 3, offset: 0, sum: 5 }, { id: 'c', t: 4, sum: 13 }, { id: 'd', t: 'x', sum: 6 }, null, { sum: 6, t: 1 },
+    { id: 'b', sessionId: 's', t: 2, offset: 0, sum: 7 }, { id: 'a', sessionId: 's', t: 1, offset: -300, sum: 2 },
+    { id: 'a', sessionId: 's', t: 3, offset: 0, sum: 5 }, { id: 'c', sessionId: 's', t: 4, sum: 13 },
+    { id: 'd', sessionId: 's', t: 'x', sum: 6 }, { id: 'e', t: 1, sum: 6 }, null,
   ]);
   assert.deepEqual(out.map((r) => r.id), ['a', 'b']);
   assert.equal(normalizeRolls(null).length, 0);
 });
 
-test('backup round trips and import twice adds nothing', async () => {
-  const { makeRoll, buildBackup, parseBackup, mergeRolls } = await import(D);
-  const rolls = [makeRoll(7), makeRoll(2)];
-  const file = buildBackup(rolls, new Date('2026-12-15T10:00:00Z'));
-  assert.deepEqual([file.app, file.schema, file.exportedAt, file.settings], ['dice-flurry', 1, '2026-12-15T10:00:00.000Z', {}]);
+test('normalizeData gathers rolls with no session into "Earlier rolls"', async () => {
+  const { normalizeData } = await import(D);
+  const sessions = [{ id: 's1', name: 'Friday', createdAt: 5 }];
+  const r = normalizeData(sessions, [
+    { id: 'a', sessionId: 's1', t: 6, sum: 7 }, { id: 'b', t: 1, sum: 4 }, { id: 'c', sessionId: 'gone', t: 2, sum: 9 }, { id: 'x', t: 3, sum: 99 },
+  ]);
+  assert.equal(r.sessions.length, 2);
+  assert.equal(r.sessions[0].name, 'Earlier rolls');
+  assert.equal(r.sessions[0].createdAt, 1);
+  assert.deepEqual(r.rolls.filter((x) => x.sessionId === r.sessions[0].id).map((x) => x.id).sort(), ['b', 'c']);
+  assert.equal(r.dropped, 1);
+  // no orphans, no extra session; all orphans malformed, no empty session
+  assert.equal(normalizeData(sessions, [{ id: 'a', sessionId: 's1', t: 6, sum: 7 }]).sessions.length, 1);
+  assert.equal(normalizeData([], [{ id: 'x', t: 3, sum: 99 }]).sessions.length, 0);
+});
+
+test('backup round trips with sessions and import twice adds nothing', async () => {
+  const { makeSession, makeRoll, buildBackup, parseBackup, mergeData } = await import(D);
+  const s = makeSession('Friday', []);
+  const rolls = [makeRoll(7, s.id), makeRoll(2, s.id)];
+  const file = buildBackup([s], rolls, new Date('2026-12-15T10:00:00Z'));
+  assert.deepEqual([file.app, file.schema, file.exportedAt, file.settings], ['dice-flurry', 2, '2026-12-15T10:00:00.000Z', {}]);
   const r = parseBackup(JSON.stringify(file));
   assert.ok(r.ok);
   assert.equal(r.rolls.length, 2);
-  const once = mergeRolls([], r.rolls);
-  assert.equal(mergeRolls(once, r.rolls).length, 2);
+  assert.equal(r.sessions[0].name, 'Friday');
+  const once = mergeData({ sessions: [], rolls: [] }, r);
+  const twice = mergeData(once, r);
+  assert.equal(twice.rolls.length, 2);
+  assert.equal(twice.sessions.length, 1);
+});
+
+test('merge keeps the later copy of a renamed session', async () => {
+  const { mergeData } = await import(D);
+  const mine = { sessions: [{ id: 's', name: 'old', createdAt: 1, updatedAt: 10 }], rolls: [] };
+  const theirs = { sessions: [{ id: 's', name: 'new', createdAt: 1, updatedAt: 20 }], rolls: [] };
+  assert.equal(mergeData(mine, theirs).sessions[0].name, 'new');
+  assert.equal(mergeData(theirs, mine).sessions[0].name, 'new');
+});
+
+test('a schema 1 backup (rolls, no sessions) still imports', async () => {
+  const { parseBackup } = await import(D);
+  const old = { app: 'dice-flurry', schema: 1, exportedAt: '2026-12-10T00:00:00Z', settings: {}, rolls: [{ id: 'a', t: 100, offset: 0, sum: 7 }, { id: 'b', t: 200, offset: 0, sum: 6 }] };
+  const r = parseBackup(JSON.stringify(old));
+  assert.ok(r.ok);
+  assert.equal(r.sessions.length, 1);
+  assert.equal(r.rolls.length, 2);
+  assert.ok(r.rolls.every((x) => x.sessionId === r.sessions[0].id));
 });
 
 test('parseBackup rejects other apps, newer schemas and junk', async () => {
@@ -82,7 +133,7 @@ test('parseBackup rejects other apps, newer schemas and junk', async () => {
   assert.equal(parseBackup('nope').ok, false);
   assert.equal(parseBackup(JSON.stringify({ app: 'other', schema: 1, rolls: [] })).ok, false);
   assert.equal(parseBackup(JSON.stringify({ app: 'dice-flurry', schema: 99, rolls: [] })).ok, false);
-  assert.equal(parseBackup(JSON.stringify({ app: 'dice-flurry', schema: 1 })).ok, false);
+  assert.equal(parseBackup(JSON.stringify({ app: 'dice-flurry', schema: 2 })).ok, false);
 });
 
 test('needsBackup and describeAgo follow the weekly rule', async () => {

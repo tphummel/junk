@@ -72,27 +72,59 @@ export function tallySums(log) {
   return { counts, sum };
 }
 
-// ---- Recorded physical rolls: records, backup file, merge, reminder (no DOM, no storage) ----
+// ---- Recorded physical rolls: sessions, records, backup file, merge, reminder (no DOM, no storage) ----
 
 export const APP = 'dice-flurry';
-export const SCHEMA = 1;
+export const SCHEMA = 2;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** @returns {string} a unique record id */
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-/**
- * One recorded roll: when it happened (epoch ms), the UTC offset in minutes (east positive), and the total.
- * @param {number} sum @param {Date} [now]
- */
-export const makeRoll = (sum, now = new Date()) =>
-  ({ id: newId(), t: now.getTime(), offset: -now.getTimezoneOffset(), sum });
+/** "Dec 15, 2026", then "Dec 15, 2026 #2" and so on while the name is taken. */
+export function defaultSessionName(sessions, now = new Date()) {
+  const base = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const taken = new Set(sessions.map((s) => s.name.trim().toLowerCase()));
+  let name = base;
+  for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base} #${i}`;
+  return name;
+}
+
+/** A session groups rolls made in one sitting. @param {string} name @param {object[]} sessions @param {Date} [now] */
+export function makeSession(name, sessions, now = new Date()) {
+  const t = now.getTime();
+  return { id: newId(), name: String(name || '').trim() || defaultSessionName(sessions, now), createdAt: t, offset: -now.getTimezoneOffset(), updatedAt: t };
+}
 
 /**
- * Keep well-formed rolls only (2d6 total, unique id, finite time), oldest first.
+ * One recorded roll: its session, when it happened (epoch ms), the UTC offset in minutes (east positive), and the total.
+ * @param {number} sum @param {string} sessionId @param {Date} [now]
+ */
+export const makeRoll = (sum, sessionId, now = new Date()) =>
+  ({ id: newId(), sessionId, t: now.getTime(), offset: -now.getTimezoneOffset(), sum });
+
+/** Keep well-formed sessions only, oldest first. @param {unknown} raw */
+export function normalizeSessions(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const s of raw) {
+    if (!s || typeof s !== 'object') continue;
+    if (typeof s.id !== 'string' || !s.id || seen.has(s.id) || !Number.isFinite(s.createdAt)) continue;
+    seen.add(s.id);
+    const name = typeof s.name === 'string' && s.name.trim() ? s.name.trim() : 'Session';
+    out.push({
+      id: s.id, name, createdAt: Math.trunc(s.createdAt), offset: Number.isInteger(s.offset) ? s.offset : 0,
+      updatedAt: Number.isFinite(s.updatedAt) ? Math.trunc(s.updatedAt) : Math.trunc(s.createdAt),
+    });
+  }
+  return out.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/**
+ * Keep well-formed rolls only (2d6 total, unique id, session id, finite time), oldest first.
  * @param {unknown} raw
- * @returns {{ id: string, t: number, offset: number, sum: number }[]}
  */
 export function normalizeRolls(raw) {
   if (!Array.isArray(raw)) return [];
@@ -102,26 +134,50 @@ export function normalizeRolls(raw) {
     if (!r || typeof r !== 'object') continue;
     if (!Number.isInteger(r.sum) || r.sum < 2 || r.sum > 12) continue;
     if (typeof r.id !== 'string' || !r.id || seen.has(r.id)) continue;
-    if (!Number.isFinite(r.t)) continue;
+    if (typeof r.sessionId !== 'string' || !r.sessionId || !Number.isFinite(r.t)) continue;
     seen.add(r.id);
-    out.push({ id: r.id, t: Math.trunc(r.t), offset: Number.isInteger(r.offset) ? r.offset : 0, sum: r.sum });
+    out.push({ id: r.id, sessionId: r.sessionId, t: Math.trunc(r.t), offset: Number.isInteger(r.offset) ? r.offset : 0, sum: r.sum });
   }
   return out.sort((a, b) => a.t - b.t);
 }
 
-/** The backup file's contents. @param {object[]} rolls @param {Date} [now] */
-export const buildBackup = (rolls, now = new Date()) =>
-  ({ app: APP, schema: SCHEMA, exportedAt: now.toISOString(), settings: {}, rolls });
+/**
+ * Clean sessions and rolls together. Rolls whose session is missing (data from before sessions existed,
+ * or a broken file) are gathered into one "Earlier rolls" session instead of being lost.
+ * @returns {{ sessions: object[], rolls: object[], dropped: number }}
+ */
+export function normalizeData(rawSessions, rawRolls) {
+  const sessions = normalizeSessions(rawSessions);
+  const ids = new Set(sessions.map((s) => s.id));
+  let list = Array.isArray(rawRolls) ? rawRolls : [];
+  const orphans = new Set(list.filter((r) => r && typeof r === 'object' && !ids.has(r.sessionId)));
+  let adopted = null;
+  if (orphans.size) {
+    const ts = [...orphans].map((r) => r.t).filter(Number.isFinite);
+    const created = ts.length ? Math.min(...ts) : Date.now();
+    adopted = { id: newId(), name: 'Earlier rolls', createdAt: Math.trunc(created), offset: 0, updatedAt: Math.trunc(created) };
+    list = list.map((r) => (orphans.has(r) ? { ...r, sessionId: adopted.id } : r));
+  }
+  const rolls = normalizeRolls(list);
+  if (adopted && rolls.some((r) => r.sessionId === adopted.id)) sessions.push(adopted);
+  sessions.sort((a, b) => a.createdAt - b.createdAt);
+  return { sessions, rolls, dropped: list.length - rolls.length };
+}
 
-/** Upgrade an older backup shape to the current one. Only schema 1 exists so far. */
+/** The backup file's contents. @param {object[]} sessions @param {object[]} rolls @param {Date} [now] */
+export const buildBackup = (sessions, rolls, now = new Date()) =>
+  ({ app: APP, schema: SCHEMA, exportedAt: now.toISOString(), settings: {}, sessions, rolls });
+
+/** Upgrade an older backup shape to the current one. Schema 1 had rolls and no sessions. */
 function upgradeBackup(data) {
+  if (data.schema < 2) return { ...data, schema: 2, sessions: [] };
   return data;
 }
 
 /**
  * Validate backup text without touching any stored data.
  * @param {string} text
- * @returns {{ ok: true, rolls: object[], dropped: number } | { ok: false, error: string }}
+ * @returns {{ ok: true, sessions: object[], rolls: object[], dropped: number } | { ok: false, error: string }}
  */
 export function parseBackup(text) {
   let data;
@@ -132,14 +188,20 @@ export function parseBackup(text) {
   if (data.schema > SCHEMA) return { ok: false, error: `That backup is schema ${data.schema}; this page only reads up to ${SCHEMA}. Reload to get the latest page.` };
   const up = upgradeBackup(data);
   if (!Array.isArray(up.rolls)) return { ok: false, error: 'That backup has no rolls list.' };
-  const rolls = normalizeRolls(up.rolls);
-  return { ok: true, rolls, dropped: up.rolls.length - rolls.length };
+  return { ok: true, ...normalizeData(up.sessions, up.rolls) };
 }
 
-/** Merge by id. Rolls are never edited, so an id already present is kept as is. */
-export function mergeRolls(current, incoming) {
-  const have = new Set(current.map((r) => r.id));
-  return normalizeRolls([...current, ...incoming.filter((r) => !have.has(r.id))]);
+/**
+ * Merge by id. A session in both keeps the copy updated later; rolls are never edited, so one already present is kept.
+ */
+export function mergeData(current, incoming) {
+  const byId = new Map(current.sessions.map((s) => [s.id, s]));
+  for (const s of incoming.sessions) {
+    const mine = byId.get(s.id);
+    if (!mine || s.updatedAt > mine.updatedAt) byId.set(s.id, s);
+  }
+  const have = new Set(current.rolls.map((r) => r.id));
+  return normalizeData([...byId.values()], [...current.rolls, ...incoming.rolls.filter((r) => !have.has(r.id))]);
 }
 
 /** "never", "today", "1 day ago", "9 days ago". @param {string|null} iso @param {Date} [now] */
