@@ -1,4 +1,4 @@
-import { H, W, clampPosition, fileName, outputScale, photoRect, photoSource, stampScale, svgPath, trace } from "./stamp.js";
+import { H, W, clampPosition, fileName, outputScale, photoSource, stampScale, svgPath, trace } from "./stamp.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -28,13 +28,11 @@ function pathEl(className, d) {
   return el;
 }
 const scrim = pathEl("scrim", "");
-const paper = pathEl("paper", svgPath(true));
-const frame = document.createElementNS(SVG_NS, "rect");
-frame.setAttribute("class", "picture-edge");
-for (const [k, v] of Object.entries({ x: photoRect.x, y: photoRect.y, width: photoRect.w, height: photoRect.h })) frame.setAttribute(k, v);
-const outline = pathEl("outline", svgPath(false));
-const hit = pathEl("hit", svgPath(false));
-group.append(scrim, paper, frame, outline, hit);
+// Dark under light, so the outline shows on any picture.
+const outlineDark = pathEl("outline-dark", svgPath());
+const outlineLight = pathEl("outline-light", svgPath());
+const hit = pathEl("hit", svgPath());
+group.append(scrim, outlineDark, outlineLight, hit);
 overlay.append(group);
 
 function draw() {
@@ -44,7 +42,7 @@ function draw() {
   // Darken everything outside the stamp: the image-sized rectangle, in stamp units, with the stamp cut out.
   const ox = -pos.x / scale;
   const oy = -pos.y / scale;
-  scrim.setAttribute("d", `M${ox} ${oy}h${w / scale}v${h / scale}h${-w / scale}Z${svgPath(false)}`);
+  scrim.setAttribute("d", `M${ox} ${oy}h${w / scale}v${h / scale}h${-w / scale}Z${svgPath()}`);
 }
 
 function move(pos) {
@@ -162,17 +160,13 @@ function render() {
   const ctx = canvas.getContext("2d");
   ctx.scale(canvas.width / W, canvas.height / H);
 
+  // The picture fills the whole stamp; the perforations cut into it and are transparent.
   const clip = new Path2D();
   trace(clip);
   ctx.clip(clip);
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, W, H);
   const src = photoSource(state.pos, state.scale);
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(photo, src.x, src.y, src.w, src.h, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
-  ctx.strokeStyle = "rgba(0,0,0,0.15)";
-  ctx.lineWidth = 0.5;
-  ctx.strokeRect(photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+  ctx.drawImage(photo, src.x, src.y, src.w, src.h, 0, 0, W, H);
   return canvas;
 }
 

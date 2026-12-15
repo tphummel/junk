@@ -1,7 +1,7 @@
 // Tests for the stamp geometry shared by the page (web/stamp-shot/stamp.js). Run with `npm test`.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { COVERAGE, H, MARGIN, PITCH, RADIUS, W, clampPosition, fileName, outputScale, photoRect, photoSource, stampScale, svgPath, trace } from "../web/stamp-shot/stamp.js";
+import { COVERAGE, H, PITCH, RADIUS, W, clampPosition, fileName, outputScale, photoSource, stampScale, svgPath, trace } from "../web/stamp-shot/stamp.js";
 
 function record() {
   const calls = [];
@@ -10,10 +10,8 @@ function record() {
   return { path, calls };
 }
 
-test("the stamp is a 4:5 portrait with a 12 unit margin", () => {
+test("the stamp is a 4:5 portrait", () => {
   assert.equal(W / H, 0.8);
-  assert.deepEqual(photoRect, { x: 12, y: 12, w: 120, h: 156 });
-  assert.equal(MARGIN, 12);
 });
 
 test("the outline has a notch for every perforation on every edge", () => {
@@ -50,14 +48,12 @@ test("outline lines stay inside the stamp rectangle", () => {
   }
 });
 
-test("svg path has one arc per notch and an optional picture hole", () => {
-  const plain = svgPath(false);
-  const holed = svgPath(true);
-  assert.equal((plain.match(/A/g) || []).length, 58);
-  assert.ok(plain.startsWith("M0 0"));
-  assert.ok(plain.endsWith("Z"));
-  assert.ok(holed.startsWith(plain));
-  assert.ok(holed.endsWith("M12 12h120v156h-120Z"));
+test("svg path has one arc per notch and is a single closed outline", () => {
+  const d = svgPath();
+  assert.equal((d.match(/A/g) || []).length, 58);
+  assert.equal((d.match(/M/g) || []).length, 1);
+  assert.ok(d.startsWith("M0 0"));
+  assert.ok(d.endsWith("Z"));
 });
 
 test("the stamp covers the same share of any image and always fits", () => {
@@ -81,8 +77,8 @@ test("the stamp can't leave the image", () => {
   assert.deepEqual(clampPosition({ x: 100, y: 200 }, s, 3000, 2000), { x: 100, y: 200 });
 });
 
-test("the picture area is the stamp minus its margin, in image pixels", () => {
-  assert.deepEqual(photoSource({ x: 100, y: 50 }, 2), { x: 124, y: 74, w: 240, h: 312 });
+test("the picture fills the whole stamp, edge to edge, in image pixels", () => {
+  assert.deepEqual(photoSource({ x: 100, y: 50 }, 2), { x: 100, y: 50, w: 288, h: 360 });
 });
 
 test("output is at the image's own resolution, capped", () => {
