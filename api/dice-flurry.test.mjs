@@ -45,8 +45,54 @@ test('tallySums counts a recorded log', async () => {
   assert.equal(sum, 28);
 });
 
-test('cleanLog drops anything that is not a 2d6 total', async () => {
-  const { cleanLog } = await import('../web/dice-flurry/dice.js');
-  assert.deepEqual(cleanLog([1, 2, 7, 13, 7.5, '8', 12]), [2, 7, 12]);
-  assert.deepEqual(cleanLog(null), []);
+const D = '../web/dice-flurry/dice.js';
+
+test('makeRoll records id, time, offset and total', async () => {
+  const { makeRoll } = await import(D);
+  const r = makeRoll(7, new Date('2026-12-15T10:00:00Z'));
+  assert.equal(r.sum, 7);
+  assert.equal(r.t, Date.parse('2026-12-15T10:00:00Z'));
+  assert.ok(r.id && Number.isInteger(r.offset));
+});
+
+test('normalizeRolls drops malformed and duplicate records and sorts by time', async () => {
+  const { normalizeRolls } = await import(D);
+  const out = normalizeRolls([
+    { id: 'b', t: 2, offset: 0, sum: 7 }, { id: 'a', t: 1, offset: -300, sum: 2 },
+    { id: 'a', t: 3, offset: 0, sum: 5 }, { id: 'c', t: 4, sum: 13 }, { id: 'd', t: 'x', sum: 6 }, null, { sum: 6, t: 1 },
+  ]);
+  assert.deepEqual(out.map((r) => r.id), ['a', 'b']);
+  assert.equal(normalizeRolls(null).length, 0);
+});
+
+test('backup round trips and import twice adds nothing', async () => {
+  const { makeRoll, buildBackup, parseBackup, mergeRolls } = await import(D);
+  const rolls = [makeRoll(7), makeRoll(2)];
+  const file = buildBackup(rolls, new Date('2026-12-15T10:00:00Z'));
+  assert.deepEqual([file.app, file.schema, file.exportedAt, file.settings], ['dice-flurry', 1, '2026-12-15T10:00:00.000Z', {}]);
+  const r = parseBackup(JSON.stringify(file));
+  assert.ok(r.ok);
+  assert.equal(r.rolls.length, 2);
+  const once = mergeRolls([], r.rolls);
+  assert.equal(mergeRolls(once, r.rolls).length, 2);
+});
+
+test('parseBackup rejects other apps, newer schemas and junk', async () => {
+  const { parseBackup } = await import(D);
+  assert.equal(parseBackup('nope').ok, false);
+  assert.equal(parseBackup(JSON.stringify({ app: 'other', schema: 1, rolls: [] })).ok, false);
+  assert.equal(parseBackup(JSON.stringify({ app: 'dice-flurry', schema: 99, rolls: [] })).ok, false);
+  assert.equal(parseBackup(JSON.stringify({ app: 'dice-flurry', schema: 1 })).ok, false);
+});
+
+test('needsBackup and describeAgo follow the weekly rule', async () => {
+  const { needsBackup, describeAgo } = await import(D);
+  const now = new Date('2026-12-15T12:00:00Z');
+  assert.equal(needsBackup(0, null, null, now), false);
+  assert.equal(needsBackup(3, null, null, now), true);
+  assert.equal(needsBackup(3, '2026-12-10T00:00:00Z', null, now), false);
+  assert.equal(needsBackup(3, '2026-12-01T00:00:00Z', null, now), true);
+  assert.equal(needsBackup(3, '2026-12-01T00:00:00Z', '2026-12-16T00:00:00Z', now), false);
+  assert.equal(describeAgo(null, now), 'never');
+  assert.equal(describeAgo('2026-12-06T00:00:00Z', now), '9 days ago');
 });

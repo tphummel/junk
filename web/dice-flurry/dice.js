@@ -72,7 +72,92 @@ export function tallySums(log) {
   return { counts, sum };
 }
 
-/** Keep only valid 2d6 totals (integers 2..12), e.g. when loading saved data. @param {unknown} raw @returns {number[]} */
-export function cleanLog(raw) {
-  return Array.isArray(raw) ? raw.filter((s) => Number.isInteger(s) && s >= 2 && s <= 12) : [];
+// ---- Recorded physical rolls: records, backup file, merge, reminder (no DOM, no storage) ----
+
+export const APP = 'dice-flurry';
+export const SCHEMA = 1;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** @returns {string} a unique record id */
+export const newId = () =>
+  globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * One recorded roll: when it happened (epoch ms), the UTC offset in minutes (east positive), and the total.
+ * @param {number} sum @param {Date} [now]
+ */
+export const makeRoll = (sum, now = new Date()) =>
+  ({ id: newId(), t: now.getTime(), offset: -now.getTimezoneOffset(), sum });
+
+/**
+ * Keep well-formed rolls only (2d6 total, unique id, finite time), oldest first.
+ * @param {unknown} raw
+ * @returns {{ id: string, t: number, offset: number, sum: number }[]}
+ */
+export function normalizeRolls(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const r of raw) {
+    if (!r || typeof r !== 'object') continue;
+    if (!Number.isInteger(r.sum) || r.sum < 2 || r.sum > 12) continue;
+    if (typeof r.id !== 'string' || !r.id || seen.has(r.id)) continue;
+    if (!Number.isFinite(r.t)) continue;
+    seen.add(r.id);
+    out.push({ id: r.id, t: Math.trunc(r.t), offset: Number.isInteger(r.offset) ? r.offset : 0, sum: r.sum });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+/** The backup file's contents. @param {object[]} rolls @param {Date} [now] */
+export const buildBackup = (rolls, now = new Date()) =>
+  ({ app: APP, schema: SCHEMA, exportedAt: now.toISOString(), settings: {}, rolls });
+
+/** Upgrade an older backup shape to the current one. Only schema 1 exists so far. */
+function upgradeBackup(data) {
+  return data;
+}
+
+/**
+ * Validate backup text without touching any stored data.
+ * @param {string} text
+ * @returns {{ ok: true, rolls: object[], dropped: number } | { ok: false, error: string }}
+ */
+export function parseBackup(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { return { ok: false, error: 'That file is not valid JSON.' }; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'That file is not a dice flurry backup.' };
+  if (data.app !== APP) return { ok: false, error: `That backup is for "${data.app}", not ${APP}.` };
+  if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: 'That backup has no usable schema number.' };
+  if (data.schema > SCHEMA) return { ok: false, error: `That backup is schema ${data.schema}; this page only reads up to ${SCHEMA}. Reload to get the latest page.` };
+  const up = upgradeBackup(data);
+  if (!Array.isArray(up.rolls)) return { ok: false, error: 'That backup has no rolls list.' };
+  const rolls = normalizeRolls(up.rolls);
+  return { ok: true, rolls, dropped: up.rolls.length - rolls.length };
+}
+
+/** Merge by id. Rolls are never edited, so an id already present is kept as is. */
+export function mergeRolls(current, incoming) {
+  const have = new Set(current.map((r) => r.id));
+  return normalizeRolls([...current, ...incoming.filter((r) => !have.has(r.id))]);
+}
+
+/** "never", "today", "1 day ago", "9 days ago". @param {string|null} iso @param {Date} [now] */
+export function describeAgo(iso, now = new Date()) {
+  const t = Date.parse(iso || '');
+  if (!Number.isFinite(t)) return 'never';
+  const days = Math.floor((now.getTime() - t) / 86400000);
+  return days < 1 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
+/**
+ * Show the backup banner when there is data, the last full backup is missing or over 7 days old,
+ * and any "remind me tomorrow" time has passed.
+ */
+export function needsBackup(count, lastBackupAt, remindAfter, now = new Date()) {
+  if (!count) return false;
+  const remind = Date.parse(remindAfter || '');
+  if (Number.isFinite(remind) && now.getTime() < remind) return false;
+  const last = Date.parse(lastBackupAt || '');
+  return !Number.isFinite(last) || now.getTime() - last > WEEK_MS;
 }

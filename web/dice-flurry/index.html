@@ -50,6 +50,11 @@
     .pad { display: grid; grid-template-columns: repeat(auto-fill, minmax(4rem, 1fr)); gap: .5rem; margin-bottom: .75rem; }
     .pad button { font-size: 1.4rem; padding: .75rem 0; }
     button.secondary { background: var(--bg); color: var(--text); border: 1px solid var(--support); }
+    .banner { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; border: 1px solid var(--accent); border-radius: .25rem; padding: .5rem; margin-bottom: .75rem; }
+    .drop { border: 1px dashed var(--support); border-radius: .25rem; padding: .75rem; margin-bottom: .75rem; }
+    .drop.over { border-color: var(--accent); }
+    .error { color: var(--primary); }
+    button:disabled { opacity: .5; cursor: default; }
     [hidden] { display: none !important; }
   </style>
   <meta name="theme-color" content="#111111">
@@ -97,10 +102,34 @@
     </div>
     <div id="manual-out" aria-live="polite"></div>
   </section>
+
+  <section>
+    <h2>backup</h2>
+    <p class="muted">Rolls live only in this browser. Location is not recorded. Export saves a JSON file; import reads one locally and uploads nothing.</p>
+    <div id="backup-banner" class="banner" role="status" hidden>
+      <span id="banner-text"></span>
+      <button id="banner-export" type="button">Export</button>
+      <button id="banner-later" type="button" class="secondary">Remind me tomorrow</button>
+    </div>
+    <div class="controls">
+      <button id="export" type="button">export JSON</button>
+      <span id="last-backup" class="muted"></span>
+    </div>
+    <div id="drop" class="drop">
+      <label>import JSON <input type="file" id="import-file" accept=".json,application/json"></label>
+      <span class="muted">or drop a backup file here</span>
+    </div>
+    <div id="import-choice" class="controls" hidden>
+      <button id="import-merge" type="button">merge (keeps both)</button>
+      <button id="import-replace" type="button" class="secondary">replace</button>
+      <button id="import-cancel" type="button" class="secondary">cancel</button>
+    </div>
+    <p id="import-msg" class="muted" role="status"></p>
+  </section>
   </div>
 
   <script type="module">
-    import { rollFaces, rollSums, sumProbability, tallySums, cleanLog } from './dice.js';
+    import { rollFaces, rollSums, sumProbability, tallySums, makeRoll, normalizeRolls, buildBackup, parseBackup, mergeRolls, describeAgo, needsBackup } from './dice.js';
 
     function fill(sel, values, selected) {
       for (const v of values) sel.add(new Option(v, v, false, v === selected));
@@ -140,31 +169,133 @@
     });
 
     // Mode switch: simulate (default) or record physical 2d6 rolls by button.
-    const KEY = 'dice-flurry:manual-2d6';
-    let log = [];
-    try { log = cleanLog(JSON.parse(localStorage.getItem(KEY))); } catch {}
-    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(log)); } catch {} };
+    // Rolls are records {id, t, offset, sum}; a few thousand fit comfortably in localStorage.
+    // Location is not recorded: where you rolled is not part of this page's purpose.
+    const K = { rolls: 'dice-flurry:rolls', legacy: 'dice-flurry:manual-2d6', last: 'dice-flurry:lastBackupAt', remind: 'dice-flurry:remindAfter' };
+    const store = {
+      get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+      set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+      del(k) { try { localStorage.removeItem(k); } catch {} },
+    };
+    const $ = (id) => document.getElementById(id);
 
-    function renderManual() {
-      const { counts, sum } = tallySums(log);
-      const n = log.length;
-      const summary = n ? `${n} roll${n === 1 ? '' : 's'}, mean ${(sum / n).toFixed(2)} (expected 7.00)` : 'no rolls recorded yet';
-      render(document.getElementById('manual-out'), 2, 12, counts, n, summary, (v) => sumProbability(2, v));
-      document.getElementById('undo').disabled = !n;
-      document.getElementById('clear').disabled = !n;
+    let rolls = [];
+    try { rolls = normalizeRolls(JSON.parse(store.get(K.rolls))); } catch {}
+    // One-time move from the first version, which stored bare totals with no times.
+    if (!rolls.length) {
+      try {
+        const old = JSON.parse(store.get(K.legacy));
+        if (Array.isArray(old)) rolls = normalizeRolls(old.map((sum, i) => ({ ...makeRoll(sum, new Date(Date.now() + i)) })));
+      } catch {}
+    }
+    store.del(K.legacy);
+
+    let persisted = false;
+    function save() {
+      store.set(K.rolls, JSON.stringify(rolls));
+      if (rolls.length && !persisted) { persisted = true; navigator.storage?.persist?.().catch(() => {}); }
+    }
+    save();
+
+    function renderBackup() {
+      const last = store.get(K.last);
+      $('last-backup').textContent = last
+        ? `Last backup: ${new Date(last).toLocaleString()} (${describeAgo(last)})`
+        : 'Last backup: never';
+      $('backup-banner').hidden = !needsBackup(rolls.length, last, store.get(K.remind));
+      $('banner-text').textContent = `Last backup: ${describeAgo(last)}. Export now.`;
+      $('export').disabled = !rolls.length;
     }
 
-    const pad = document.getElementById('pad');
+    function renderManual() {
+      const { counts, sum } = tallySums(rolls.map((r) => r.sum));
+      const n = rolls.length;
+      const summary = n ? `${n} roll${n === 1 ? '' : 's'}, mean ${(sum / n).toFixed(2)} (expected 7.00)` : 'no rolls recorded yet';
+      render($('manual-out'), 2, 12, counts, n, summary, (v) => sumProbability(2, v));
+      $('undo').disabled = !n;
+      $('clear').disabled = !n;
+      renderBackup();
+    }
+
+    const pad = $('pad');
     for (let v = 2; v <= 12; v++) {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = v;
-      b.addEventListener('click', () => { log.push(v); save(); renderManual(); });
+      b.addEventListener('click', () => { rolls.push(makeRoll(v)); save(); renderManual(); });
       pad.append(b);
     }
-    document.getElementById('undo').addEventListener('click', () => { log.pop(); save(); renderManual(); });
-    document.getElementById('clear').addEventListener('click', () => {
-      if (log.length && confirm('Clear all recorded rolls?')) { log = []; save(); renderManual(); }
+    $('undo').addEventListener('click', () => { rolls.pop(); save(); renderManual(); });
+    $('clear').addEventListener('click', () => {
+      if (rolls.length && confirm('Clear all recorded rolls?')) { rolls = []; save(); renderManual(); }
     });
+
+    // ---- export ----
+    async function exportBackup() {
+      if (!rolls.length) return;
+      const now = new Date();
+      const name = `dice-flurry-backup-${now.toISOString().slice(0, 10)}.json`;
+      const file = new File([JSON.stringify(buildBackup(rolls, now), null, 2)], name, { type: 'application/json' });
+      if (navigator.canShare?.({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: name }); store.set(K.last, new Date().toISOString()); renderBackup(); return; }
+        catch (e) { if (e?.name === 'AbortError') return; /* share failed: fall back to download */ }
+      }
+      const url = URL.createObjectURL(file);
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      store.set(K.last, new Date().toISOString());
+      renderBackup();
+    }
+    $('export').addEventListener('click', exportBackup);
+    $('banner-export').addEventListener('click', exportBackup);
+    $('banner-later').addEventListener('click', () => {
+      store.set(K.remind, new Date(Date.now() + 86400000).toISOString());
+      renderBackup();
+    });
+
+    // ---- import (file picker or drop; validate, then ask merge or replace) ----
+    let pending = null;
+    const msg = (text, bad) => { const m = $('import-msg'); m.textContent = text; m.style.color = bad ? '' : 'var(--accent)'; m.className = bad ? 'error' : 'muted'; };
+    function closeImport() { pending = null; $('import-choice').hidden = true; $('import-file').value = ''; }
+
+    async function readImport(file) {
+      closeImport();
+      if (!file) return;
+      const r = parseBackup(await file.text());
+      if (!r.ok) { msg(r.error, true); return; }
+      pending = r.rolls;
+      const have = new Set(rolls.map((x) => x.id));
+      const fresh = r.rolls.filter((x) => !have.has(x.id)).length;
+      msg(`${r.rolls.length} roll${r.rolls.length === 1 ? '' : 's'} in the file, ${fresh} new to this device${r.dropped ? `, ${r.dropped} malformed dropped` : ''}.`);
+      $('import-choice').hidden = false;
+    }
+    $('import-file').addEventListener('change', (e) => readImport(e.target.files[0]));
+    const drop = $('drop');
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); readImport(e.dataTransfer.files[0]); });
+
+    $('import-merge').addEventListener('click', () => {
+      if (!pending) return;
+      const before = rolls.length;
+      rolls = mergeRolls(rolls, pending);
+      save(); closeImport(); renderManual();
+      msg(`Merged: added ${rolls.length - before} roll${rolls.length - before === 1 ? '' : 's'}.`);
+    });
+    $('import-replace').addEventListener('click', async () => {
+      if (!pending) return;
+      if (rolls.length) {
+        if (confirm(`Replace deletes the ${rolls.length} roll${rolls.length === 1 ? '' : 's'} recorded here and keeps the ${pending.length} from the file.\n\nExport your current rolls first?`)) await exportBackup();
+        if (!confirm('Replace now?')) return;
+      }
+      rolls = pending;
+      save(); closeImport();
+      store.set(K.last, new Date().toISOString());
+      renderManual();
+      msg(`Replaced: ${rolls.length} roll${rolls.length === 1 ? '' : 's'} loaded.`);
+    });
+    $('import-cancel').addEventListener('click', () => { closeImport(); msg(''); });
 
     for (const r of document.querySelectorAll('input[name=mode]')) {
       r.addEventListener('change', () => {
@@ -176,7 +307,7 @@
     }
     renderManual();
   </script>
-  <small id="version">2026-12-15T06:50:11Z</small>
+  <small id="version">2026-12-15T06:55:01Z</small>
   <script>
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {
