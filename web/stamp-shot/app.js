@@ -1,5 +1,5 @@
 import { rgbaToSmallPng } from "./png8.js";
-import { H, OUTPUT_HEIGHT, OUTPUT_WIDTH, W, clampPosition, fileName, photoSource, stampScale, svgPath, trace } from "./stamp.js";
+import { H, W, clampPosition, fileName, outputSize, parseOutputScale, photoSource, stampScale, svgPath, trace } from "./stamp.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -9,6 +9,13 @@ const overlay = $("overlay");
 const errorBox = $("error");
 const result = $("result");
 const downloadButton = $("download");
+const sizeSelect = $("size");
+
+const SIZE_KEY = "stamp-shot-size";
+try { sizeSelect.value = parseOutputScale(localStorage.getItem(SIZE_KEY)); } catch { /* storage unavailable: keep the default */ }
+sizeSelect.addEventListener("change", () => {
+  try { localStorage.setItem(SIZE_KEY, sizeSelect.value); } catch { /* not remembered, still used */ }
+});
 const fileInput = $("file");
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -174,15 +181,17 @@ function scaleDown(image, src, width) {
   return cur;
 }
 
-/** The stamp at the fixed output size. */
+/** The stamp at the chosen fixed output size. */
 function render() {
+  const scale = parseOutputScale(sizeSelect.value);
+  const { width, height } = outputSize(scale);
   const canvas = document.createElement("canvas");
-  canvas.width = OUTPUT_WIDTH;
-  canvas.height = OUTPUT_HEIGHT;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext("2d");
-  ctx.scale(OUTPUT_WIDTH / W, OUTPUT_HEIGHT / H);
+  ctx.scale(scale, scale);
 
-  const picture = scaleDown(photo, photoSource(state.pos, state.scale), OUTPUT_WIDTH);
+  const picture = scaleDown(photo, photoSource(state.pos, state.scale), width);
   // The picture fills the whole stamp; the perforations cut into it and are transparent.
   const clip = new Path2D();
   trace(clip);

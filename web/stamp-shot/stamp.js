@@ -93,13 +93,22 @@ export function photoSource(pos, scale) {
 }
 
 /**
- * Every stamp is made at the same size: 2 output pixels per stamp unit, 288 x 360. It matches the
- * Mac app's output on a Retina screen, and even as raw pixels it's about 415 KB, so a PNG of it
- * can't pass 500 KB.
+ * A stamp is made at one of two fixed sizes, 2 or 1 output pixels per stamp unit: 288 x 360, which
+ * matches the Mac app's Retina output, or 144 x 180 for a smaller file. The larger is the default.
  */
-export const OUTPUT_SCALE = 2;
-export const OUTPUT_WIDTH = W * OUTPUT_SCALE;
-export const OUTPUT_HEIGHT = H * OUTPUT_SCALE;
+export const OUTPUT_SCALES = [2, 1];
+export const DEFAULT_OUTPUT_SCALE = 2;
+
+/** @param {number} scale one of OUTPUT_SCALES */
+export function outputSize(scale) {
+  return { width: W * scale, height: H * scale };
+}
+
+/** A saved or submitted value, or the default if it isn't one of the offered sizes. */
+export function parseOutputScale(value) {
+  const scale = Number(value);
+  return OUTPUT_SCALES.includes(scale) ? scale : DEFAULT_OUTPUT_SCALE;
+}
 
 /** @param {Date} date local time */
 export function fileName(date) {
