@@ -1,6 +1,8 @@
 // Tests for the stamp geometry shared by the page (web/stamp-shot/stamp.js). Run with `npm test`.
 import assert from "node:assert/strict";
 import test from "node:test";
+import zlib from "node:zlib";
+import { encodePng8, quantize, rgbaToSmallPng } from "../web/stamp-shot/png8.js";
 import { COVERAGE, H, OUTPUT_HEIGHT, OUTPUT_SCALE, OUTPUT_WIDTH, PITCH, RADIUS, W, clampPosition, fileName, photoSource, stampScale, svgPath, trace } from "../web/stamp-shot/stamp.js";
 
 function record() {
@@ -88,8 +90,80 @@ test("every stamp is the same fixed size, 288 x 360 pixels", () => {
   assert.equal(OUTPUT_SCALE, 2);
 });
 
-test("the fixed size can't produce a PNG over 500 KB: raw RGBA pixels are already under it", () => {
-  assert.ok(OUTPUT_WIDTH * OUTPUT_HEIGHT * 4 < 500_000);
+/** Reads back a PNG the page wrote: its chunks, palette, transparency and decoded index rows. */
+function readPng(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const chunks = {};
+  const idat = [];
+  for (let at = 8; at < bytes.length; ) {
+    const length = view.getUint32(at);
+    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    const data = bytes.subarray(at + 8, at + 8 + length);
+    assert.equal(view.getUint32(at + 8 + length), zlib.crc32(bytes.subarray(at + 4, at + 8 + length)), `${type} crc`);
+    if (type === "IDAT") idat.push(data); else chunks[type] = data;
+    at += 12 + length;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  return { chunks, raw, width: new DataView(chunks.IHDR.buffer, chunks.IHDR.byteOffset).getUint32(0), height: new DataView(chunks.IHDR.buffer, chunks.IHDR.byteOffset).getUint32(4) };
+}
+
+/** A smooth photo-like picture, with a transparent hole in the middle. */
+function gradient(width, height) {
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      rgba.set([(x * 255) / width, (y * 255) / height, ((x + y) * 255) / (width + height), 255], i);
+      if (Math.abs(x - width / 2) < 4 && Math.abs(y - height / 2) < 4) rgba[i + 3] = 0;
+    }
+  }
+  return rgba;
+}
+
+test("a picture with few colours keeps them exactly, with the transparent pixel first", () => {
+  const rgba = Uint8ClampedArray.of(255, 0, 0, 255, 0, 0, 255, 255, 9, 9, 9, 0, 255, 0, 0, 255);
+  const { palette, indices } = quantize(rgba, 4, 1);
+  assert.deepEqual([...indices], [1, 2, 0, 1]);
+  assert.deepEqual([...palette.subarray(3, 9)], [255, 0, 0, 0, 0, 255]);
+});
+
+test("a photo is reduced to a palette of at most 256 entries and stays close to the original", () => {
+  const rgba = gradient(144, 180);
+  const { palette, indices } = quantize(rgba, 144, 180);
+  assert.ok(palette.length / 3 <= 256);
+  let worst = 0, total = 0, count = 0;
+  for (let i = 0; i < indices.length; i++) {
+    if (rgba[i * 4 + 3] === 0) { assert.equal(indices[i], 0); continue; }
+    assert.ok(indices[i] > 0);
+    const d = Math.max(...[0, 1, 2].map((c) => Math.abs(palette[indices[i] * 3 + c] - rgba[i * 4 + c])));
+    worst = Math.max(worst, d); total += d; count++;
+  }
+  assert.ok(total / count < 12, `mean error ${total / count}`);
+  assert.ok(worst < 64, `worst error ${worst}`);
+});
+
+test("the encoder writes a valid indexed PNG with a transparent first entry", async () => {
+  const rgba = gradient(40, 50);
+  const { palette, indices } = quantize(rgba, 40, 50);
+  const png = await encodePng8({ width: 40, height: 50, palette, indices });
+  const { chunks, raw, width, height } = readPng(png);
+  assert.equal(width, 40);
+  assert.equal(height, 50);
+  assert.deepEqual([...chunks.IHDR.subarray(8, 10)], [8, 3]); // 8 bits, indexed colour
+  assert.deepEqual([...chunks.tRNS], [0]);
+  assert.deepEqual([...chunks.PLTE], [...palette]);
+  for (let y = 0; y < 50; y++) {
+    assert.equal(raw[y * 41], 0); // filter none
+    assert.deepEqual([...raw.subarray(y * 41 + 1, y * 41 + 41)], [...indices.subarray(y * 40, y * 40 + 40)]);
+  }
+});
+
+test("a fixed-size stamp is a few KB, far under what the browser's own PNG makes", async () => {
+  const blob = await rgbaToSmallPng(gradient(OUTPUT_WIDTH, OUTPUT_HEIGHT), OUTPUT_WIDTH, OUTPUT_HEIGHT);
+  assert.equal(blob.type, "image/png");
+  assert.ok(blob.size < 40_000, `${blob.size} bytes`);
+  assert.ok(blob.size < OUTPUT_WIDTH * OUTPUT_HEIGHT * 4 / 10);
 });
 
 test("file names carry the local timestamp", () => {

@@ -1,3 +1,4 @@
+import { rgbaToSmallPng } from "./png8.js";
 import { H, OUTPUT_HEIGHT, OUTPUT_WIDTH, W, clampPosition, fileName, photoSource, stampScale, svgPath, trace } from "./stamp.js";
 
 const $ = (id) => document.getElementById(id);
@@ -193,13 +194,26 @@ function render() {
 
 const toBlob = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 
+/** The smallest PNG of the stamp: a palette PNG when that works, and the browser's own PNG if it is ever smaller or fails. */
+async function encode(canvas) {
+  const plain = toBlob(canvas);
+  try {
+    const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+    const small = await rgbaToSmallPng(data, canvas.width, canvas.height);
+    const fallback = await plain;
+    return fallback && fallback.size < small.size ? fallback : small;
+  } catch {
+    return plain;
+  }
+}
+
 downloadButton.addEventListener("click", async () => {
   if (!state) return;
   downloadButton.disabled = true;
   result.textContent = "Making stamp…";
   try {
     const canvas = render();
-    const blob = await toBlob(canvas);
+    const blob = await encode(canvas);
     if (!blob) throw new Error("no image");
     const { width, height } = canvas;
     const url = URL.createObjectURL(blob);

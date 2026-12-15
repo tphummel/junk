@@ -7,6 +7,7 @@ const PRECACHE = [
   '/stamp-shot/',
   '/stamp-shot/app.js',
   '/stamp-shot/stamp.js',
+  '/stamp-shot/png8.js',
   '/stamp-shot/manifest.webmanifest',
   '/stamp-shot/icon.svg',
   '/stamp-shot/icon-192.png',
