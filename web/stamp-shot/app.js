@@ -1,4 +1,4 @@
-import { H, MAX_BYTES, MIN_HEIGHT, W, clampPosition, fileName, outputScale, photoSource, shrink, stampScale, svgPath, trace } from "./stamp.js";
+import { H, OUTPUT_HEIGHT, OUTPUT_WIDTH, W, clampPosition, fileName, photoSource, stampScale, svgPath, trace } from "./stamp.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -155,46 +155,53 @@ addEventListener("drop", (e) => {
 
 // --- making the stamp --------------------------------------------------------
 
-/** The stamp drawn at `k` output pixels per stamp unit. */
-function render(k) {
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(W * k);
-  canvas.height = Math.round(H * k);
-  const ctx = canvas.getContext("2d");
-  ctx.scale(canvas.width / W, canvas.height / H);
+/**
+ * Shrinks a part of the image toward `width` x `height` by halving, which keeps detail better than
+ * one big jump in every browser. Returns what to draw and where it is.
+ */
+function scaleDown(image, src, width) {
+  let cur = { image, ...src };
+  while (cur.w > 2 * width) {
+    const step = document.createElement("canvas");
+    step.width = Math.max(width, Math.ceil(cur.w / 2));
+    step.height = Math.max(1, Math.round((step.width * cur.h) / cur.w));
+    const sctx = step.getContext("2d");
+    sctx.imageSmoothingQuality = "high";
+    sctx.drawImage(cur.image, cur.x, cur.y, cur.w, cur.h, 0, 0, step.width, step.height);
+    cur = { image: step, x: 0, y: 0, w: step.width, h: step.height };
+  }
+  return cur;
+}
 
+/** The stamp at the fixed output size. */
+function render() {
+  const canvas = document.createElement("canvas");
+  canvas.width = OUTPUT_WIDTH;
+  canvas.height = OUTPUT_HEIGHT;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(OUTPUT_WIDTH / W, OUTPUT_HEIGHT / H);
+
+  const picture = scaleDown(photo, photoSource(state.pos, state.scale), OUTPUT_WIDTH);
   // The picture fills the whole stamp; the perforations cut into it and are transparent.
   const clip = new Path2D();
   trace(clip);
   ctx.clip(clip);
-  const src = photoSource(state.pos, state.scale);
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(photo, src.x, src.y, src.w, src.h, 0, 0, W, H);
+  ctx.drawImage(picture.image, picture.x, picture.y, picture.w, picture.h, 0, 0, W, H);
   return canvas;
 }
 
 const toBlob = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-
-/** Makes the stamp as large as fits in MAX_BYTES: starts at the image's own resolution and shrinks until it does. */
-async function makeStamp() {
-  let k = outputScale(state.scale);
-  for (let attempt = 0; ; attempt++) {
-    const canvas = render(k);
-    const blob = await toBlob(canvas);
-    if (!blob) throw new Error("no image");
-    if (blob.size <= MAX_BYTES || canvas.height <= MIN_HEIGHT || attempt >= 8) {
-      return { blob, width: canvas.width, height: canvas.height };
-    }
-    k = shrink(k, blob.size);
-  }
-}
 
 downloadButton.addEventListener("click", async () => {
   if (!state) return;
   downloadButton.disabled = true;
   result.textContent = "Making stamp…";
   try {
-    const { blob, width, height } = await makeStamp();
+    const canvas = render();
+    const blob = await toBlob(canvas);
+    if (!blob) throw new Error("no image");
+    const { width, height } = canvas;
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
