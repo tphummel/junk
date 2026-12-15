@@ -81,6 +81,7 @@
     #tradeDlg { width: min(40rem, calc(100vw - 32px)); }
     #preview { background: var(--mon-bill-1); border: 1px solid var(--mon-ink); border-radius: var(--mon-radius); padding: .5rem .75rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
     #repairPreview { background: var(--mon-bill-1); border: 1px solid var(--mon-ink); border-radius: var(--mon-radius); padding: .5rem .75rem; font-size: .9rem; font-variant-numeric: tabular-nums; white-space: pre-wrap; }
+    #taxPreview { background: var(--mon-bill-1); border: 1px solid var(--mon-ink); border-radius: var(--mon-radius); padding: .5rem .75rem; font-size: .9rem; font-variant-numeric: tabular-nums; white-space: pre-wrap; }
     #preview.err { color: var(--bad); font-weight: 700; }
     .crumb { margin: .25rem 0; }
     .gametitle, #gameTitle { overflow-wrap: anywhere; }
@@ -158,6 +159,16 @@
     </form>
   </dialog>
 
+  <dialog id="taxDlg">
+    <form id="taxForm" method="dialog">
+      <h2>Income tax</h2>
+      <p class="muted" style="margin:0">Pay $200 or 10% of your total worth, whichever is less. Worth is your cash, the printed price of every property (mortgaged or not) and what your improvements cost to build.</p>
+      <label>Cash on hand <input id="taxCash" class="mon-input" type="number" min="0" step="1" placeholder="0" inputmode="numeric"></label>
+      <div id="taxPreview" role="status"></div>
+      <div class="row"><button class="mon-button mon-button--paper" value="close">Close</button></div>
+    </form>
+  </dialog>
+
   <!-- Games list: the home screen (#/) -->
   <div id="listView" hidden>
     <div class="row bar"><h2 style="margin:0">Games</h2>
@@ -200,6 +211,7 @@
     <div class="row"><h2 style="margin:0">Properties</h2>
       <button id="trade" class="mon-button mon-button--paper">Trade</button>
       <button id="repairs" class="mon-button mon-button--paper">Repairs</button>
+      <button id="incomeTax" class="mon-button mon-button--paper">Income tax</button>
       <select id="sort" class="mon-select" aria-label="Sort"><option value="group">by group</option><option value="added">in order bought</option><option value="remaining">most left to break even</option><option value="profit">best profit</option></select>
     </div>
     <div id="list"></div>
@@ -235,11 +247,11 @@
   </details>
   </div>
 
-  <small id="version">2026-12-07T07:25:03Z</small>
+  <small id="version">2026-12-15T03:45:05Z</small>
 
   <script type="module">
     import { reportFileName, reportHtml } from './report.js';
-    import { gameCreated, ymd, CARDS, GROUPS, REPAIR_RATES, buyProperty, canDeleteEntry, collectAutoRent, deleteEntry, executeTrade, gameStats, improve, improveGroup, sellGroup, developableSet, levelName, maxLevel, exportFileName, migrateGames, newProperty, parseGames, partialAt, payRepairs, planRepairs, planTrade, pricePaid, rentFor, setPricePaid, sellImprovement, stats, toggleMortgage, tradeBlock, uid } from './tracker.js';
+    import { gameCreated, ymd, CARDS, GROUPS, REPAIR_RATES, buyProperty, canDeleteEntry, collectAutoRent, deleteEntry, executeTrade, gameStats, improve, improveGroup, sellGroup, developableSet, levelName, maxLevel, exportFileName, migrateGames, newProperty, parseGames, partialAt, payRepairs, planIncomeTax, planRepairs, planTrade, pricePaid, rentFor, setPricePaid, sellImprovement, stats, toggleMortgage, tradeBlock, uid } from './tracker.js';
 
     // Kept from this page's earlier name so games already saved in the browser still load.
     const KEY = 'monopoly-tracker-v1';
@@ -630,6 +642,16 @@
       if (err) { $('repairPreview').textContent = err; return; }
       rdlg.close(); say(plan.card + ' repairs paid: ' + money(plan.total) + ' across ' + plan.lines.length + (plan.lines.length === 1 ? ' property.' : ' properties.')); save(); render();
     });
+
+    // --- income tax: 10% of total worth, or $200 if that is less ---
+    const idlg = $('taxDlg');
+    function previewTax() {
+      const t = planIncomeTax(game(), $('taxCash').value);
+      $('taxPreview').textContent = 'Cash ' + money(t.cash) + '\nProperties (printed price) ' + money(t.properties) + '\nImprovements (cost) ' + money(t.buildings)
+        + '\nTotal worth ' + money(t.worth) + '\n\n10% of worth: ' + money(t.percent) + '\nFlat: ' + money(t.flat) + '\nPay ' + money(t.owed) + (t.percent < t.flat ? ' (10%)' : ' (flat)');
+    }
+    $('incomeTax').addEventListener('click', () => { if (!game()) return; previewTax(); idlg.showModal(); });
+    $('taxCash').addEventListener('input', previewTax);
 
     function downloadText(name, text, type) {
       const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });

@@ -635,3 +635,20 @@ export function parseGames(data) {
       Number.isFinite(p.price) && Array.isArray(p.entries) && p.entries.every((e) => e && Number.isFinite(e.amount) && typeof e.type === "string")));
   return ok ? list : null;
 }
+
+/** Flat income tax; the other choice is a percentage of total worth. */
+export const INCOME_TAX = { flat: 200, rate: 0.1 };
+
+/**
+ * Income tax: pay the flat amount or 10% of everything you own, whichever is less. Worth is cash, the printed
+ * price of every property (mortgaged or not) and what each improvement cost to build. Cash is not tracked, so it is passed in.
+ * @param {Game} g @param {number} [cash]
+ */
+export function planIncomeTax(g, cash = 0) {
+  const c = Math.max(0, Number(cash) || 0);
+  const properties = g.properties.reduce((t, p) => t + p.price, 0);
+  const buildings = g.properties.reduce((t, p) => t + p.level * p.houseCost, 0);
+  const worth = c + properties + buildings;
+  const percent = round(worth * INCOME_TAX.rate);
+  return { cash: c, properties, buildings, worth, percent, flat: INCOME_TAX.flat, owed: Math.min(percent, INCOME_TAX.flat) };
+}

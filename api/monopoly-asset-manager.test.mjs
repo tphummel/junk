@@ -646,3 +646,11 @@ test("in Mega a group can be developed with all but one deed owned", () => {
   assert.equal(sellGroup(g, "red"), null);
   assert.deepEqual(g.properties.map((p) => p.level), [0, 0, 0]);
 });
+
+import { planIncomeTax as _planIncomeTax } from "../web/monopoly-asset-manager/tracker.js";
+test("income tax is 10% of worth, capped at $200", () => {
+  const g = { properties: [{ price: 60, level: 2, houseCost: 50 }, { price: 100, level: 0, houseCost: 50 }] };
+  assert.equal(_planIncomeTax(g, 0).worth, 260);
+  assert.equal(_planIncomeTax(g, 0).owed, 26);
+  assert.equal(_planIncomeTax(g, 5000).owed, 200);
+});
