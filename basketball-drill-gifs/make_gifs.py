@@ -163,13 +163,14 @@ def dot(draw, view, x, y, rad, fill, edge=None):
                  width=max(1, round(view.r(0.2))) if edge else 0)
 
 
-def render(view, players, balls, length, out, fade=0.0, hold=0.6):
+def render(view, players, balls, length, out, fade=0.0, hold=0.6, speed=1.0):
     """players: dict name -> object with pos(t). balls: list of Ball. fade: seconds fading in and out."""
     court = draw_court(view)
     frames = []
-    n = int(length / DT) + 1
+    step = DT if speed == 1 else 0.05          # real seconds per frame
+    n = int(length / (step * speed)) + 1
     for i in range(n):
-        t = i * DT
+        t = i * step * speed
         a = 1.0
         if fade:
             a = min(1.0, t / fade, (length - t) / fade)
@@ -203,7 +204,7 @@ def render(view, players, balls, length, out, fade=0.0, hold=0.6):
         sheet.paste(f, (0, (k + 1) * view.h))
     pal = sheet.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
     q = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
-    delays = [round(DT * 1000)] * len(q)
+    delays = [round(step * 1000)] * len(q)
     delays[-1] += round(hold * 1000)
     q[0].save(out, save_all=True, append_images=q[1:], duration=delays, loop=0, optimize=True, disposal=1)
 
@@ -569,10 +570,13 @@ DRILLS = {
     "five-player-weave-three-on-two-two-on-one": lambda: weave_into_break(True),
 }
 
+# the derived drills repeat pieces already shown at full length, so they play faster
+SPEEDS = {"five-player-weave-three-on-two": 3.0, "five-player-weave-three-on-two-two-on-one": 3.0}
+
 if __name__ == "__main__":
     out = sys.argv[1]
     names = sys.argv[2:] or list(DRILLS)
     for name in names:
         view, players, balls, length, fade = DRILLS[name]()
-        render(view, players, balls, length, f"{out}/{name}.gif", fade=fade)
+        render(view, players, balls, length, f"{out}/{name}.gif", fade=fade * SPEEDS.get(name, 1.0), speed=SPEEDS.get(name, 1.0))
         print(name, "done")
