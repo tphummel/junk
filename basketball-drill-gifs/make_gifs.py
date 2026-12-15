@@ -469,7 +469,7 @@ def layup(kind):
     to the back of the opposite line, so the next player is never blocked. The rebounder
     passes to the second player in the shooter line because the front of the line is already
     starting their layup.
-    kind: standard, corner (the pass goes through a corner player) or giveandgo."""
+    kind: standard, corner (the pass goes through a corner player, the previous rebounder) or giveandgo."""
     S = line_slots(68, 40)
     R = line_slots(68, 10)
     slots = {"S": S, "R": R}
@@ -480,11 +480,13 @@ def layup(kind):
     for i, pt in enumerate(R):
         P[f"r{i}"] = Mover(*pt); lines["R"].append(f"r{i}")
     corner = (88, 45)
+    cp = None
     if kind == "corner":
         P["c0"] = Mover(*corner)
+        cp = "c0"
     holds = {"s0": Ball("s0"), "s1": Ball("s1")}
     balls = list(holds.values())
-    T = 2.4 if kind == "standard" else 2.8
+    T = 2.4 if kind == "standard" else (3.0 if kind == "corner" else 2.8)
     for rep in range(3):
         t0 = rep * T
         s = lines["S"].pop(0)
@@ -521,17 +523,28 @@ def layup(kind):
         # line (through the corner player in the corner version), then jogs the sideline to its back
         P[r].go(r_after, r_after + 0.6, 89, 36)
         if kind == "corner":
-            b.pass_to(r_after + 0.4, r_after + 0.85, r, "c0")
-            b.pass_to(r_after + 1.2, r_after + 1.7, "c0", target)
+            # the previous rebounder waits in the corner, takes the pass, passes it in and cycles to
+            # the back of the shooter line; the new rebounder takes the corner
+            b.pass_to(r_after + 0.4, r_after + 0.85, r, cp)
+            b.pass_to(r_after + 1.2, r_after + 1.7, cp, target)
+            P[cp].go(r_after + 1.7, r_after + 2.4, 78, 46.5)
+            P[cp].go(r_after + 2.4, r_after + 3.0, 66, 46.5)
+            P[cp].go(r_after + 3.0, r_after + 3.3, 59, 45)
+            P[cp].go(r_after + 3.3, r_after + 3.6, *S[2])
+            P[r].go(r_after + 1.9, r_after + 2.5, *corner)
+            holds[target] = b
+            lines["R"].append(s)
+            lines["S"].append(cp)
+            cp = r
         else:
             b.pass_to(r_after + 0.8, r_after + 1.3, r, target)
-        P[r].go(r_after + 0.6, r_after + 1.2, 82, 45)
-        P[r].go(r_after + 1.2, r_after + 2.0, 70, 46.5)
-        P[r].go(r_after + 2.0, r_after + 2.4, 59, 45)
-        P[r].go(r_after + 2.4, r_after + 2.7, *S[2])
-        holds[target] = b
-        lines["R"].append(s)
-        lines["S"].append(r)
+            P[r].go(r_after + 0.6, r_after + 1.2, 82, 45)
+            P[r].go(r_after + 1.2, r_after + 2.0, 70, 46.5)
+            P[r].go(r_after + 2.0, r_after + 2.4, 59, 45)
+            P[r].go(r_after + 2.4, r_after + 2.7, *S[2])
+            holds[target] = b
+            lines["R"].append(s)
+            lines["S"].append(r)
         settle(P, {"S": lines["S"][:2]}, slots, t0 + 0.3, t0 + 1.2)
         settle(P, {"R": lines["R"][:2]}, slots, t0 + 0.6, t0 + 1.5)
     length = max(m.keys[-1][0] for m in P.values()) + 0.2
