@@ -1,5 +1,5 @@
 import {
-  NOISES, TIMERS, DEFAULT_SETTINGS, buildNoise, encodeWav, normalizeSettings, normalizeSession, parseBackup,
+  NOISES, TIMERS, DEFAULT_SETTINGS, buildNoise, normalizeSettings, normalizeSession, parseBackup,
   mergeSessions, buildBackup, backupName, summarize, formatDuration, formatClock, backupDue, ago,
 } from "/white-noise/logic.js";
 
@@ -67,32 +67,83 @@ async function dbWrite(run) {
 const putSessions = (list) => { list.forEach((s) => sessions.set(s.id, s)); return dbWrite((st) => list.forEach((s) => st.put(s))); };
 
 // ---- sound ----
+// The noise loops inside Web Audio, which repeats a buffer with no gap. A MediaStream carries it into the
+// audio element, because the element is what keeps playing in the background and owns the lock screen controls.
 
-const urls = {};
-const urlFor = (type) => (urls[type] ||= URL.createObjectURL(new Blob([encodeWav(buildNoise(type))], { type: "audio/wav" })));
 const noiseName = (id) => NOISES.find((n) => n.id === id)?.name ?? id;
+const FADE = 0.4; // seconds to cross-fade when the sound changes
 
-let loaded = null;
-let switching = false; // true while swapping sounds, so the pause that may come with it is not a real stop
+let ctx = null;
+let master = null;
+let current = null; // { src, gain } for the sound that is playing
+const buffers = {};
 
-function load() {
-  if (loaded === settings.type) return;
-  audio.src = urlFor(settings.type);
-  loaded = settings.type;
+function engine() {
+  if (ctx) return;
+  try { navigator.audioSession.type = "playback"; } catch { /* not supported */ }
+  ctx = new AudioContext({ latencyHint: "playback" });
+  master = ctx.createGain();
+  const dest = ctx.createMediaStreamDestination();
+  master.connect(dest);
+  audio.srcObject = dest.stream;
+  applyVolume();
+}
+
+const applyVolume = () => { if (master) master.gain.value = settings.volume; };
+
+function bufferFor(type) {
+  if (!buffers[type]) {
+    const data = buildNoise(type, { rate: ctx.sampleRate });
+    buffers[type] = ctx.createBuffer(1, data.length, ctx.sampleRate);
+    buffers[type].copyToChannel(data, 0);
+  }
+  return buffers[type];
+}
+
+/** Start the chosen sound, fading out whatever was playing. */
+function startSound() {
+  const src = ctx.createBufferSource();
+  src.buffer = bufferFor(settings.type);
+  src.loop = true;
+  const gain = ctx.createGain();
+  src.connect(gain).connect(master);
+  const t = ctx.currentTime;
+  if (current) {
+    const old = current;
+    old.gain.gain.setValueAtTime(1, t);
+    old.gain.gain.linearRampToValueAtTime(0, t + FADE);
+    old.src.stop(t + FADE + 0.05);
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(1, t + FADE);
+  }
+  src.start();
+  current = { src, gain };
+}
+
+function stopSound() {
+  if (!current) return;
+  current.src.stop();
+  current = null;
 }
 
 async function play() {
   say("");
-  load();
-  try { await audio.play(); } catch { say("The sound could not start. Press Play again."); }
+  try {
+    engine();
+    await ctx.resume();
+    if (!current) startSound();
+    await audio.play();
+  } catch {
+    stopSound();
+    say("The sound could not start. Press Play again.");
+  }
 }
 
 function switchSound() {
-  if (audio.paused) return;
+  if (audio.paused || !ctx) return;
   closeSession();
-  switching = true;
-  load();
-  audio.play().catch(() => { switching = false; timerEnd = null; render(); say("The sound could not start. Press Play again."); });
+  startSound();
+  openSession();
 }
 
 $("play").addEventListener("click", () => (audio.paused ? play() : audio.pause()));
@@ -100,6 +151,7 @@ audio.addEventListener("error", () => {
   if (!audio.error) return;
   say("The sound stopped. Press Play to restart it.");
   closeSession();
+  stopSound();
   timerEnd = null;
   render();
 });
@@ -122,6 +174,8 @@ function renderTimer() {
 
 function tick() {
   if (timerEnd && Date.now() >= timerEnd) { timerEnd = null; audio.pause(); }
+  // A phone call or another app can suspend the audio engine; bring it back while sound is wanted.
+  if (!audio.paused && ctx && ctx.state !== "running") ctx.resume().catch(() => {});
   renderTimer();
 }
 // timeupdate keeps firing in the background while audio plays, so it backs up the interval.
@@ -167,14 +221,13 @@ addEventListener("pagehide", () => saveSession());
 // ---- play state, page and lock screen ----
 
 audio.addEventListener("playing", () => {
-  switching = false;
   openSession();
   if (timerEnd === null) armTimer();
   ticker ||= setInterval(tick, 1000);
   render();
 });
 audio.addEventListener("pause", () => {
-  if (switching) return;
+  stopSound();
   closeSession();
   timerEnd = null;
   clearInterval(ticker);
@@ -228,12 +281,9 @@ $("timer").addEventListener("change", (e) => {
   if (!audio.paused) armTimer();
 });
 
-// iOS ignores audio.volume; only show the slider where it works.
-audio.volume = 0.5;
-$("volumeRow").hidden = audio.volume !== 0.5;
 $("volume").addEventListener("input", (e) => {
   settings = { ...settings, volume: Number(e.target.value) };
-  audio.volume = settings.volume;
+  applyVolume();
   saveSettings();
 });
 
@@ -241,7 +291,7 @@ function syncControls() {
   for (const input of $("sounds").querySelectorAll("input")) input.checked = input.value === settings.type;
   $("volume").value = String(settings.volume);
   $("timer").value = String(settings.timer);
-  audio.volume = settings.volume;
+  applyVolume();
 }
 
 // ---- stats ----

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildNoise, encodeWav, parseBackup, mergeSessions, buildBackup, summarize, backupDue, formatDuration, formatClock, dayOf,
+  buildNoise, parseBackup, mergeSessions, buildBackup, summarize, backupDue, formatDuration, formatClock, dayOf,
 } from '../web/white-noise/logic.js';
 
 const s = (id, time, ms, extra = {}) => ({ id, type: 'brown', time, offset: 0, ms, updatedAt: time + ms, ...extra });
@@ -15,13 +15,6 @@ test('buildNoise loops without a jump and matches loudness across types', () => 
   }
   const b = buildNoise('brown', { rate: 8000, seconds: 3, fade: 0.5 });
   assert.ok(Math.abs(b[0] - b[b.length - 1]) < 0.1);
-});
-
-test('encodeWav writes a valid header', () => {
-  const w = encodeWav(new Float32Array(100), 8000);
-  assert.equal(w.length, 244);
-  assert.equal(String.fromCharCode(...w.slice(0, 4)), 'RIFF');
-  assert.equal(new DataView(w.buffer).getUint32(24, true), 8000);
 });
 
 test('parseBackup rejects other apps, newer schemas and junk', () => {

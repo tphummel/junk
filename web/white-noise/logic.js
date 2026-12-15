@@ -69,19 +69,6 @@ export function buildNoise(type, opts = {}) {
   return out;
 }
 
-/** 16-bit mono PCM WAV file bytes. @param {Float32Array} samples @param {number} rate */
-export function encodeWav(samples, rate = 44100) {
-  const bytes = new Uint8Array(44 + samples.length * 2);
-  const v = new DataView(bytes.buffer);
-  const tag = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-  tag(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); tag(8, "WAVE");
-  tag(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  tag(36, "data"); v.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) v.setInt16(44 + i * 2, Math.round(samples[i] * 32767), true);
-  return bytes;
-}
-
 /** @param {unknown} raw @returns {Settings} */
 export function normalizeSettings(raw) {
   const r = raw && typeof raw === "object" ? /** @type {any} */ (raw) : {};
