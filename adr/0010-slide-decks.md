@@ -5,7 +5,7 @@
 
 ## Context
 
-[Five Minute Studio](../five-minute-studio/README.md) records a talking-head video over an HTML slide deck (`upload/deck.html`) and a bottom bar (`upload/bottom.html`). Decks were written by hand each time, in whatever style the session defaulted to, and the sample's cream background is low contrast on a recording. Decks are not webpages: they are served as static files from `web/decks/` so they can be opened and previewed in a browser, but they are not installed, and are exempt from the icon, manifest, service worker and version string rules of [ADR 0002](0002-webpages.md). Each is listed under Decks in the site index. They are authored here and uploaded to the studio. Procedure and templates: the [`new-deck` skill](../skill/new-deck/SKILL.md).
+[Five Minute Studio](../five-minute-studio/README.md) records a talking-head video over an HTML slide deck (`upload/deck.html`) and a bottom bar (`upload/bottom.html`). Decks were written by hand each time, in whatever style the session defaulted to, and the sample's cream background is low contrast on a recording. Decks are not webpages: they are served as static files from `web/decks/` so they can be opened and previewed in a browser, but they are not installed, and are exempt from the icon, manifest, service worker and version string rules (the one emoji `icon.svg` for the index card is allowed) of [ADR 0002](0002-webpages.md). Each is listed under Decks in the site index. They are authored here and uploaded to the studio. Procedure and templates: the [`new-deck` skill](../skill/new-deck/SKILL.md).
 
 ## Decision
 
@@ -13,6 +13,7 @@
    - `index.html`: the deck, one file with inline CSS and script, modeled on the studio's sample `upload/deck.html`.
    - `bottom.html`: the bottom bar snippet, modeled on the studio's sample `upload/bottom.html`.
    - Supporting media (images, looping GIFs, logos) beside them, referenced relatively. Media stays under 2 MB each.
+   - Optionally `icon.svg`, one emoji, which only the site index uses for the deck's card (`data-icon="icon.svg"`). The deck itself never loads it.
 2. **No third-party code.** No library, framework, CDN, web font or remote media. System fonts, plain CSS and a few lines of script. A deck must work when its folder is copied into the studio's `upload/`. A deck may link to a source with a plain `<a>` (opened in a new tab); nothing loads from it.
 3. **Random golden-angle seed per deck** ([ADR 0003](0003-look.md)), recorded as `/* golden-angle seed: #RRGGBB cw|ccw */`. Seeds are not tracked.
 4. **Simple and high contrast.** Ask the API for `ratio=7`; every `meets` must be true. The background is pure (`#111111` with `#FFFFFF` text, or `#FFFFFF` with `#111111` text); the author picks one and the deck is that single mode, not light and dark, because a recording has no viewer setting. This is the one departure from ADR 0003's two modes. Flat color: `primary` for headings, `accent` for one job (the current emphasis), `support` for rules. No gradients, shadows or blur ([ADR 0004](0004-interface.md)). Type is large: body text at least 3.4vmin.
