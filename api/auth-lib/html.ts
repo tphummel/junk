@@ -176,7 +176,12 @@ for (const form of document.querySelectorAll('form[data-passkey]')) {
     try {
       const j = await ceremony(form.dataset.passkey, body);
       if (j.passkey) showPasskey(document.getElementById(form.dataset.result), j.passkey);
-      else if (j.redirect) location.assign(j.redirect);
+      else if (j.redirect) {
+        const next = form.dataset.next;
+        let to = j.redirect;
+        if (next) to = form.dataset.passkey === 'login' ? next : to + (to.includes('?') ? '&' : '?') + 'next=' + encodeURIComponent(next);
+        location.assign(to);
+      }
     } catch (e) {
       if (err) { err.textContent = e && e.name === 'NotAllowedError' ? 'Cancelled or timed out.' : (e.message || String(e)); }
     } finally { if (btn) btn.disabled = false; }
@@ -184,7 +189,7 @@ for (const form of document.querySelectorAll('form[data-passkey]')) {
 }
 `;
 
-export const VERSION = "2026-11-30T07:58:01Z";
+export const VERSION = "2026-12-16T21:30:00Z";
 
 export interface PageOpts {
   title: string;

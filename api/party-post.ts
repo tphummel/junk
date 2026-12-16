@@ -17,7 +17,7 @@ import { Hono } from "hono";
 import { h } from "./auth-lib/html.ts";
 import { loadAuth, sameOriginWrites, schemaReady, type Ctx, type Env } from "./auth-lib/session.ts";
 import { registerUserData } from "./auth-lib/user-data.ts";
-import { randomToken } from "./auth-lib/util.ts";
+import { loginPath, randomToken } from "./auth-lib/util.ts";
 import * as db from "./party-post/db.ts";
 import { buildIcs, icsFileName } from "./party-post/ics.ts";
 import { EMPTY_FORM, eventForm, formValuesOf, guestPage, hostDetail, hostList, layout, messagePage, type FormValues } from "./party-post/pages.ts";
@@ -29,7 +29,7 @@ export const MAX_COMMENTS = 500;
 export const MAX_VIEWERS = 2000;
 const COOKIE_MAX_AGE = 365 * 24 * 60 * 60;
 /** Link-preview fetchers and common scripted clients: a view by one of these is not an open. */
-const PREVIEW_UA = /bot|crawl|spider|preview|facebookexternalhit|facebot|whatsapp|telegram|slack|discord|skype|embedly|pinterest|vkshare|quora|curl|wget|python-requests|headless|lighthouse/i;
+const PREVIEW_UA = /bot|crawl|spider|preview|facebookexternalhit|facebot|whatsapp|telegram|slack|discord|skype|embedly|pinterest|vkshare|quora|curl|wget|python-requests/i;
 
 registerUserData({
   name: "party-post",
@@ -45,7 +45,7 @@ app.use("*", async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");
   c.header("X-Robots-Tag", "noindex");
-  c.header("Referrer-Policy", "no-referrer");
+  c.header("Referrer-Policy", "same-origin");
 });
 
 app.onError((err, c) => {
@@ -163,7 +163,11 @@ const ID = ":id{[A-Za-z0-9_-]{12}}";
 /** Everything outside /i/ is the host's: signed-out visitors go to the login page. */
 app.use("*", async (c, next) => {
   if (/^\/party-post\/i\//.test(c.req.path)) return next();
-  if (!(await loadAuth(c))) return c.redirect("/account/login", 303);
+  if (!(await loadAuth(c))) {
+    // After signing in, come back to this page; a form post comes back to the list instead.
+    const url = new URL(c.req.url);
+    return c.redirect(loginPath(c.req.method === "GET" ? url.pathname + url.search : "/party-post/"), 303);
+  }
   await next();
 });
 
@@ -355,7 +359,7 @@ app.get("/i/:token/event.ics", async (c) => {
       "Content-Disposition": `attachment; filename="${icsFileName(ev.title)}"`,
       "Cache-Control": "no-store",
       "X-Robots-Tag": "noindex",
-      "Referrer-Policy": "no-referrer",
+      "Referrer-Policy": "same-origin",
     },
   });
 });
