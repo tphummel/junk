@@ -10,7 +10,7 @@
  * @typedef {{ id: string, type: "income-tax", amount: number, note?: string, at: number }} GameEvent
  *   A cost of the game that belongs to no property (income tax). amount is negative: money you paid.
  * @typedef {"win"|"lose"|"draw"} Result
- * @typedef {{ id: string, name: string, edition: "classic"|"mega", cash?: "ones"|"five", properties: Property[], archived?: Property[], events?: GameEvent[], created?: string, result?: Result, result_at?: string, result_notes?: string }} Game
+ * @typedef {{ id: string, name: string, edition: "classic"|"mega", cash?: "ones"|"five"|"up"|"down", properties: Property[], archived?: Property[], events?: GameEvent[], created?: string, result?: Result, result_at?: string, result_notes?: string }} Game
  * `result` is how the game ended, with `result_at` (ISO time it was recorded) and free-text `result_notes`; all absent while the game is open.
  * `created` is an ISO time, set when the game is made (older games get it from their id). `archived` holds properties traded away: out of your set counts and lists, still in the game's money totals.
  */
@@ -39,12 +39,18 @@ export function levelLabel(level) {
 export const UNMORTGAGE_INTEREST = 0.1;
 
 /**
- * Settle an amount of play money by the game's cash mode: "ones" keeps it as is, "five" rounds to the nearest $5
- * (halves round up), for tables that play without $1 bills.
+ * Settle an amount of play money by the game's cash mode, for tables that play without $1 bills: "ones" keeps it as
+ * is, "five" rounds to the nearest $5 (halves round up), "up" always rounds up to a multiple of $5 and "down" always
+ * rounds down.
  * @param {{cash?: string} | undefined} g @param {number} n
  */
 export function cashRound(g, n) {
-  return g?.cash === "five" ? Math.round(n / 5) * 5 : n;
+  switch (g?.cash) {
+    case "five": return Math.round(n / 5) * 5;
+    case "up": return Math.ceil(n / 5) * 5;
+    case "down": return Math.floor(n / 5) * 5;
+    default: return n;
+  }
 }
 
 /** @param {number} n */

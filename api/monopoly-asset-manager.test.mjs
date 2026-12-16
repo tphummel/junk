@@ -696,6 +696,10 @@ test("cash mode: nearest five rounds rent, lifting a mortgage and income tax", (
   assert.equal(_cr({ cash: "five" }, 12), 10);
   assert.equal(_cr({ cash: "five" }, 13), 15);
   assert.equal(_cr({ cash: "five" }, 12.5), 15);
+  assert.equal(_cr({ cash: "up" }, 11), 15);
+  assert.equal(_cr({ cash: "up" }, 15), 15);
+  assert.equal(_cr({ cash: "down" }, 14), 10);
+  assert.equal(_cr({ cash: "down" }, 15), 15);
   assert.equal(_cr({ cash: "ones" }, 13), 13);
   assert.equal(_cr({}, 13), 13);
   const g = { id: "a", name: "x", edition: "classic", cash: "five", properties: [], events: [] };

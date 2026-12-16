@@ -117,8 +117,10 @@
       </fieldset>
       <fieldset class="editions">
         <legend>Cash</legend>
-        <label class="opt"><input type="radio" name="cash" value="ones" checked> <span><b>Ones</b><br><span class="muted">Exact amounts, down to the dollar.</span></span></label>
+        <label class="opt"><input type="radio" name="cash" value="ones" checked> <span><b>$1</b><br><span class="muted">Exact amounts, down to the dollar.</span></span></label>
         <label class="opt"><input type="radio" name="cash" value="five"> <span><b>Nearest $5</b><br><span class="muted">Rent, lifting a mortgage and income tax round up or down to the nearest five.</span></span></label>
+        <label class="opt"><input type="radio" name="cash" value="up"> <span><b>Always round up</b><br><span class="muted">The same amounts, always up to the next multiple of $5.</span></span></label>
+        <label class="opt"><input type="radio" name="cash" value="down"> <span><b>Always round down</b><br><span class="muted">The same amounts, always down to a multiple of $5.</span></span></label>
       </fieldset>
       <div class="row">
         <button class="mon-button" value="create">Create game</button>
@@ -352,7 +354,7 @@
       if (!g) { renderList(); return; }
       const made = gameCreated(g);
       $('gameTitle').textContent = g.name;
-      $('gameMeta').textContent = (g.edition === 'mega' ? 'Monopoly Mega' : 'Monopoly (original)') + (g.cash === 'five' ? ' · nearest $5' : '') + (made ? ' · created ' + ymd(made) : '') + (g.result ? ' · ' + resultLabel(g.result) + (g.result_at ? ' ' + new Date(g.result_at).toLocaleString() : '') : '');
+      $('gameMeta').textContent = (g.edition === 'mega' ? 'Monopoly Mega' : 'Monopoly (original)') + ({ five: ' · nearest $5', up: ' · rounding up to $5', down: ' · rounding down to $5' }[g.cash] || '') + (made ? ' · created ' + ymd(made) : '') + (g.result ? ' · ' + resultLabel(g.result) + (g.result_at ? ' ' + new Date(g.result_at).toLocaleString() : '') : '');
       $('gameResultNotes').textContent = g.result_notes || '';
       $('gameResultNotes').hidden = !g.result_notes;
       $('endGame').textContent = g.result ? 'Edit result' : 'End game';
