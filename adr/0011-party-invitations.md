@@ -17,13 +17,16 @@
 6. **Storage is shared D1** with `app_party_` tables and a numbered migration. Every host statement carries `user_id`; every guest statement carries the party id derived from the token.
 7. **Caps** (documented in `api/party.ts`): 20 parties per host, 200 guests and 500 comments per party, comment 500 characters. Past a cap the answer is `429`.
 8. **Export and delete** are registered with `registerUserData`: a host's parties, guests (names, responses, comments) and no tokens or secrets. Delete removes all of the host's parties and their guest data.
-9. **Calendar:** `/party/i/<token>/event.ics` returns an `.ics` file for the party.
-10. **Tests** cover host isolation, signed-out redirect, token handling (wrong, rotated, closed), guest scoping, escaping, cross-site `403`, caps, `no-store` and export/delete.
+9. **Open counts:** each invitation view is counted per viewer cookie in `app_party_opens` and shown to the host as opens and estimated unique viewers. No IP or User-Agent is stored; link-preview fetchers are not counted.
+10. **No automatic deletion.** A party lives until the host or account deletes it.
+11. **Calendar:** `/party/i/<token>/event.ics` returns an `.ics` file for the party.
+12. **Tests** cover host isolation, signed-out redirect, token handling (wrong, rotated, closed), guest scoping, escaping, cross-site `403`, caps, `no-store` and export/delete and open counting (preview bots, host views, cap).
 
 ## Consequences
 
 - Anyone with the link can RSVP, and a leaked link must be rotated. Names are unverified.
-- Guest data is retained until the host deletes the party or account.
+- Guest data is retained until the host deletes the party or account; nothing expires.
+- Open counts are estimates: cookies reset and look-alike bots count.
 - Public write routes are abuse-prone; caps limit damage but there is no per-IP rate limit in v1.
 - Wrong tokens return the same page as unknown tokens, so links cannot be probed for existence.
 

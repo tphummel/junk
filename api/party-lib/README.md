@@ -4,9 +4,9 @@ Decisions: [ADR 0011](../../adr/0011-party-invitations.md). Procedure: [`new-api
 
 ## Scope (v1)
 
-- Host: create, edit and delete a party (title, start time and time zone, optional end, place, description, host message, RSVP deadline, plus-one/party-size limit); see the guest list with counts; copy, rotate or close the link; remove a guest or comment.
-- Guest: open the link, see the details and who is coming, RSVP yes / no / maybe with name and party size, edit that RSVP later, post a short comment, add to calendar.
-- Out of scope: email or SMS sending, bring-lists, photos, recurring events, per-guest links, per-IP rate limits.
+- Host: create, edit and delete a party (title, start time and time zone, optional end, place, description, host message, RSVP deadline, plus-one/party-size limit); see the guest list with RSVP counts and how many times the invitation was opened; copy, rotate or close the link; remove a guest or comment.
+- Guest: open the link (counted, see Open counts), see the details and who is coming, RSVP yes / no / maybe with name and party size, edit that RSVP later, post a short comment, add to calendar.
+- Out of scope: email or SMS sending, bring-lists, photos, recurring events, per-guest links, per-IP rate limits, automatic expiry.
 
 ## Files
 
@@ -40,8 +40,17 @@ Host ids are random 12-character ids, not sequential. Guests never see host ids.
 - `app_party_events(id, user_id, title, starts_at, ends_at, tz, place, description, host_message, rsvp_deadline, max_party, token_hash, closed, created_at, updated_at)`; index on `user_id`, unique on `token_hash`.
 - `app_party_guests(id, event_id, name, response, party_size, secret_hash, created_at, updated_at)`.
 - `app_party_comments(id, event_id, guest_id, body, created_at)`.
+- `app_party_opens(event_id, viewer_id, first_at, last_at, opens)`, primary key `(event_id, viewer_id)`.
 - Times are stored as UTC ISO strings plus the IANA zone, and shown in that zone.
 - Guest edit cookie: `party_g_<eventId>` = `<guestId>.<secret>`, `HttpOnly; Secure; SameSite=Lax; Path=/party/i/<token>`, 1 year. Losing it means submitting a new RSVP; the host can remove duplicates.
+
+## Open counts
+
+- Each `GET /party/i/<token>` that renders the invitation counts as an open. The page sets a `party_v_<eventId>` cookie holding a random viewer id (same attributes as the edit cookie) and upserts that viewer's row. The host sees total opens, unique viewers and the last open time.
+- Unique viewers are an estimate: a new browser or cleared cookies counts as a new viewer, and one person on two devices counts twice. The host page says so.
+- `HEAD` requests, and well-known link-preview fetchers (by User-Agent) are not counted, so pasting the link into a chat does not inflate it. Bots that look like browsers cannot be told apart.
+- Cap: 2000 viewer rows per party. Past it, only a running total on the event row is incremented. Opens by the signed-in host are not counted.
+- No IP address or User-Agent is stored. Opens are listed in the export as counts, not viewers, and deleted with the party.
 
 ## Validation
 
@@ -61,5 +70,4 @@ A random seed per [ADR 0003](../../adr/0003-look.md), light and dark, one accent
 
 ## Open questions
 
-- Should the host see "opened" counts? (Not in v1; it needs a view table.)
-- Retention: delete a party automatically some time after it ends?
+None. Decided: opens are counted in v1; parties are never deleted automatically, only by the host or with the account.
