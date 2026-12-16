@@ -5,7 +5,7 @@ GEM
       libxml-ruby (>= 1.1.0)
       rake (>= 0.7.0)
     Platform (0.4.0)
-    addressable (2.9.2)
+    addressable (2.10.0)
       public_suffix (>= 2.0.2, < 8.0)
     aliyun-sdk (0.8.0)
       nokogiri (~> 1.6)
@@ -57,8 +57,7 @@ GEM
       fog-xenserver
       fog-xml (~> 0.1.1)
       ipaddress (~> 0.5)
-    fog-aliyun (0.4.1)
-      addressable (>= 2.8, < 2.10)
+    fog-aliyun (0.3.19)
       aliyun-sdk (~> 0.8.0)
       fog-core
       fog-json
@@ -189,7 +188,7 @@ GEM
       open4 (>= 0.4.0)
     posix-spawn (0.3.6)
     progressbar (0.20.0)
-    public_suffix (7.0.5)
+    public_suffix (7.1.0)
     racc (1.8.1)
     rake (10.0.3)
     rbvmomi (1.8.5)
