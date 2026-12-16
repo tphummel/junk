@@ -297,7 +297,7 @@ def weave_leg(P, ball, t0, order, lane_y, passes, F, gather=False, gap=1.3):
         for lane, p in enumerate(new):
             old = cur.index(p)
             if old != lane:
-                moves[p].append((ts, ts + 1.0, lane_y[old], lane_y[lane], 4.5))
+                moves[p].append((ts, ts + 1.2, lane_y[old], lane_y[lane], 6.0 if p == holder else 0.0))
         ball.pass_to(t0 + ts, t0 + ts + 0.5, holder, recv)
         cur, passer = new, holder
     end = t + gap * (len(passes) - 1) + 1.0
