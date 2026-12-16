@@ -42,3 +42,18 @@ export function cleanNickname(input: unknown, fallback: string): string {
   const s = typeof input === "string" ? input.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40) : "";
   return s || fallback;
 }
+
+/**
+ * A same-site path to return to after signing in, or null. Only a path is accepted ("/party-post/abc?n=1"):
+ * no scheme or host, no "//" or backslash (browsers read those as another site), no control characters.
+ */
+export function safeNext(input: unknown): string | null {
+  if (typeof input !== "string" || input.length > 300) return null;
+  if (!/^\/(?![\/\\])[^\u0000-\u001f\u007f\\]*$/.test(input)) return null;
+  return input;
+}
+
+/** The sign-in page, remembering where to come back to. */
+export function loginPath(next: string | null): string {
+  return next ? `/account/login?next=${encodeURIComponent(next)}` : "/account/login";
+}

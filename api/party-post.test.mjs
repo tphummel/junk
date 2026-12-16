@@ -47,7 +47,8 @@ test("signed-out visitors are sent to the login page from every host route", asy
   for (const [method, path] of [["GET", "/"], ["GET", "/new"], ["POST", "/new"], ["GET", `/${id}`], ["GET", `/${id}/edit`], ["POST", `/${id}/rotate`], ["POST", `/${id}/delete`]]) {
     const res = await anon.request(`${BASE}${path}`, { method });
     assert.equal(res.status, 303, `${method} ${path}`);
-    assert.equal(res.headers.get("location"), "/account/login");
+    const back = method === "GET" ? path === "/" ? "/party-post/" : `/party-post${path}` : "/party-post/";
+    assert.equal(res.headers.get("location"), `/account/login?next=${encodeURIComponent(back)}`);
   }
 });
 
@@ -126,7 +127,7 @@ test("the invitation page is public, not cacheable and not indexed", async () =>
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.equal(res.headers.get("x-robots-tag"), "noindex");
-  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(res.headers.get("referrer-policy"), "same-origin");
   const html = await res.text();
   assert.match(html, /name="robots" content="noindex"/);
   assert.match(html, /Dana&#39;s 40th/);

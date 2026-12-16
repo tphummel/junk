@@ -39,6 +39,64 @@ test("visitors are sent to the login page, which warns that there is no email re
   assert.match(signup, /there is no email recovery/);
 });
 
+test("sign-in and signup pages remember a same-site page to return to", async () => {
+  const { Browser } = setup();
+  const b = new Browser();
+  const next = "/party-post/abc123?n=created";
+  const q = encodeURIComponent(next);
+  const login = await text(await b.request(`/account/login?next=${q}`));
+  assert.match(login, /<form data-passkey="login" class="card" data-next="\/party-post\/abc123\?n=created">/);
+  assert.match(login, /<input type="hidden" name="next" value="\/party-post\/abc123\?n=created">/);
+  assert.match(login, new RegExp(`href="/account/signup\\?next=${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`));
+  const signup = await text(await b.request(`/account/signup?next=${q}`));
+  assert.match(signup, /<form data-passkey="signup" class="card" data-next="\/party-post\/abc123\?n=created">/);
+  assert.match(signup, new RegExp(`href="/account/login\\?next=`));
+  assert.ok(!/data-next/.test(await text(await b.request("/account/login"))), "no next, no data-next");
+});
+
+test("a next that is not a plain same-site path is ignored", async () => {
+  const { Browser } = setup();
+  const b = new Browser();
+  for (const bad of ["//evil.example/x", "https://evil.example/", "/\\evil.example", "javascript:alert(1)", "party-post/", "/ok\nSet-Cookie: x=1", "/" + "a".repeat(300)]) {
+    const html = await text(await b.request(`/account/login?next=${encodeURIComponent(bad)}`));
+    assert.ok(!/data-next|name="next"/.test(html), JSON.stringify(bad));
+    assert.ok(!html.includes("evil.example"), JSON.stringify(bad));
+  }
+  await b.signup("tom");
+  for (const bad of ["//evil.example/x", "https://evil.example/", "/\\evil.example"]) {
+    const res = await b.request(`/account/login?next=${encodeURIComponent(bad)}`);
+    assert.equal(res.headers.get("location"), "/account/", JSON.stringify(bad));
+  }
+});
+
+test("a signed-in visitor on the sign-in or signup page goes straight to next", async () => {
+  const { Browser } = setup();
+  const b = new Browser();
+  await b.signup("tom");
+  const q = encodeURIComponent("/party-post/?n=deleted");
+  assert.equal((await b.request(`/account/login?next=${q}`)).headers.get("location"), "/party-post/?n=deleted");
+  assert.equal((await b.request(`/account/signup?next=${q}`)).headers.get("location"), "/party-post/?n=deleted");
+  assert.equal((await b.request("/account/login")).headers.get("location"), "/account/");
+});
+
+test("after signup the backup codes page offers a way back to where the visitor was going", async () => {
+  const { Browser } = setup();
+  const b = new Browser();
+  await b.signup("tom");
+  const withNext = await text(await b.request(`/account/backup-codes?n=welcome&next=${encodeURIComponent("/party-post/new")}`));
+  assert.match(withNext, /<a class="button" href="\/party-post\/new">Continue to where you were going<\/a>/);
+  const without = await text(await b.request("/account/backup-codes?n=welcome&next=%2F%2Fevil.example"));
+  assert.ok(!/Continue to where/.test(without));
+});
+
+test("a failed backup-code sign-in keeps the page to return to", async () => {
+  const { Browser } = setup();
+  const b = new Browser();
+  const res = await b.request("/account/login/backup", { method: "POST", form: { username: "nobody", code: "AAAA-BBBB-CCCC-DDDD", next: "/party-post/" } });
+  assert.equal(res.status, 401);
+  assert.match(await text(res), /<input type="hidden" name="next" value="\/party-post\/">/);
+});
+
 test("signup page is closed when signup is closed", async () => {
   const { Browser } = setup({ signup: "closed" });
   assert.equal((await new Browser().request("/account/signup")).status, 403);

@@ -11,7 +11,7 @@ import { Hono } from "hono";
 import * as store from "./auth-lib/store.ts";
 import { generateCodes, hashCode } from "./auth-lib/codes.ts";
 import { collectUserData, deleteUserData } from "./auth-lib/user-data.ts";
-import { errorText, h, notice, raw, renderPage, when, whenText } from "./auth-lib/html.ts";
+import { errorText, esc, h, notice, raw, renderPage, when, whenText } from "./auth-lib/html.ts";
 import {
   clearSessionCookie,
   loadAuth,
@@ -24,7 +24,7 @@ import {
   type Ctx,
   type Env,
 } from "./auth-lib/session.ts";
-import { cleanNickname } from "./auth-lib/util.ts";
+import { cleanNickname, loginPath, safeNext } from "./auth-lib/util.ts";
 import { providerName } from "./auth-lib/webauthn.ts";
 
 const app = new Hono<Env>();
@@ -68,18 +68,19 @@ const isResponse = (v: Auth | Response): v is Response => v instanceof Response;
 
 // ---- visitors ----
 
-function loginBody(error?: string) {
+function loginBody(error?: string, next: string | null = null) {
   return h`<h1>Sign in</h1>
     ${error ? h`<p class="error" role="alert">${error}</p>` : ""}
-    <form data-passkey="login" class="card">
+    <form data-passkey="login" class="card"${next ? raw(` data-next="${esc(next)}"`) : ""}>
       <p>Use a passkey saved on this device, in your password manager, or on a security key.</p>
       <button type="submit">Sign in with a passkey</button>
       <p data-error class="error" role="alert"></p>
     </form>
-    <p>No account? <a href="/account/signup">Create one</a>.</p>
+    <p>No account? <a href="${next ? `/account/signup?next=${encodeURIComponent(next)}` : "/account/signup"}">Create one</a>.</p>
     <details class="card">
       <summary>Locked out? Use a backup code</summary>
       <form method="post" action="/account/login/backup">
+        ${next ? h`<input type="hidden" name="next" value="${next}">` : ""}
         <label for="bu">Username</label>
         <input id="bu" name="username" type="text" autocomplete="username" required maxlength="32">
         <label for="bc">Backup code</label>
@@ -91,8 +92,9 @@ function loginBody(error?: string) {
 }
 
 app.get("/login", async (c) => {
-  if (await loadAuth(c)) return c.redirect("/account/", 303);
-  return page(c, { title: "Sign in", body: loginBody(), flash: flash(c) });
+  const next = safeNext(c.req.query("next"));
+  if (await loadAuth(c)) return c.redirect(next ?? "/account/", 303);
+  return page(c, { title: "Sign in", body: loginBody(undefined, next), flash: flash(c) });
 });
 
 app.post("/login/backup", async (c) => {
@@ -102,7 +104,7 @@ app.post("/login/backup", async (c) => {
   const now = Date.now();
   const { ip } = requestMeta(c);
   const user = username ? await store.getUserByUsername(c.env.DB, username) : null;
-  const render = (msg: string, status: 401 | 429) => page(c, { title: "Sign in", body: loginBody(msg) }, status);
+  const render = (msg: string, status: 401 | 429) => page(c, { title: "Sign in", body: loginBody(msg, safeNext(form.next)) }, status);
   if (await store.tooManyFailures(c.env.DB, user?.id ?? null, ip, now)) {
     return render("Too many failed attempts. Try again in 15 minutes.", 429);
   }
@@ -117,14 +119,15 @@ app.post("/login/backup", async (c) => {
 });
 
 app.get("/signup", async (c) => {
-  if (await loadAuth(c)) return c.redirect("/account/", 303);
+  const next = safeNext(c.req.query("next"));
+  if (await loadAuth(c)) return c.redirect(next ?? "/account/", 303);
   if (c.env.SIGNUP === "closed") {
     return page(c, { title: "Create account", body: h`<h1>Create account</h1><p>Signup is closed.</p>` }, 403);
   }
   return page(c, {
     title: "Create account",
     body: h`<h1>Create account</h1>
-      <form data-passkey="signup" class="card">
+      <form data-passkey="signup" class="card"${next ? raw(` data-next="${esc(next)}"`) : ""}>
         <label for="u">Username</label>
         <input id="u" name="username" type="text" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_\\-]{3,32}" autocomplete="username" autocapitalize="none" spellcheck="false">
         <p class="muted">3 to 32 letters, digits, _ or -. It is only a label; you sign in with your passkey.</p>
@@ -135,7 +138,7 @@ app.get("/signup", async (c) => {
         <p><button type="submit">Create account with a passkey</button></p>
         <p data-error class="error" role="alert"></p>
       </form>
-      <p>Already have one? <a href="/account/login">Sign in</a>.</p>`,
+      <p>Already have one? <a href="${next ? `/account/login?next=${encodeURIComponent(next)}` : "/account/login"}">Sign in</a>.</p>`,
   });
 });
 
@@ -324,6 +327,7 @@ app.get("/backup-codes", async (c) => {
     current: "backup-codes",
     flash: flash(c),
     body: h`<h1>Backup codes</h1>
+      ${safeNext(c.req.query("next")) ? h`<p><a class="button" href="${safeNext(c.req.query("next"))}">Continue to where you were going</a></p>` : ""}
       <p>Backup codes are your way back in if you lose access to your passkeys. There is no email fallback. Each code works once, and signing in with one gives a one hour session to add a new passkey.</p>
       <div class="card">
         <h2 style="margin-top:0">Status</h2>
