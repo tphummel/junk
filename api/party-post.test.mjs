@@ -9,8 +9,10 @@ const BASE = "/party-post";
 
 const goodForm = (over = {}) => ({
   title: "Dana's 40th",
-  starts: "2026-12-20T19:00",
-  ends: "",
+  starts_date: "2026-12-20",
+  starts_time: "19:00",
+  ends_date: "",
+  ends_time: "",
   tz: "America/Los_Angeles",
   place: "12 Elm Street",
   description: "Snacks and games",
@@ -68,9 +70,13 @@ test("host form validation shows a fixed message and keeps what was typed", asyn
   const { host } = await world();
   const cases = [
     [{ title: "" }, /title/i],
-    [{ starts: "" }, /start/i],
-    [{ starts: "2026-02-31T10:00" }, /start/i],
-    [{ ends: "2026-12-20T18:00" }, /end must be after/i],
+    [{ starts_date: "" }, /choose the start date/i],
+    [{ starts_date: "2026-02-31" }, /start date is not valid/i],
+    [{ starts_time: "" }, /choose the start time/i],
+    [{ starts_time: "25:99" }, /start time is not valid/i],
+    [{ ends_time: "18:00" }, /end must be after/i],
+    [{ ends_date: "2026-12-21" }, /add the end time/i],
+    [{ ends_date: "2026-02-31", ends_time: "10:00" }, /end date is not valid/i],
     [{ tz: "Mars/Olympus" }, /time zone/i],
     [{ rsvp_deadline: "nope" }, /reply-by/i],
     [{ max_party: "0" }, /between 1 and 20/i],
@@ -272,7 +278,7 @@ test("a reply deadline in the party's time zone closes replies after that day", 
 
 test("the calendar file is a valid .ics with the party's local time and zone", async () => {
   const t = await world();
-  const { token } = await create(t.host, { title: "Dana, 40; party", ends: "2026-12-21T01:00", description: "Line one\nLine two" });
+  const { token } = await create(t.host, { title: "Dana, 40; party", ends_date: "2026-12-21", ends_time: "01:00", description: "Line one\nLine two" });
   const res = await new t.Browser().request(`${BASE}/i/${token}/event.ics`);
   assert.equal(res.status, 200);
   assert.match(res.headers.get("content-type"), /^text\/calendar; charset=utf-8/);
@@ -285,7 +291,7 @@ test("the calendar file is a valid .ics with the party's local time and zone", a
   assert.match(ics, /DESCRIPTION:Line one\\nLine two\r\n/);
   assert.ok(ics.endsWith("END:VCALENDAR\r\n"));
   for (const line of ics.split("\r\n")) assert.ok(new TextEncoder().encode(line).length <= 75, line);
-  const noEnd = await (await new t.Browser().request(`${BASE}/i/${(await create(t.host, { ends: "" })).token}/event.ics`)).text();
+  const noEnd = await (await new t.Browser().request(`${BASE}/i/${(await create(t.host, { ends_date: "", ends_time: "" })).token}/event.ics`)).text();
   assert.match(noEnd, /DTEND;TZID=America\/Los_Angeles:20261220T210000/, "two hours when there is no end");
 });
 
@@ -425,4 +431,36 @@ test("the Worker prefix redirects and unknown host paths are a rendered 404", as
   const t = await world();
   assert.equal((await t.host.request(`${BASE}/zzzzzzzzzzzz`)).status, 404);
   assert.equal((await t.host.request(`${BASE}/nothing/here`)).status, 404);
+});
+
+test("an end time with no end date ends the same day", async () => {
+  const t = await world();
+  const { token } = await create(t.host, { ends_date: "", ends_time: "22:30" });
+  const ics = await (await new t.Browser().request(`${BASE}/i/${token}/event.ics`)).text();
+  assert.match(ics, /DTEND;TZID=America\/Los_Angeles:20261220T223000/);
+});
+
+test("the form says which field is wrong in a visible message instead of relying on the browser", async () => {
+  const { host } = await world();
+  const html = await (await host.request(`${BASE}/new`)).text();
+  assert.match(html, /<form method="post" action="\/party-post\/new" novalidate>/);
+  for (const id of ["starts_date", "starts_time", "ends_date", "ends_time"]) assert.match(html, new RegExp(`id="${id}"`));
+  const res = await host.request(`${BASE}/new`, { method: "POST", form: goodForm({ starts_date: "", starts_time: "19:00", title: "Keep me" }) });
+  assert.equal(res.status, 400);
+  const bad = await res.text();
+  assert.match(bad, /<p class="error" role="alert">Choose the start date\.<\/p>/);
+  assert.match(bad, /value="Keep me"/);
+  assert.match(bad, /value="19:00"/);
+});
+
+test("only the new-party form fills the time zone from the browser; editing keeps the saved zone", async () => {
+  const { host } = await world();
+  assert.match(await (await host.request(`${BASE}/new`)).text(), /<input id="tz"[^>]* data-tz-default>/);
+  const { id } = await create(host, { tz: "Europe/Paris", ends_date: "2026-12-21", ends_time: "01:00" });
+  const edit = await (await host.request(`${BASE}/${id}/edit`)).text();
+  assert.ok(!/<input id="tz"[^>]*data-tz-default/.test(edit));
+  assert.match(edit, /value="Europe\/Paris"/);
+  for (const [name, value] of [["starts_date", "2026-12-20"], ["starts_time", "19:00"], ["ends_date", "2026-12-21"], ["ends_time", "01:00"]]) {
+    assert.match(edit, new RegExp(`name="${name}" type="(date|time)"[^>]* value="${value}"`));
+  }
 });

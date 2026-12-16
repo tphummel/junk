@@ -108,8 +108,10 @@ const todayIn = (tz: string, now: number) => new Intl.DateTimeFormat("en-CA", { 
 function parseEventForm(f: Record<string, string>): { fields: db.EventFields } | { error: string; values: FormValues } {
   const values: FormValues = {
     title: clean(f.title, 100),
-    starts: clean(f.starts, 16),
-    ends: clean(f.ends, 16),
+    starts_date: clean(f.starts_date, 10),
+    starts_time: clean(f.starts_time, 8).slice(0, 5),
+    ends_date: clean(f.ends_date, 10),
+    ends_time: clean(f.ends_time, 8).slice(0, 5),
     tz: clean(f.tz, 60),
     place: clean(f.place, 300),
     description: clean(f.description, 2000, true),
@@ -118,10 +120,22 @@ function parseEventForm(f: Record<string, string>): { fields: db.EventFields } |
     max_party: clean(f.max_party, 3),
   };
   const fail = (error: string) => ({ error, values });
+  const timeOk = (t: string) => /^\d{2}:\d{2}$/.test(t);
   if (!values.title) return fail("Give the party a title of 1 to 100 characters.");
-  if (!validLocal(values.starts)) return fail("Choose a start date and time.");
-  if (values.ends && !validLocal(values.ends)) return fail("The end date and time is not valid.");
-  if (values.ends && values.ends <= values.starts) return fail("The end must be after the start.");
+  if (!values.starts_date) return fail("Choose the start date.");
+  if (!validDay(values.starts_date)) return fail("The start date is not valid.");
+  if (!values.starts_time) return fail("Choose the start time.");
+  const starts = `${values.starts_date}T${values.starts_time}`;
+  if (!timeOk(values.starts_time) || !validLocal(starts)) return fail("The start time is not valid.");
+  let ends: string | null = null;
+  if (values.ends_date && !values.ends_time) return fail("Add the end time, or clear the end date.");
+  if (values.ends_time) {
+    const endsDate = values.ends_date || values.starts_date;
+    if (!validDay(endsDate)) return fail("The end date is not valid.");
+    ends = `${endsDate}T${values.ends_time}`;
+    if (!timeOk(values.ends_time) || !validLocal(ends)) return fail("The end time is not valid.");
+    if (ends <= starts) return fail("The end must be after the start.");
+  }
   if (!validTz(values.tz)) return fail("Use a time zone name such as America/Los_Angeles or UTC.");
   if (values.rsvp_deadline && !validDay(values.rsvp_deadline)) return fail("The reply-by date is not valid.");
   const max = Number(values.max_party);
@@ -129,8 +143,8 @@ function parseEventForm(f: Record<string, string>): { fields: db.EventFields } |
   return {
     fields: {
       title: values.title,
-      starts_local: values.starts,
-      ends_local: values.ends || null,
+      starts_local: starts,
+      ends_local: ends,
       tz: values.tz,
       place: values.place,
       description: values.description,
@@ -182,7 +196,8 @@ app.get("/", async (c) => {
 });
 
 async function formPage(c: Ctx, title: string, v: FormValues, action: string, submit: string, cancel: string, error?: string, status: Status = 200) {
-  return page(c, { title, host: hostName(c), body: h`<h1>${title}</h1>${eventForm(v, action, submit, cancel)}`, flash: { error } }, status);
+  const isNew = action === "/party-post/new";
+  return page(c, { title, host: hostName(c), body: h`<h1>${title}</h1>${eventForm(v, action, submit, cancel, isNew)}`, flash: { error } }, status);
 }
 
 app.get("/new", (c) => formPage(c, "New party", EMPTY_FORM, "/party-post/new", "Create party", "/party-post/"));

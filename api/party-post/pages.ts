@@ -6,7 +6,7 @@ import type { CommentRow, EventRow, GuestRow, OpenStats } from "./db.ts";
 
 export type Html = ReturnType<typeof h>;
 
-export const VERSION = "2026-12-16T20:30:00Z";
+export const VERSION = "2026-12-16T22:00:00Z";
 
 const CSS = `
 :root {
@@ -56,8 +56,9 @@ button, .button { font: inherit; background: var(--primary); color: var(--on-pri
 button.secondary, .button.secondary { background: transparent; color: var(--primary); border: 2px solid var(--primary); }
 button.danger { background: transparent; color: var(--danger); border: 2px solid var(--danger); }
 button.small { padding: .15rem .5rem; font-size: .9rem; }
-input[type=text], input[type=number], input[type=date], input[type=datetime-local], textarea { font: inherit; color: var(--text); background: var(--bg); border: 2px solid var(--support); border-radius: .4rem; padding: .45rem .6rem; width: 100%; max-width: 100%; }
+input[type=text], input[type=number], input[type=date], input[type=time], textarea { font: inherit; color: var(--text); background: var(--bg); border: 2px solid var(--support); border-radius: .4rem; padding: .45rem .6rem; width: 100%; max-width: 100%; }
 input[type=number] { width: 6rem; }
+input[type=date], input[type=time] { width: auto; min-width: 11rem; }
 textarea { min-height: 5rem; }
 label { display: block; margin: .9rem 0 .25rem; }
 fieldset { border: 0; padding: 0; margin: .9rem 0 0; }
@@ -195,8 +196,10 @@ export function hostList(events: EventRow[]): Html {
 
 export interface FormValues {
   title: string;
-  starts: string;
-  ends: string;
+  starts_date: string;
+  starts_time: string;
+  ends_date: string;
+  ends_time: string;
   tz: string;
   place: string;
   description: string;
@@ -205,13 +208,29 @@ export interface FormValues {
   max_party: string;
 }
 
-export const EMPTY_FORM: FormValues = { title: "", starts: "", ends: "", tz: "UTC", place: "", description: "", host_message: "", rsvp_deadline: "", max_party: "4" };
+export const EMPTY_FORM: FormValues = {
+  title: "",
+  starts_date: "",
+  starts_time: "",
+  ends_date: "",
+  ends_time: "",
+  tz: "UTC",
+  place: "",
+  description: "",
+  host_message: "",
+  rsvp_deadline: "",
+  max_party: "4",
+};
 
 export function formValuesOf(e: EventRow): FormValues {
+  const [startsDate, startsTime] = e.starts_local.split("T");
+  const [endsDate, endsTime] = e.ends_local ? e.ends_local.split("T") : ["", ""];
   return {
     title: e.title,
-    starts: e.starts_local,
-    ends: e.ends_local ?? "",
+    starts_date: startsDate,
+    starts_time: startsTime,
+    ends_date: endsDate,
+    ends_time: endsTime,
     tz: e.tz,
     place: e.place,
     description: e.description,
@@ -221,17 +240,24 @@ export function formValuesOf(e: EventRow): FormValues {
   };
 }
 
-export function eventForm(v: FormValues, action: string, submit: string, cancelHref: string): Html {
-  return h`<form method="post" action="${action}">
+/** `isNew` also fills the time zone from the browser; an existing party keeps the zone it was saved with. */
+export function eventForm(v: FormValues, action: string, submit: string, cancelHref: string, isNew = false): Html {
+  // novalidate: the server checks every field and says which one is wrong in a message at the top, which a
+  // browser's brief hint on one field cannot match (an unfinished date looks filled in on a phone).
+  return h`<form method="post" action="${action}" novalidate>
     <label for="title">Title</label>
     <input id="title" name="title" type="text" required maxlength="100" value="${v.title}">
-    <label for="starts">Starts</label>
-    <input id="starts" name="starts" type="datetime-local" required value="${v.starts}">
-    <label for="ends">Ends (optional)</label>
-    <input id="ends" name="ends" type="datetime-local" value="${v.ends}">
-    <p class="muted">Calendars show two hours when there is no end.</p>
+    <label for="starts_date">Start date</label>
+    <input id="starts_date" name="starts_date" type="date" required value="${v.starts_date}">
+    <label for="starts_time">Start time</label>
+    <input id="starts_time" name="starts_time" type="time" required value="${v.starts_time}">
+    <label for="ends_date">End date (optional)</label>
+    <input id="ends_date" name="ends_date" type="date" value="${v.ends_date}">
+    <label for="ends_time">End time (optional)</label>
+    <input id="ends_time" name="ends_time" type="time" value="${v.ends_time}">
+    <p class="muted">An end time with no end date ends the same day. Calendars show two hours when there is no end.</p>
     <label for="tz">Time zone</label>
-    <input id="tz" name="tz" type="text" required maxlength="60" value="${v.tz}" data-tz-default>
+    <input id="tz" name="tz" type="text" required maxlength="60" value="${v.tz}"${isNew ? raw(" data-tz-default") : ""}>
     <label for="place">Place (optional)</label>
     <input id="place" name="place" type="text" maxlength="300" value="${v.place}">
     <label for="description">Details (optional)</label>
