@@ -78,7 +78,8 @@
     /* The current step's heavy line is traced along the curve as it runs down (--p, 0 to 1), easing from bright (--accent) to lighter yellow; done lines stay thin and light. */
     #mouth { --accent-light: color-mix(in srgb, var(--accent) 45%, white); }
     #mouth.live .guide.done, #mouth.finished .guide { stroke: var(--accent-light); opacity: 1; }
-    #mouth .trace { stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; opacity: 0; }
+    /* Butt caps and a gap longer than the path keep an empty trace from leaving a dot at either end. */
+    #mouth .trace { stroke: var(--accent); stroke-width: 6; stroke-linecap: butt; stroke-dasharray: 1 2; stroke-dashoffset: 1; opacity: 0; }
     #mouth.live .trace.active { stroke: color-mix(in srgb, var(--accent-light) calc(var(--p, 0) * 100%), var(--accent)); stroke-dashoffset: calc(1 - var(--p, 0)); opacity: 1; }
     #mouth .lr { fill: var(--primary); font: 600 11px system-ui, sans-serif; }
     #center { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; pointer-events: none; }
