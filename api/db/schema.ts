@@ -86,6 +86,61 @@ export const MIGRATIONS: Migration[] = [
       `CREATE INDEX IF NOT EXISTS auth_events_ip ON auth_events(ip, created_at)`,
     ],
   },
+  {
+    // party-post (api/party-post/README.md). Times are the party's local wall-clock text plus an IANA zone; created_at and
+    // updated_at are epoch milliseconds. Every host statement carries user_id; every guest statement carries event_id.
+    id: "0002_party_post",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS app_party_post_events (
+  id             TEXT PRIMARY KEY,
+  user_id        TEXT NOT NULL REFERENCES auth_users(id),
+  title          TEXT NOT NULL,
+  starts_local   TEXT NOT NULL,
+  ends_local     TEXT,
+  tz             TEXT NOT NULL,
+  place          TEXT NOT NULL DEFAULT '',
+  description    TEXT NOT NULL DEFAULT '',
+  host_message   TEXT NOT NULL DEFAULT '',
+  rsvp_deadline  TEXT,
+  max_party      INTEGER NOT NULL DEFAULT 4,
+  token          TEXT NOT NULL,
+  closed         INTEGER NOT NULL DEFAULT 0,
+  extra_opens    INTEGER NOT NULL DEFAULT 0,
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL
+)`,
+      `CREATE INDEX IF NOT EXISTS app_party_post_events_user ON app_party_post_events(user_id, created_at)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS app_party_post_events_token ON app_party_post_events(token)`,
+      `CREATE TABLE IF NOT EXISTS app_party_post_guests (
+  id           TEXT PRIMARY KEY,
+  event_id     TEXT NOT NULL REFERENCES app_party_post_events(id),
+  name         TEXT NOT NULL,
+  response     TEXT NOT NULL,
+  party_size   INTEGER NOT NULL,
+  secret_hash  TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+)`,
+      `CREATE INDEX IF NOT EXISTS app_party_post_guests_event ON app_party_post_guests(event_id, created_at)`,
+      `CREATE TABLE IF NOT EXISTS app_party_post_comments (
+  id          TEXT PRIMARY KEY,
+  event_id    TEXT NOT NULL REFERENCES app_party_post_events(id),
+  guest_id    TEXT NOT NULL REFERENCES app_party_post_guests(id),
+  guest_name  TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  created_at  INTEGER NOT NULL
+)`,
+      `CREATE INDEX IF NOT EXISTS app_party_post_comments_event ON app_party_post_comments(event_id, created_at)`,
+      `CREATE TABLE IF NOT EXISTS app_party_post_opens (
+  event_id   TEXT NOT NULL REFERENCES app_party_post_events(id),
+  viewer_id  TEXT NOT NULL,
+  first_at   INTEGER NOT NULL,
+  last_at    INTEGER NOT NULL,
+  opens      INTEGER NOT NULL,
+  PRIMARY KEY (event_id, viewer_id)
+)`,
+    ],
+  },
 ];
 
 const ready = new WeakMap<object, Promise<void>>();
