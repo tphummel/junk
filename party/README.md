@@ -31,7 +31,7 @@ Where the code lives: the Worker is one deploy ([ADR 0001](../adr/0001-site-deli
 
 ## Alternatives considered
 
-- **Per-guest personal links.** Better tracking, much more host effort.
+- **Per-guest personal links.** Better tracking, much more host effort. Considered again and declined: the tool sends nothing, so the host would paste each link by hand, and a forwarded link would let someone RSVP as the named guest. One shared link stays.
 - **Guests sign in.** Fits ADR 0007 untouched but loses most guests.
 - **Static page plus JSON API.** Two routes, client rendering and no server-side `noindex` control.
 
