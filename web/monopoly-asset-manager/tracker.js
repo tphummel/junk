@@ -10,7 +10,7 @@
  * @typedef {{ id: string, type: "income-tax", amount: number, note?: string, at: number }} GameEvent
  *   A cost of the game that belongs to no property (income tax). amount is negative: money you paid.
  * @typedef {"win"|"lose"|"draw"} Result
- * @typedef {{ id: string, name: string, edition: "classic"|"mega", properties: Property[], archived?: Property[], events?: GameEvent[], created?: string, result?: Result, result_at?: string, result_notes?: string }} Game
+ * @typedef {{ id: string, name: string, edition: "classic"|"mega", cash?: "ones"|"five"|"up"|"down", properties: Property[], archived?: Property[], events?: GameEvent[], created?: string, result?: Result, result_at?: string, result_notes?: string }} Game
  * `result` is how the game ended, with `result_at` (ISO time it was recorded) and free-text `result_notes`; all absent while the game is open.
  * `created` is an ISO time, set when the game is made (older games get it from their id). `archived` holds properties traded away: out of your set counts and lists, still in the game's money totals.
  */
@@ -37,6 +37,21 @@ export function levelLabel(level) {
 
 /** Interest charged on top of the mortgage value to lift a mortgage. */
 export const UNMORTGAGE_INTEREST = 0.1;
+
+/**
+ * Settle an amount of play money by the game's cash mode, for tables that play without $1 bills: "ones" keeps it as
+ * is, "five" rounds to the nearest $5 (halves round up), "up" always rounds up to a multiple of $5 and "down" always
+ * rounds down.
+ * @param {{cash?: string} | undefined} g @param {number} n
+ */
+export function cashRound(g, n) {
+  switch (g?.cash) {
+    case "five": return Math.round(n / 5) * 5;
+    case "up": return Math.ceil(n / 5) * 5;
+    case "down": return Math.floor(n / 5) * 5;
+    default: return n;
+  }
+}
 
 /** @param {number} n */
 export const round = (n) => Math.round(n * 100) / 100;
@@ -153,16 +168,16 @@ export function addEntry(p, type, amount, note) {
 
 /**
  * Mortgage or lift the mortgage. Returns an error string if not allowed.
- * @param {Property} p @returns {string | null}
+ * @param {Property} p @param {Game} [g] the game, for its cash rounding @returns {string | null}
  */
-export function toggleMortgage(p) {
+export function toggleMortgage(p, g) {
   if (!p.mortgaged) {
     if (p.level > 0) return "Sell all improvements before mortgaging.";
     p.mortgaged = true;
     addEntry(p, "mortgage", p.mortgageValue, "mortgaged");
   } else {
     p.mortgaged = false;
-    addEntry(p, "unmortgage", -Math.ceil((p.mortgageValue * 11) / 10), "lifted mortgage (+10%)");
+    addEntry(p, "unmortgage", -cashRound(g, Math.ceil((p.mortgageValue * 11) / 10)), "lifted mortgage (+10%)");
   }
   return null;
 }
@@ -397,6 +412,12 @@ const owned = (g, p) => g.properties.filter((x) => x.group === p.group).length;
  * @returns {number | null}
  */
 export function rentFor(g, p, dice) {
+  const due = baseRent(g, p, dice);
+  return due == null ? null : cashRound(g, due);
+}
+
+/** @param {Game} g @param {Property} p @param {number} [dice] @returns {number | null} */
+function baseRent(g, p, dice) {
   if (p.mortgaged) return 0;
   const r = p.rents;
   if (!r || !r.length) return null;
@@ -660,7 +681,7 @@ export function planIncomeTax(g, cash = 0) {
   const properties = g.properties.reduce((t, p) => t + p.price, 0);
   const buildings = g.properties.reduce((t, p) => t + p.level * p.houseCost, 0);
   const worth = c + properties + buildings;
-  const percent = round(worth * INCOME_TAX.rate);
+  const percent = cashRound(g, round(worth * INCOME_TAX.rate));
   return { cash: c, properties, buildings, worth, percent, flat: INCOME_TAX.flat };
 }
 

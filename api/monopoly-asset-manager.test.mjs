@@ -690,3 +690,22 @@ test("ending a game sets result, result_at and notes, and the report shows them"
   assert.equal(parseGames([{ ...g, result: "tie" }]), null);
   assert.doesNotMatch(reportHtml({ ...g, result: undefined }), /Result:/);
 });
+
+import { cashRound as _cr, toggleMortgage as _tm } from "../web/monopoly-asset-manager/tracker.js";
+test("cash mode: nearest five rounds rent, lifting a mortgage and income tax", () => {
+  assert.equal(_cr({ cash: "five" }, 12), 10);
+  assert.equal(_cr({ cash: "five" }, 13), 15);
+  assert.equal(_cr({ cash: "five" }, 12.5), 15);
+  assert.equal(_cr({ cash: "up" }, 11), 15);
+  assert.equal(_cr({ cash: "up" }, 15), 15);
+  assert.equal(_cr({ cash: "down" }, 14), 10);
+  assert.equal(_cr({ cash: "down" }, 15), 15);
+  assert.equal(_cr({ cash: "ones" }, 13), 13);
+  assert.equal(_cr({}, 13), 13);
+  const g = { id: "a", name: "x", edition: "classic", cash: "five", properties: [], events: [] };
+  buyProperty(g, CARDS.classic.find((c) => c.name === "Baltic Avenue"));
+  const p = g.properties[0];
+  assert.equal(rentFor(g, p), 5); // 4 doubled? set not owned: 4 -> 5
+  _tm(p, g); _tm(p, g);
+  assert.equal(p.entries.at(-1).amount, -35); // 30 * 1.1 = 33 -> 35
+});

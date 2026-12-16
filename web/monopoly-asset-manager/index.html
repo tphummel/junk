@@ -115,6 +115,13 @@
         <label class="opt"><input type="radio" name="edition" value="classic" checked> <span><b>Standard Monopoly</b><br><span class="muted">40 spaces. Improvements: 4 houses, then a hotel.</span></span></label>
         <label class="opt"><input type="radio" name="edition" value="mega"> <span><b>Monopoly Mega</b><br><span class="muted">Adds 9 deeds (8 streets and the Gas Company), train depots, and a skyscraper above the hotel.</span></span></label>
       </fieldset>
+      <fieldset class="editions">
+        <legend>Cash</legend>
+        <label class="opt"><input type="radio" name="cash" value="ones" checked> <span><b>$1</b><br><span class="muted">Exact amounts, down to the dollar.</span></span></label>
+        <label class="opt"><input type="radio" name="cash" value="five"> <span><b>Nearest $5</b><br><span class="muted">Rent, lifting a mortgage and income tax round up or down to the nearest five.</span></span></label>
+        <label class="opt"><input type="radio" name="cash" value="up"> <span><b>Always round up</b><br><span class="muted">The same amounts, always up to the next multiple of $5.</span></span></label>
+        <label class="opt"><input type="radio" name="cash" value="down"> <span><b>Always round down</b><br><span class="muted">The same amounts, always down to a multiple of $5.</span></span></label>
+      </fieldset>
       <div class="row">
         <button class="mon-button" value="create">Create game</button>
         <button class="mon-button mon-button--paper" value="cancel" formnovalidate>Cancel</button>
@@ -281,7 +288,7 @@
 
   <script type="module">
     import { reportFileName, reportHtml } from './report.js';
-    import { gameCreated, ymd, CARDS, GROUPS, REPAIR_RATES, buyProperty, canDeleteEntry, collectAutoRent, deleteEntry, executeTrade, gameStats, improve, improveGroup, sellGroup, developableSet, levelName, maxLevel, exportFileName, migrateGames, newProperty, parseGames, partialAt, payRepairs, deleteGameEvent, endGame, resultLabel, payIncomeTax, planIncomeTax, planRepairs, planTrade, pricePaid, rentFor, setPricePaid, sellImprovement, stats, toggleMortgage, tradeBlock, uid } from './tracker.js';
+    import { cashRound, gameCreated, ymd, CARDS, GROUPS, REPAIR_RATES, buyProperty, canDeleteEntry, collectAutoRent, deleteEntry, executeTrade, gameStats, improve, improveGroup, sellGroup, developableSet, levelName, maxLevel, exportFileName, migrateGames, newProperty, parseGames, partialAt, payRepairs, deleteGameEvent, endGame, resultLabel, payIncomeTax, planIncomeTax, planRepairs, planTrade, pricePaid, rentFor, setPricePaid, sellImprovement, stats, toggleMortgage, tradeBlock, uid } from './tracker.js';
 
     // Kept from this page's earlier name so games already saved in the browser still load.
     const KEY = 'monopoly-tracker-v1';
@@ -347,7 +354,7 @@
       if (!g) { renderList(); return; }
       const made = gameCreated(g);
       $('gameTitle').textContent = g.name;
-      $('gameMeta').textContent = (g.edition === 'mega' ? 'Monopoly Mega' : 'Monopoly (original)') + (made ? ' · created ' + ymd(made) : '') + (g.result ? ' · ' + resultLabel(g.result) + (g.result_at ? ' ' + new Date(g.result_at).toLocaleString() : '') : '');
+      $('gameMeta').textContent = (g.edition === 'mega' ? 'Monopoly Mega' : 'Monopoly (original)') + ({ five: ' · nearest $5', up: ' · rounding up to $5', down: ' · rounding down to $5' }[g.cash] || '') + (made ? ' · created ' + ymd(made) : '') + (g.result ? ' · ' + resultLabel(g.result) + (g.result_at ? ' ' + new Date(g.result_at).toLocaleString() : '') : '');
       $('gameResultNotes').textContent = g.result_notes || '';
       $('gameResultNotes').hidden = !g.result_notes;
       $('endGame').textContent = g.result ? 'Edit result' : 'End game';
@@ -495,7 +502,7 @@
       more.append(h('progress', { max: String(s.invested || 1), value: String(Math.min(s.returned, s.invested)), 'aria-label': 'Progress to break even' }));
       const actions = h('div', { class: 'row bar' });
       if (p.houseCost > 0) actions.append(btn('build', (p.kind === 'railroad' ? '+ depot (' : '+ build (') + money(p.houseCost) + ')'), btn('sell', '− sell back'));
-      actions.append(btn('mortgage', p.mortgaged ? 'Lift mortgage (' + money(Math.ceil(p.mortgageValue * 1.1)) + ')' : 'Mortgage (+' + money(p.mortgageValue) + ')'), btn('edit', 'Edit'), btn('remove', 'Remove', 'danger'));
+      actions.append(btn('mortgage', p.mortgaged ? 'Lift mortgage (' + money(cashRound(g, Math.ceil(p.mortgageValue * 1.1))) + ')' : 'Mortgage (+' + money(p.mortgageValue) + ')'), btn('edit', 'Edit'), btn('remove', 'Remove', 'danger'));
       if (p.level >= max) actions.querySelector('[data-action=build]')?.setAttribute('disabled', '');
       more.append(actions);
       if (p.rents && p.rents.length) more.append(rentTable(g, p, due));
@@ -518,7 +525,7 @@
       const f = e.target.elements;
       const name = f.name.value.trim().slice(0, 40);
       if (!name) return;
-      const g = { id: uid(), name, edition: f.edition.value, properties: [], created: new Date().toISOString() };
+      const g = { id: uid(), name, edition: f.edition.value, cash: f.cash.value, properties: [], created: new Date().toISOString() };
       games.push(g); currentId = g.id; location.hash = '#/game/' + encodeURIComponent(g.id); save(); say(); render(); window.scrollTo(0, 0);
     });
     $('renameGame').addEventListener('click', () => {
@@ -589,7 +596,7 @@
         if (err && input) input.focus();
       } else if (a === 'build') err = improve(p, maxLevel(g, p));
       else if (a === 'sell') err = sellImprovement(p);
-      else if (a === 'mortgage') err = toggleMortgage(p);
+      else if (a === 'mortgage') err = toggleMortgage(p, game());
       else if (a === 'remove') { if (!confirm('Remove ' + p.name + ' and its history?')) return; g.properties = g.properties.filter((x) => x !== p); }
       else if (a === 'edit') {
         const v = (q, cur) => { const r = prompt(q, String(cur)); return r === null || r.trim() === '' || !(Number(r) >= 0) ? cur : Number(r); };
