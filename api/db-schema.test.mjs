@@ -10,7 +10,10 @@ test("ensureSchema creates the tables and records the migration", async () => {
   await ensureSchema(db);
   assert.deepEqual(
     tables(db).filter((n) => !n.startsWith("sqlite_")),
-    ["auth_backup_codes", "auth_challenges", "auth_events", "auth_passkeys", "auth_sessions", "auth_users", "schema_migrations"],
+    [
+      "app_party_post_comments", "app_party_post_events", "app_party_post_guests", "app_party_post_opens",
+      "auth_backup_codes", "auth_challenges", "auth_events", "auth_passkeys", "auth_sessions", "auth_users", "schema_migrations",
+    ],
   );
   const rows = db.raw.prepare("SELECT id FROM schema_migrations").all();
   assert.deepEqual(rows.map((r) => r.id), MIGRATIONS.map((m) => m.id));

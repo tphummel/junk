@@ -5,8 +5,8 @@
   "compatibility_date": "2026-11-14",
   "assets": {
     "directory": "./web",
-    // Only /api/* and the Worker-rendered pages (ADR 0006: /account/) run Worker code; everything else is static files from web/.
-    "run_worker_first": ["/api/*", "/account", "/account/*"]
+    // Only /api/* and the Worker-rendered pages (ADR 0006: /account/, /party-post/) run Worker code; everything else is static files from web/.
+    "run_worker_first": ["/api/*", "/account", "/account/*", "/party-post", "/party-post/*"]
   },
   // No workers.dev URL; the Worker is only reachable on the custom domain.
   "workers_dev": false,
