@@ -29,7 +29,7 @@ Applies to pages that store user data in the browser; pages storing nothing or o
 - Files can be loaded into one warehouse. A record is identified by `app` and `id`, whichever file or device it came from; the same record can appear in several files. `deviceId` says where it was made, and the file's `device` says which device wrote the file. A record without `deviceId` was made before devices were tracked, so its origin is unknown: the file's `device` only says who held it.
 - Clearing a browser's site data, or a browser that evicts it, gives the page a new device id. That is a new device as far as files can tell.
 - Rolling a page back past a schema change may need a fresh start.
-- Nothing in CI checks this. Older pages are exempt until next modified.
+- A test fails when a page's copy of the shared code is out of date. Nothing else is checked: a new page can still write its own reminder or file check. Every page that stores data must be listed in `COPIES` in `skill/browser-data/scripts/sync-copies.mjs` and use the shared functions rather than its own. Older pages are exempt until next modified.
 
 ## Alternatives considered
 
