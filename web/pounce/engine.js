@@ -201,13 +201,15 @@ const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<'
  * One session as a standalone JSON-able object, with player names resolved. The unsaved in-progress game is left out.
  * @param {{ id: string, venue: string, bonus: number, pile?: number, handicaps?: Record<string, number>, createdAt: number, present: string[], games: any[] }} session
  * @param {{ id: string, name: string }[]} players
+ * @param {{ id: string, label?: string }} [device] the device exporting; when given the file also records it and the export time
  */
-export function sessionExport(session, players) {
+export function sessionExport(session, players, device) {
   const ids = new Set([...session.present, ...session.games.flatMap((g) => g.results.map((r) => r.playerId))]);
   const { present, games, id, venue, bonus, pile, handicaps, createdAt } = session;
   return {
     format: 'pounce-session',
     version: 1,
+    ...(device ? { exportedAt: new Date().toISOString(), device } : {}),
     session: { id, venue, bonus, pile: pile ?? DEFAULT_PILE, handicaps: handicaps ?? {}, createdAt, present, games },
     players: players.filter((p) => ids.has(p.id)),
   };

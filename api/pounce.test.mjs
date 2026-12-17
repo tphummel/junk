@@ -133,3 +133,11 @@ test("html report grid starts with the end time, has no sequence number, and end
   assert.ok(html.includes("<tr><td>8:01 PM</td>") && html.includes("<td>1:30</td></tr>"));
   assert.ok(!html.includes("<th>#</th><th>Ann"));
 });
+
+test("sessionExport records the exporting device only when given one", () => {
+  const session = { id: "s", venue: "Home", bonus: 5, createdAt: 1, present: [], games: [] };
+  assert.equal("device" in sessionExport(session, []), false, "older files have none");
+  const out = sessionExport(session, [], { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "Kitchen iPad" });
+  assert.deepEqual(out.device, { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "Kitchen iPad" });
+  assert.match(out.exportedAt, /^\d{4}-\d{2}-\d{2}T/);
+});

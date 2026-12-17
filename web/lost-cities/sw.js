@@ -1,6 +1,6 @@
 // Offline support: cache the page's own files, never the requests the page sends.
 // Bump CACHE_NAME when a file is removed or renamed so the old entries are deleted on activate.
-const CACHE_NAME = 'lost-cities-v1';
+const CACHE_NAME = 'lost-cities-v2';
 const SCOPE_PATH = '/lost-cities/';
 
 const PRECACHE = [
@@ -8,6 +8,7 @@ const PRECACHE = [
   '/lost-cities/app.js',
   '/lost-cities/engine.js',
   '/lost-cities/store.js',
+  '/lost-cities/device.js',
   '/lost-cities/manifest.webmanifest',
   '/lost-cities/icon.svg',
   '/lost-cities/icon-192.png',

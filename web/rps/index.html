@@ -79,12 +79,125 @@
   <datalist id="players"></datalist>
   <datalist id="venues"></datalist>
   <p class="muted" style="margin-top:2rem">Everything is stored in this browser only (localStorage). Export to keep a copy. <a href="/">&larr; junk</a></p>
+  <p class="muted"><small id="version">2026-12-17T11:39:07Z</small></p>
 
 <script>
 (function () {
   'use strict'
 
   const STORAGE_KEY = 'rps-tracker-v1'
+  const PREFIX = 'rps:'
+  const SCHEMA = 1
+  const WEEK_MS = 7 * 864e5
+
+  // ---- this device ----
+  // rps:deviceId is a random UUID made on first use, kept on this device only and never taken from a file.
+  // rps:deviceLabel is an optional name for this device, such as "Kitchen iPad".
+// device:begin
+const DEVICE_LABEL_MAX = 40;
+const DEVICE_SLUG_MAX = 16;
+const DEVICE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** A random version 4 UUID, lower case. @param {any} [c] a Crypto, for tests */
+function newDeviceId(c = globalThis.crypto) {
+  if (c && typeof c.randomUUID === "function") {
+    const u = String(c.randomUUID()).toLowerCase();
+    if (DEVICE_ID_RE.test(u)) return u;
+  }
+  const b = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === "function") c.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** The device id if `v` is a version 4 UUID, else undefined. Used for ids read from a file. @param {any} v */
+function cleanDeviceId(v) {
+  const s = typeof v === "string" ? v.toLowerCase() : "";
+  return DEVICE_ID_RE.test(s) ? s : undefined;
+}
+
+/** A label people type: control characters become spaces, runs of spaces collapse, at most 40 characters. @param {any} v */
+function cleanDeviceLabel(v) {
+  if (typeof v !== "string") return "";
+  const s = v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim();
+  return Array.from(s).slice(0, DEVICE_LABEL_MAX).join("").trim();
+}
+
+/**
+ * The device as this page knows it, made once per page load. The id is a random UUID kept under `<prefix>deviceId`;
+ * it is made on first use and never taken from a backup file. With storage blocked it lasts until the page closes.
+ * @param {{ getItem(k: string): string | null, setItem(k: string, v: string): void } | null | undefined} store
+ * @param {string} prefix the page's key prefix, such as "pounce:" @param {any} [c] a Crypto, for tests
+ * @returns {{ id: string, label: string }}
+ */
+function loadDevice(store, prefix, c) {
+  let id;
+  let label = "";
+  try {
+    id = store ? store.getItem(prefix + "deviceId") : null;
+    if (typeof id !== "string" || !DEVICE_ID_RE.test(id)) {
+      id = newDeviceId(c);
+      if (store) store.setItem(prefix + "deviceId", id);
+    }
+  } catch {
+    id = id && DEVICE_ID_RE.test(id) ? id : newDeviceId(c);
+  }
+  try {
+    label = cleanDeviceLabel(store ? store.getItem(prefix + "deviceLabel") : "");
+  } catch {
+    /* storage blocked: no label */
+  }
+  return { id, label };
+}
+
+/**
+ * Clean and keep the label; an empty one removes it. Returns what was kept.
+ * @param {{ setItem(k: string, v: string): void, removeItem(k: string): void } | null | undefined} store
+ * @param {string} prefix @param {{ id: string, label: string }} device @param {any} value
+ */
+function saveDeviceLabel(store, prefix, device, value) {
+  device.label = cleanDeviceLabel(value);
+  try {
+    if (store) {
+      if (device.label) store.setItem(prefix + "deviceLabel", device.label);
+      else store.removeItem(prefix + "deviceLabel");
+    }
+  } catch {
+    /* storage blocked: the label lasts until the page closes */
+  }
+  return device.label;
+}
+
+/** The `device` member of an export file. @param {{ id: string, label: string }} d */
+function deviceInfo(d) {
+  return d.label ? { id: d.id, label: d.label } : { id: d.id };
+}
+
+/** The file name part for a device: its label as lower case letters, digits and single hyphens (16 at most), else the first 6 characters of its id. @param {{ id: string, label: string }} d */
+function deviceSlug(d) {
+  const s = d.label
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, DEVICE_SLUG_MAX)
+    .replace(/-+$/, "");
+  return s || d.id.slice(0, 6);
+}
+
+/** `<app>-backup-YYYY-MM-DD-<device>.json`. @param {string} app @param {string} date YYYY-MM-DD @param {{ id: string, label: string }} d */
+function deviceBackupName(app, date, d) {
+  return `${app}-backup-${date}-${deviceSlug(d)}.json`;
+}
+// device:end
+  const store = (() => { try { return localStorage } catch (e) { return null } })()
+  const device = loadDevice(store, PREFIX)
+  const lsGet = k => { try { return localStorage.getItem(PREFIX + k) } catch (e) { return null } }
+  const lsSet = (k, v) => { try { localStorage.setItem(PREFIX + k, v) } catch (e) {} }
   const MOVES = ['rock', 'paper', 'scissors']
   const GLYPH = { rock: '✊', paper: '✋', scissors: '✌️' }
   const BEATS = { rock: 'scissors', paper: 'rock', scissors: 'paper' }
@@ -155,7 +268,7 @@
   function findOrCreate (list, name) {
     let row = list.find(x => sameName(x.name, name))
     if (!row) {
-      row = { id: uid(), name: name.trim(), createdAt: now() }
+      row = { id: uid(), name: name.trim(), createdAt: now(), deviceId: device.id }
       list.push(row)
     }
     return row
@@ -280,7 +393,7 @@
 
   function startSession (name, venueName) {
     const venue = findOrCreate(state.venues, venueName)
-    const session = { id: uid(), name: name.trim() || defaultSessionName(), venueId: venue.id, createdAt: now() }
+    const session = { id: uid(), name: name.trim() || defaultSessionName(), venueId: venue.id, createdAt: now(), deviceId: device.id }
     state.sessions.push(session)
     state.currentSessionId = session.id
     ui.form.moveOne = ui.form.moveTwo = null
@@ -312,7 +425,7 @@
     const p2 = findOrCreate(state.players, nameTwo)
     const outcome = outcomeOf(moveOne, moveTwo)
     state.matches.push({
-      id: uid(), sessionId: session.id, playedAt: now(),
+      id: uid(), sessionId: session.id, playedAt: now(), offset: -new Date().getTimezoneOffset(), deviceId: device.id,
       playerOneId: p1.id, playerTwoId: p2.id,
       moveOne, moveTwo, outcome
     })
@@ -399,7 +512,7 @@
     const matches = sessionMatches(session.id)
     const playerIds = new Set(matches.flatMap(m => [m.playerOneId, m.playerTwoId]))
     return {
-      app: 'rps', version: 1, scope: 'session', exportedAt: now(),
+      app: 'rps', schema: SCHEMA, scope: 'session', exportedAt: now(), device: deviceInfo(device), settings: {},
       session,
       players: state.players.filter(p => playerIds.has(p.id)),
       venues: state.venues.filter(v => v.id === session.venueId),
@@ -410,7 +523,7 @@
 
   function allExport () {
     return {
-      app: 'rps', version: 1, scope: 'all', exportedAt: now(),
+      app: 'rps', schema: SCHEMA, scope: 'all', exportedAt: now(), device: deviceInfo(device), settings: {},
       currentSessionId: state.currentSessionId,
       sessions: state.sessions,
       players: state.players,
@@ -447,8 +560,15 @@
   // Merges a session export or a full export into what is already here.
   // Rows with a known id are skipped; players and venues that match an
   // existing name are folded into the existing row.
+  // the device that made a row, kept only if it is a real device id
+  const deviceField = row => (cleanDeviceId(row.deviceId) ? { deviceId: cleanDeviceId(row.deviceId) } : {})
+
   function importData (data) {
     if (!data || data.app !== 'rps' || !Array.isArray(data.matches)) throw new Error('This is not an RPS tracker export.')
+    // files from before backups carried a schema have a version 1 instead
+    const fileSchema = data.schema !== undefined ? data.schema : data.version
+    if (!Number.isInteger(fileSchema) || fileSchema < 1) throw new Error('This file has no version number.')
+    if (fileSchema > SCHEMA) throw new Error('This file is from a newer version of this page. Reload the page and try again.')
     const sessions = data.sessions || (data.session ? [data.session] : [])
     const remap = { players: new Map(), venues: new Map() }
     for (const key of ['players', 'venues']) {
@@ -456,7 +576,7 @@
         if (!row || !row.id || typeof row.name !== 'string') continue
         const existing = byId(state[key], row.id) || state[key].find(x => sameName(x.name, row.name))
         if (existing) remap[key].set(row.id, existing.id)
-        else state[key].push({ id: row.id, name: row.name, createdAt: row.createdAt || now() })
+        else state[key].push({ id: row.id, name: row.name, createdAt: row.createdAt || now(), ...deviceField(row) })
       }
     }
     let addedSessions = 0
@@ -466,7 +586,7 @@
       const legacy = data.matches.find(m => m && m.sessionId === s.id && m.venueId)
       const wanted = s.venueId || (legacy && legacy.venueId)
       const venueId = remap.venues.get(wanted) || (byId(state.venues, wanted) && wanted) || findOrCreate(state.venues, 'Unknown venue').id
-      state.sessions.push({ id: s.id, name: String(s.name || 'Imported session'), venueId, createdAt: s.createdAt || now() })
+      state.sessions.push({ id: s.id, name: String(s.name || 'Imported session'), venueId, createdAt: s.createdAt || now(), ...deviceField(s) })
       addedSessions++
     }
     let addedMatches = 0
@@ -474,6 +594,7 @@
       if (!m || !m.id || byId(state.matches, m.id)) continue
       const row = {
         id: m.id, sessionId: m.sessionId, playedAt: m.playedAt || now(),
+        ...(Number.isFinite(m.offset) ? { offset: m.offset } : {}), ...deviceField(m),
         playerOneId: remap.players.get(m.playerOneId) || m.playerOneId,
         playerTwoId: remap.players.get(m.playerTwoId) || m.playerTwoId,
         moveOne: m.moveOne, moveTwo: m.moveTwo
@@ -739,7 +860,7 @@
             h('div', { class: 'btns' },
               isCurrent ? null : h('button', { class: 'small', type: 'button', onclick: () => { state.currentSessionId = s.id; save(); go('play') } }, 'Resume'),
               h('button', { class: 'small', type: 'button', onclick: () => { ui.boardScope = s.id; go('board') } }, 'Leaderboard'),
-              h('button', { class: 'small', type: 'button', onclick: () => downloadJson(file + '.json', sessionExport(s)) }, 'Export JSON'),
+              h('button', { class: 'small', type: 'button', onclick: () => downloadJson(file + '-' + deviceSlug(device) + '.json', sessionExport(s)) }, 'Export JSON'),
               h('button', { class: 'small', type: 'button', onclick: () => download(file + '.csv', csv(matches), 'text/csv') }, 'Export CSV'),
               h('button', {
                 class: 'small', type: 'button',
@@ -765,6 +886,48 @@
     ]
   }
 
+  // ---- backup and weekly reminder (ADR 0005) ----
+  // rps:lastBackupAt is set only when the full export completes; rps:remindAfter hides the reminder until then.
+  function agoText (iso) {
+    const t = Date.parse(iso || '')
+    if (!Number.isFinite(t)) return 'never'
+    const d = Math.floor((Date.now() - t) / 864e5)
+    return d <= 0 ? 'today' : d === 1 ? '1 day ago' : d + ' days ago'
+  }
+  function lastBackupText () {
+    const last = lsGet('lastBackupAt')
+    return Number.isFinite(Date.parse(last || '')) ? new Date(last).toLocaleString() + ' (' + agoText(last) + ')' : 'never'
+  }
+  function backupDue () {
+    if (!state.matches.length && !state.sessions.length) return false
+    if (Date.now() < Date.parse(lsGet('remindAfter') || '')) return false
+    const t = Date.parse(lsGet('lastBackupAt') || '')
+    return !Number.isFinite(t) || Date.now() - t > WEEK_MS
+  }
+  async function exportBackup () {
+    const name = 'rps-backup-' + stamp() + '-' + deviceSlug(device) + '.json'
+    const text = JSON.stringify(allExport(), null, 2)
+    try {
+      const file = new File([text], name, { type: 'application/json' })
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: name })
+        lsSet('lastBackupAt', new Date().toISOString())
+        return render()
+      }
+    } catch (err) { if (err && err.name === 'AbortError') return }
+    download(name, text, 'application/json')
+    lsSet('lastBackupAt', new Date().toISOString())
+    render()
+  }
+  function backupBanner () {
+    if (!backupDue()) return null
+    return h('div', { class: 'notice', role: 'status' },
+      h('div', null, 'Last backup: ' + agoText(lsGet('lastBackupAt')) + '. Export now.'),
+      h('div', { class: 'btns' },
+        h('button', { class: 'small', type: 'button', onclick: () => exportBackup() }, 'Export'),
+        h('button', { class: 'small', type: 'button', onclick: () => { lsSet('remindAfter', new Date(Date.now() + 864e5).toISOString()); render() } }, 'Remind me tomorrow')))
+  }
+
   function viewData () {
     const file = h('input', {
       type: 'file', accept: 'application/json,.json', style: 'display:none',
@@ -785,8 +948,16 @@
       h('div', { class: 'card stack' },
         h('h2', null, 'Export all data'),
         h('p', { class: 'muted' }, `${plural(state.sessions.length, 'session')}, ${plural(state.matches.length, 'match')}, ${plural(state.players.length, 'player')}, ${plural(state.venues.length, 'venue')}. To export one session, use the Sessions tab.`),
-        h('button', { type: 'button', onclick: () => downloadJson(all + '.json', allExport()) }, 'Export everything (JSON)'),
+        h('p', { class: 'muted' }, 'Last backup: ' + lastBackupText() + '.'),
+        h('button', { type: 'button', onclick: () => exportBackup() }, 'Export everything (JSON)'),
         h('button', { type: 'button', onclick: () => download(all + '.csv', csv(state.matches), 'text/csv') }, 'Export all matches (CSV)')),
+      h('div', { class: 'card stack' },
+        h('h2', null, 'This device'),
+        h('p', { class: 'muted' }, `Optional. It goes in the backup file and its name, so you can tell your devices apart. Device code ${device.id.slice(0, 6)}.`),
+        h('input', {
+          type: 'text', maxlength: DEVICE_LABEL_MAX, placeholder: 'Kitchen iPad', autocomplete: 'off', 'aria-label': 'Device name', value: device.label,
+          onchange: e => { e.target.value = saveDeviceLabel(store, PREFIX, device, e.target.value) }
+        })),
       h('div', { class: 'card stack' },
         h('h2', null, 'Import'),
         h('p', { class: 'muted' }, 'Merge a JSON export (one session or everything) into this browser. Matches already here are skipped.'),
@@ -832,6 +1003,7 @@
     // on the Play tab the result notice sits under the throw button instead
     const inline = ui.tab === 'play' && session && !saveFailed
     document.getElementById('view').replaceChildren(
+      ...[backupBanner()].filter(Boolean),
       ...(notice && !inline ? [h('div', { class: 'notice ' + notice.type, role: 'status' }, notice.text)] : []),
       ...VIEWS[ui.tab]())
   }

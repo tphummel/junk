@@ -12,7 +12,9 @@ import { createHud } from "./ui/hud.js";
 import { createEffects } from "./ui/effects.js";
 import { drawBoard, readTheme } from "./ui/render.js";
 import { buildScorecard, scorecardFilename, scorecardJson, scorecardSections } from "./ui/scorecard.js";
-import { bestByMode, browserStorage, loadScores, saveScore } from "./ui/scores.js";
+import { ago, backupDue, backupFileName, buildBackup, mergeScores, parseBackup } from "./ui/backup.js";
+import { DEVICE_LABEL_MAX, deviceInfo, deviceSlug, loadDevice, saveDeviceLabel } from "./ui/device.js";
+import { bestByMode, browserStorage, loadScores, saveScore, withId, writeScores } from "./ui/scores.js";
 
 /** @typedef {import("./game/state.js").Game} Game */
 /** @typedef {import("./game/state.js").GameAction} GameAction */
@@ -93,6 +95,8 @@ let round = newRound(game, mode);
 /** @type {Round[]} */
 const rounds = [];
 const storage = browserStorage();
+/** This device: a random id made on first use and an optional label, kept in this browser only. */
+const device = loadDevice(storage, "tetris:");
 let bests = bestByMode(loadScores(storage));
 /** @type {{ record: import("./ui/scores.js").ScoreRecord, card: import("./ui/scorecard.js").Scorecard, newBest: boolean, saved: boolean } | null} */
 let lastResult = null;
@@ -163,22 +167,121 @@ async function copyText(text) {
 
 function exportRound() {
   if (!lastResult) return;
-  downloadText(scorecardFilename(lastResult.card), scorecardJson(lastResult.card));
+  downloadText(scorecardFilename(lastResult.card, deviceSlug(device)), scorecardJson({ ...lastResult.card, device: deviceInfo(device) }));
   exportNote = "Downloaded the round as JSON.";
   renderOverlay();
 }
 
 async function copyRound() {
   if (!lastResult) return;
-  const ok = await copyText(scorecardJson(lastResult.card));
+  const ok = await copyText(scorecardJson({ ...lastResult.card, device: deviceInfo(device) }));
   exportNote = ok ? "Copied the round as JSON." : "Could not copy: use Download JSON instead.";
   renderOverlay();
 }
 
-function exportAllScores() {
-  const scores = loadScores(storage);
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "").replace("T", "-");
-  downloadText(`tetris-scores-${stamp}.json`, scorecardJson({ app: "tetris", format: 1, exportedAt: new Date().toISOString(), scores }));
+// ---- backup (ADR 0005) ----
+// tetris:lastBackupAt is set only when the full export completes; tetris:remindAfter hides the reminder until then.
+const lsGet = (/** @type {string} */ k) => {
+  try {
+    return storage?.getItem(`tetris:${k}`) ?? null;
+  } catch {
+    return null;
+  }
+};
+const lsSet = (/** @type {string} */ k, /** @type {string} */ v) => {
+  try {
+    storage?.setItem(`tetris:${k}`, v);
+  } catch {
+    // Storage blocked: the page still works.
+  }
+};
+/** What the last backup action did, shown on the title card. */
+let backupNote = "";
+let persistAsked = false;
+
+/** Ask the browser to keep this site's storage once there are results; a refusal is ignored. */
+function requestPersistence() {
+  if (persistAsked) return;
+  persistAsked = true;
+  try {
+    navigator.storage?.persist?.().catch(() => {});
+  } catch {
+    // Not available.
+  }
+}
+
+const backupIsDue = () => backupDue({ hasData: loadScores(storage).length > 0, lastBackupAt: lsGet("lastBackupAt"), remindAfter: lsGet("remindAfter"), now: Date.now() });
+
+/** Redraw the title menu and card after a backup action. */
+function refreshTitle() {
+  menuItems = menuFor(screen);
+  renderOverlay();
+}
+
+async function exportBackup() {
+  const now = Date.now();
+  const name = backupFileName(now, device);
+  const text = scorecardJson(buildBackup(loadScores(storage), device, now));
+  try {
+    const file = new File([text], name, { type: "application/json" });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: name });
+      lsSet("lastBackupAt", new Date().toISOString());
+      backupNote = "Shared the backup.";
+      return refreshTitle();
+    }
+  } catch (e) {
+    if (/** @type {any} */ (e)?.name === "AbortError") return;
+    // Otherwise fall back to a download.
+  }
+  downloadText(name, text);
+  lsSet("lastBackupAt", new Date().toISOString());
+  backupNote = `Saved ${name}.`;
+  refreshTitle();
+}
+
+/** A file picked to import. Results already here are kept as they are; the rest are added. @param {File} file */
+async function importBackup(file) {
+  const parsed = parseBackup(await file.text());
+  if (!parsed.ok) {
+    backupNote = parsed.error;
+    return refreshTitle();
+  }
+  const here = loadScores(storage);
+  const { scores, added } = mergeScores(here, parsed.scores);
+  const skipped = parsed.dropped ? ` ${parsed.dropped} unreadable result${parsed.dropped === 1 ? " was" : "s were"} skipped.` : "";
+  if (added === 0) {
+    backupNote = `Nothing new in that file: all ${parsed.scores.length} result${parsed.scores.length === 1 ? " is" : "s are"} already here.${skipped}`;
+    return refreshTitle();
+  }
+  if (!confirm(`Add ${added} result${added === 1 ? "" : "s"} from ${file.name} to the ${here.length} saved here? Nothing here is changed or removed.`)) return;
+  if (!writeScores(storage, scores)) {
+    backupNote = "Could not save: this browser's storage is full or blocked. Nothing was imported.";
+    return refreshTitle();
+  }
+  bests = bestByMode(scores);
+  requestPersistence();
+  backupNote = `Added ${added} result${added === 1 ? "" : "s"}.${skipped}`;
+  refreshTitle();
+}
+
+const importInput = document.createElement("input");
+importInput.type = "file";
+importInput.accept = "application/json,.json";
+importInput.hidden = true;
+importInput.addEventListener("change", () => {
+  const file = importInput.files?.[0];
+  importInput.value = "";
+  if (file) void importBackup(file);
+});
+document.body.appendChild(importInput);
+
+function renameDevice() {
+  const next = prompt("Name this device, such as Kitchen iPad. It goes in backup files and their names. Leave it empty for none.", device.label);
+  if (next === null) return;
+  saveDeviceLabel(/** @type {Storage | null} */ (storage), "tetris:", device, next.slice(0, DEVICE_LABEL_MAX * 2));
+  backupNote = device.label ? `This device is ${device.label}.` : "This device has no name.";
+  refreshTitle();
 }
 
 /** @param {import("./ui/scores.js").ScoreRecord} r */
@@ -196,7 +299,12 @@ function menuFor(/** @type {Screen} */ screenName) {
         detail: bests[d.id] ? `best ${describeRecord(bests[d.id])}` : "",
         run: () => startRound(d.id),
       })),
-      ...(saved > 0 ? [{ label: "Export saved scores", detail: `${saved} round${saved === 1 ? "" : "s"}, JSON`, run: exportAllScores }] : []),
+      ...(saved > 0
+        ? [{ label: "Export backup", detail: `${saved} round${saved === 1 ? "" : "s"} · last backup ${ago(lsGet("lastBackupAt"), Date.now())}`, run: () => void exportBackup() }]
+        : []),
+      ...(backupIsDue() ? [{ label: "Remind me tomorrow", run: () => { lsSet("remindAfter", new Date(Date.now() + 864e5).toISOString()); refreshTitle(); } }] : []),
+      { label: "Import backup", detail: "adds what is missing", run: () => importInput.click() },
+      { label: "This device", detail: device.label ? `${device.label} · ${device.id.slice(0, 6)}` : `no name · ${device.id.slice(0, 6)}`, run: renameDevice },
     ];
   }
   if (screenName === "paused") {
@@ -257,7 +365,9 @@ function renderOverlay() {
         (pad ? "\nD-pad move, A/B rotate, shoulder hold, up hard drop, Start pause." : "\nPress any button on your controller to connect it.") +
         "\nKeyboard: arrows or WASD move, Z/X rotate, C hold, Space hard drop, Esc pause." +
         "\nHard drop falls at once; slide or turn before it settles, or press again to lock." +
-        "\nPractice 3:00 and 5:00 end when the piece in play at the time limit is set.",
+        "\nPractice 3:00 and 5:00 end when the piece in play at the time limit is set." +
+        (backupIsDue() ? `\nLast backup: ${ago(lsGet("lastBackupAt"), Date.now())}. Export now.` : "") +
+        (backupNote ? `\n${backupNote}` : ""),
     ],
     paused: ["Paused", note ?? "Esc, Start or B resumes. End game locks in your score."],
     over: resultText(),
@@ -406,16 +516,18 @@ function finishRound(how) {
     softDrops: game.softDrops, hardDrops: game.hardDrops,
   });
   rounds.push(round);
+  const at = Date.now();
   /** @type {import("./ui/scores.js").ScoreRecord} */
-  const record = {
-    at: Date.now(), mode, ended: how, score: game.score, lines: game.lines, level: game.level, ticks: game.tick,
+  const record = withId({
+    at, offset: -new Date(at).getTimezoneOffset(), deviceId: device.id, mode, ended: how, score: game.score, lines: game.lines, level: game.level, ticks: game.tick,
     rate: stats.rate, grade: stats.grade, natural: stats.natural, piecesPlaced: game.piecesPlaced,
     goldSquares: game.goldSquares, silverSquares: game.silverSquares, seed: game.seed, rulesVersion: game.rulesVersion,
     spinsCW: game.spinsCW, spinsCCW: game.spinsCCW, movesLeft: game.movesLeft, movesRight: game.movesRight,
     softDrops: game.softDrops, hardDrops: game.hardDrops, swaps: game.holdsUsed,
-  };
+  });
   const before = bests[mode];
   const saved = saveScore(storage, record);
+  if (saved) requestPersistence();
   bests = bestByMode(saved ? loadScores(storage) : [...Object.values(bests), record]);
   const newBest = game.score > 0 && (!before || bests[mode] === record);
   const card = buildScorecard({

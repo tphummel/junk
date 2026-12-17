@@ -19,7 +19,8 @@ import { axisDirection, bindButton, BUTTON, createGamepad, defaultBindings, desc
 import { createPieceTween, easeOutCubic, TWEEN_MS } from "../web/tetris/src/ui/tween.js";
 import { createEffects } from "../web/tetris/src/ui/effects.js";
 import { buildScorecard, SCORECARD_FORMAT, scorecardFilename, scorecardJson, scorecardSections } from "../web/tetris/src/ui/scorecard.js";
-import { bestByMode, loadScores, MAX_SCORES, saveScore, SCORES_KEY } from "../web/tetris/src/ui/scores.js";
+import { ago, backupDue, backupFileName, buildBackup, mergeScores, parseBackup, WEEK_MS } from "../web/tetris/src/ui/backup.js";
+import { bestByMode, loadScores, normalizeScore, recordId, saveScore, SCORES_KEY, withId } from "../web/tetris/src/ui/scores.js";
 import { createKeyboard } from "../web/tetris/src/input/keyboard.js";
 import { GARBAGE_COLOR, INK, METAL, PIECE_COLORS } from "../web/tetris/src/ui/render.js";
 
@@ -1037,14 +1038,98 @@ test("scores: saved results persist, and bad storage reads as no scores", () => 
   assert.deepEqual(loadScores({ getItem() { throw new Error("blocked"); } }), []);
 });
 
-test("scores: a full or blocked storage fails quietly, and only the newest results are kept", () => {
+test("scores: a full or blocked storage fails quietly, and no result is ever dropped", () => {
   assert.equal(saveScore(null, rec()), false);
   assert.equal(saveScore({ getItem: () => null, setItem() { throw new Error("quota"); } }, rec()), false);
   const storage = fakeStorage();
-  for (let i = 0; i < MAX_SCORES + 5; i++) saveScore(storage, rec({ score: i, at: i }));
+  for (let i = 0; i < 1000; i++) saveScore(storage, rec({ score: i, at: i, seed: i }));
   const all = loadScores(storage);
-  assert.equal(all.length, MAX_SCORES);
-  assert.equal(all[0].score, 5, "the oldest were dropped");
+  assert.equal(all.length, 1000, "the earlier limit of 200 is gone");
+  assert.equal(all[0].score, 0, "the oldest is still there");
+});
+
+test("scores: every result has an id, and the id of an older result is the same on every device", () => {
+  const old = rec({ at: 1700000000000, seed: 42, mode: "hard" });
+  assert.equal(recordId(old), "1700000000000-42-hard");
+  const storage = fakeStorage({ [SCORES_KEY]: JSON.stringify([old]) });
+  assert.equal(loadScores(storage)[0].id, "1700000000000-42-hard", "ids are added on load");
+  assert.deepEqual(Object.keys(withId(old))[0], "id");
+  assert.equal(withId({ ...old, id: "kept" }).id, "kept");
+  // saving after the upgrade writes the ids back
+  saveScore(storage, rec({ at: 2, seed: 2 }));
+  assert.ok(JSON.parse(storage.data[SCORES_KEY]).every((r) => typeof r.id === "string"));
+});
+
+test("scores: a result read from a file keeps known fields only and gets plain defaults", () => {
+  assert.equal(normalizeScore(null), null);
+  assert.equal(normalizeScore({ mode: "easy" }), null, "no numbers");
+  assert.equal(normalizeScore({ ...rec(), score: "9" }), null, "a number as text is not a number");
+  const good = normalizeScore({ ...rec({ at: 5, seed: 7 }), offset: -480, deviceId: "0B9D7A54-1C1E-4F0C-8F1E-2B6F2A8C9D10", evil: "<script>", spinsCW: 3, swaps: "x" });
+  assert.equal(good.id, "5-7-easy");
+  assert.equal(good.deviceId, "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10");
+  assert.equal(good.offset, -480);
+  assert.equal(good.spinsCW, 3);
+  assert.equal("evil" in good, false);
+  assert.equal("swaps" in good, false);
+  assert.equal(normalizeScore({ ...rec(), deviceId: "nope" }).deviceId, undefined);
+  const sparse = normalizeScore({ at: 1, mode: "easy", score: 3, lines: 3, level: 1, ticks: 120 });
+  assert.equal(sparse.grade, "-");
+  assert.equal(sparse.rate, "1.50");
+  assert.equal(sparse.ended, "ended");
+});
+
+test("backup: file shape, name and device", () => {
+  const device = { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "Kitchen iPad" };
+  const file = buildBackup([rec({ at: 1 })], device, Date.parse("2026-12-17T10:00:00Z"));
+  assert.deepEqual(Object.keys(file), ["app", "schema", "exportedAt", "device", "settings", "scores"]);
+  assert.equal(file.app, "tetris");
+  assert.equal(file.schema, 1);
+  assert.deepEqual(file.device, { id: device.id, label: "Kitchen iPad" });
+  assert.ok(file.scores[0].id);
+  assert.equal(backupFileName(Date.parse("2026-12-17T10:00:00Z"), device), "tetris-backup-2026-12-17-kitchen-ipad.json");
+  assert.equal(backupFileName(Date.parse("2026-12-17T10:00:00Z"), { ...device, label: "" }), "tetris-backup-2026-12-17-0b9d7a.json");
+  assert.equal(scorecardFilename({ mode: "hard", startedAt: "2026-11-21T14:30:05.000Z" }, "kitchen-ipad"), "tetris-hard-20261121-143005-kitchen-ipad.json");
+});
+
+test("backup: files from before this version import, and bad files change nothing", () => {
+  // what "Export saved scores" wrote: format 1, no device, no ids, no schema
+  const legacy = parseBackup(JSON.stringify({ app: "tetris", format: 1, exportedAt: "2026-11-30T00:00:00.000Z", scores: [rec({ at: 9, seed: 3 })] }));
+  assert.ok(legacy.ok);
+  assert.equal(legacy.scores[0].id, "9-3-easy");
+  assert.equal(parseBackup("nope").ok, false);
+  assert.equal(parseBackup(JSON.stringify({ app: "other", schema: 1, scores: [] })).ok, false);
+  assert.equal(parseBackup(JSON.stringify({ app: "tetris", scores: [] })).ok, false, "no version at all");
+  assert.equal(parseBackup(JSON.stringify({ app: "tetris", schema: 2, scores: [] })).ok, false, "newer than this page");
+  assert.equal(parseBackup(JSON.stringify({ app: "tetris", schema: 1 })).ok, false, "no list");
+  const mixed = parseBackup(JSON.stringify({ app: "tetris", schema: 1, scores: [rec(), { junk: true }] }));
+  assert.ok(mixed.ok);
+  assert.equal(mixed.dropped, 1);
+});
+
+test("backup: merging adds what is missing, never changes or removes, and is safe to repeat", () => {
+  const mine = [withId(rec({ at: 1, seed: 1 })), withId(rec({ at: 3, seed: 3 }))];
+  const theirs = [withId(rec({ at: 2, seed: 2, deviceId: "11111111-2222-4333-8444-555555555555" })), withId({ ...rec({ at: 3, seed: 3 }), score: 99 })];
+  const once = mergeScores(mine, theirs);
+  assert.equal(once.added, 1);
+  assert.deepEqual(once.scores.map((r) => r.at), [1, 2, 3], "sorted by when it ended");
+  assert.equal(once.scores.find((r) => r.at === 3).score, 10, "the copy already here is kept");
+  const twice = mergeScores(once.scores, theirs);
+  assert.equal(twice.added, 0);
+  assert.deepEqual(twice.scores, once.scores);
+  assert.equal(mergeScores([], []).scores.length, 0);
+});
+
+test("backup: the weekly reminder", () => {
+  const now = Date.parse("2026-12-01T00:00:00Z");
+  const base = { hasData: true, lastBackupAt: null, remindAfter: null, now };
+  assert.equal(backupDue(base), true);
+  assert.equal(backupDue({ ...base, hasData: false }), false);
+  assert.equal(backupDue({ ...base, lastBackupAt: new Date(now - WEEK_MS + 1000).toISOString() }), false);
+  assert.equal(backupDue({ ...base, lastBackupAt: new Date(now - WEEK_MS - 1000).toISOString() }), true);
+  assert.equal(backupDue({ ...base, remindAfter: new Date(now + 1000).toISOString() }), false);
+  assert.equal(backupDue({ ...base, remindAfter: new Date(now - 1000).toISOString() }), true);
+  assert.equal(ago(null, now), "never");
+  assert.equal(ago(new Date(now - 9 * 86400000).toISOString(), now), "9 days ago");
 });
 
 test("bestByMode: the highest score per difficulty, ties to the faster round", () => {

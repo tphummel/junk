@@ -12,19 +12,22 @@ Some pages keep data the user cares about. With no backend it sits in `localStor
 Applies to pages that store user data in the browser; pages storing nothing or only disposable UI state are exempt.
 
 1. **Storage.** IndexedDB for logs and anything large, `localStorage` for small settings. Keys are prefixed `<name>:`, since pages share an origin. Request `navigator.storage.persist()` once real data exists; the page loads even if storage is blocked.
-2. **One export format.** A single JSON file, `<name>-backup-YYYY-MM-DD.json`, with fixed `app`, `schema` (an integer; older schemas always upgrade), `exportedAt` and `settings`, plus the page's own keys. No page-specific binary formats.
+2. **One export format.** A single JSON file, `<name>-backup-YYYY-MM-DD-<device>.json`, with fixed `app`, `schema` (an integer; older schemas always upgrade), `exportedAt`, `device` and `settings`, plus the page's own keys. `<device>` is the device's label or id as a short slug. No page-specific binary formats.
 3. **Import** is a local file picker that validates before writing: wrong `app` or newer `schema` is rejected. It offers merge (the default; idempotent by `id`, later `updatedAt` wins) or replace (says what it deletes, offers an export first).
 4. **Weekly backup reminder.** `<name>:lastBackupAt` is set only by a full export (or replace-import). When data exists and the last backup is missing or over 7 days old, a non-blocking banner offers Export or "Remind me tomorrow". The last backup time always shows beside the export button. No push or background work; reminder state is device-local.
-5. **Records** have a unique `id`, a time in epoch milliseconds, the UTC `offset` in minutes where the user was, and `updatedAt` if editable.
-6. **Location is opt-in through the browser's own prompt,** and only where knowing it is part of the page's purpose. It is looked up on a user action, never on load, and omitted when unavailable. It stays on the device and leaves only in an export file the user saves; never to an API, analytics or third-party map service.
-7. **Backups are the user's.** Pages never send them anywhere.
-8. **Each page carries its own copy** of this code ([ADR 0002](0002-webpages.md)).
+5. **Records** have a unique `id`, a time in epoch milliseconds, the UTC `offset` in minutes where the user was, the `deviceId` of the device that made them, and `updatedAt` if editable.
+6. **Every page knows its own device.** A random UUID is made on first use and kept as `<name>:deviceId`; it is mandatory and is never read from a file. An optional label (`<name>:deviceLabel`, at most 40 characters) lets a person tell devices apart. The export carries both as `device` (`{ "id", "label" }`, label only when set), and each new record carries `deviceId`. The file name carries the label as a slug of lower case letters, digits and single hyphens, at most 16 characters, or the first 6 characters of the id when there is no label. A device keeps no list of other devices: importing ignores the file's `device`, and a record keeps the `deviceId` it was made with. Records made before this was tracked have none, and are not given one. Device state is not exported as data, so an import never changes it.
+7. **Location is opt-in through the browser's own prompt,** and only where knowing it is part of the page's purpose. It is looked up on a user action, never on load, and omitted when unavailable. It stays on the device and leaves only in an export file the user saves; never to an API, analytics or third-party map service.
+8. **Backups are the user's.** Pages never send them anywhere.
+9. **Each page carries its own copy** of this code ([ADR 0002](0002-webpages.md)), the device code included, so a page can move to a site of its own. `skill/browser-data/device.js` is the reference copy and a test fails when a page's copy differs.
 
 ## Consequences
 
 - A user can move data between devices and recover from cleared site data, with no server.
 - Backups still depend on the user acting; `lastBackupAt` records that an export started, not that the file was kept.
 - Location data is sensitive; anyone holding an export has the coordinates.
+- Files can be loaded into one warehouse. A record is identified by `app` and `id`, whichever file or device it came from; the same record can appear in several files. `deviceId` says where it was made, and the file's `device` says which device wrote the file. A record without `deviceId` was made before devices were tracked, so its origin is unknown: the file's `device` only says who held it.
+- Clearing a browser's site data, or a browser that evicts it, gives the page a new device id. That is a new device as far as files can tell.
 - Rolling a page back past a schema change may need a fresh start.
 - Nothing in CI checks this. Older pages are exempt until next modified.
 

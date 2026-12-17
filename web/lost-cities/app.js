@@ -4,6 +4,7 @@ import {
   bonusScore, choose, diceScore, endTurn, exhausted, expeditionScore, isValidState, kindsFor, lastNumber, newGame, playerScore,
   rollDice, skipAccel, turnComplete, winners,
 } from "./engine.js";
+import { loadDevice, saveDeviceLabel, DEVICE_LABEL_MAX } from "./device.js";
 import {
   ago, backupDue, backupFileName, buildBackup, clearGames, loadGames, lsGet, lsSet, makeRecord, mergeGames, parseBackup,
   persist, saveGames, stats,
@@ -34,6 +35,15 @@ let notice = "";
 /** @type {{ games: import("./store.js").GameRecord[], settings: any, name: string } | null} */
 let pendingImport = null;
 const settings = { name: lsGet("name") || "You" };
+const store = (() => {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+})();
+/** This device: a random id made on first use and an optional label, kept on this device only. */
+const device = loadDevice(store, "lost-cities:");
 
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const now = () => Date.now();
@@ -274,6 +284,8 @@ function history() {
     <p class="muted">Games live in this browser. Last backup: ${lastBackup ? `${new Date(lastBackup).toLocaleString()} (${ago(lastBackup, now())})` : "never"}.</p>
     <div class="row"><button data-act="export" ${games.length ? "" : "disabled"}>Export backup</button>
     <label class="row"><span>Import</span><input type="file" accept="application/json,.json" data-act="import"></label></div>
+    <div class="row"><label>This device <input id="device-label" value="${esc(device.label)}" maxlength="${DEVICE_LABEL_MAX}" placeholder="Kitchen iPad" autocomplete="off"></label></div>
+    <p class="muted">Optional. It goes in the backup file and its name, so you can tell your devices apart. Device code ${device.id.slice(0, 6)}.</p>
     <p class="muted" id="notice" role="status">${esc(notice)}</p></section>`;
 }
 
@@ -318,7 +330,7 @@ function render() {
 async function finishIfOver() {
   if (!s.over || recorded) return;
   recorded = true;
-  const rec = makeRecord(s, now(), -new Date().getTimezoneOffset());
+  const rec = makeRecord(s, now(), -new Date().getTimezoneOffset(), device.id);
   await saveGames([rec]);
   games = mergeGames(games, [rec]);
   persist();
@@ -380,8 +392,8 @@ function download(text, name) {
 }
 
 async function exportBackup() {
-  const text = JSON.stringify(buildBackup(games, { name: settings.name }, now()), null, 2);
-  const name = backupFileName(now());
+  const text = JSON.stringify(buildBackup(games, { name: settings.name }, now(), device), null, 2);
+  const name = backupFileName(now(), device);
   try {
     const file = new File([text], name, { type: "application/json" });
     if (navigator.canShare?.({ files: [file] })) {
@@ -495,7 +507,10 @@ root.addEventListener("click", (e) => {
 
 root.addEventListener("change", (e) => {
   const el = /** @type {HTMLInputElement} */ (e.target);
-  if (el.id === "name") {
+  if (el.id === "device-label") {
+    saveDeviceLabel(store, "lost-cities:", device, el.value);
+    render();
+  } else if (el.id === "name") {
     settings.name = el.value.trim() || "You";
     lsSet("name", settings.name);
     s.names[0] = settings.name;

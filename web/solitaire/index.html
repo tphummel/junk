@@ -103,6 +103,7 @@ a{color:#fff}
 <div id="panel" hidden></div>
 <div class="boardwrap"><div class="board" id="board"></div><div id="startOverlay" hidden><button id="start">Start</button></div></div>
 <p class="hint" id="hint">Drag a card to where it goes, or tap it and then tap the destination. Tap a selected card again to send it to a foundation. Once every tableau card is face up, Auto-solve can finish the game. Once you have played the daily puzzle you can start random ones. Your progress and stats are saved in this browser only; export them from Stats to keep a backup.</p>
+<p class="hint"><small id="version">2026-12-17T11:39:07Z</small></p>
 <div id="toast"></div>
 <script src="/solitaire/efficiency.js"></script>
 <script>
@@ -364,8 +365,9 @@ function recordResult(){
   const id=`${isRandom()?'r':'d'}-${S.d}-${dealOf()}-${S.s}`;
   const h=loadHistory();
   if(h.some(x=>x.id===id))return;
+  const at=(S.s==null?Date.now():S.s)+S.e[0];
   h.push({id,mode:isRandom()?'random':'daily',official:!isRandom(),date:S.d,deal:dealOf(),result,end,
-    at:new Date((S.s==null?Date.now():S.s)+S.e[0]).toISOString(),
+    at:new Date(at).toISOString(),offset:-new Date(at).getTimezoneOffset(),deviceId:DEVICE.id,
     startedAt:S.s==null?null:iso(S.s),durationMs:S.e[0],moves:g.log.length,foundation:foundCount(g)});
   saveHistory(h);
 }
@@ -569,7 +571,7 @@ const summary=()=>`${gameLabel()} · ${S.d} · ${foundCount(g)}/52 on foundation
 const iso=ms=>new Date(ms).toISOString();
 function exportData(){
   return {
-    game:'solitaire',variant:'klondike',draw:DRAW,passes:'unlimited',
+    game:'solitaire',exportedAt:new Date().toISOString(),device:deviceInfo(DEVICE),variant:'klondike',draw:DRAW,passes:'unlimited',
     mode:isRandom()?'random':'daily',date:S.d,puzzle:isRandom()?null:puzzleNumber(S.d),deal:dealOf(),timezone:'America/Los_Angeles',seed:seedString(dealOf()),
     result:S.e?(S.e[1]==='win'?'won':'surrendered'):'in-progress',
     startedAt:S.s==null?null:iso(S.s),
@@ -590,7 +592,7 @@ function exportData(){
 }
 function downloadJson(){
   const blob=new Blob([JSON.stringify(exportData(),null,2)],{type:'application/json'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`solitaire-${isRandom()?'random-'+S.r:puzzleNumber(S.d)}-${S.d}.json`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`solitaire-${isRandom()?'random-'+S.r:puzzleNumber(S.d)}-${S.d}-${deviceSlug(DEVICE)}.json`;
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 const place=a=>a==='w'?'waste':a==='s'?'stock':a[0]==='f'?`foundation ${SUITS[+a[1]]}`:`column ${+a[1]+1}`;
@@ -757,6 +759,113 @@ const LAST_BACKUP_KEY='solitaire-lastBackupAt',REMIND_AFTER_KEY='solitaire-remin
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 
+// ---------- this device ----------
+// solitaire-deviceId: random UUID made on first use, kept on this device only, never taken from a file.
+// solitaire-deviceLabel: optional name for this device, such as "Kitchen iPad".
+// device:begin
+const DEVICE_LABEL_MAX = 40;
+const DEVICE_SLUG_MAX = 16;
+const DEVICE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** A random version 4 UUID, lower case. @param {any} [c] a Crypto, for tests */
+function newDeviceId(c = globalThis.crypto) {
+  if (c && typeof c.randomUUID === "function") {
+    const u = String(c.randomUUID()).toLowerCase();
+    if (DEVICE_ID_RE.test(u)) return u;
+  }
+  const b = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === "function") c.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** The device id if `v` is a version 4 UUID, else undefined. Used for ids read from a file. @param {any} v */
+function cleanDeviceId(v) {
+  const s = typeof v === "string" ? v.toLowerCase() : "";
+  return DEVICE_ID_RE.test(s) ? s : undefined;
+}
+
+/** A label people type: control characters become spaces, runs of spaces collapse, at most 40 characters. @param {any} v */
+function cleanDeviceLabel(v) {
+  if (typeof v !== "string") return "";
+  const s = v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim();
+  return Array.from(s).slice(0, DEVICE_LABEL_MAX).join("").trim();
+}
+
+/**
+ * The device as this page knows it, made once per page load. The id is a random UUID kept under `<prefix>deviceId`;
+ * it is made on first use and never taken from a backup file. With storage blocked it lasts until the page closes.
+ * @param {{ getItem(k: string): string | null, setItem(k: string, v: string): void } | null | undefined} store
+ * @param {string} prefix the page's key prefix, such as "pounce:" @param {any} [c] a Crypto, for tests
+ * @returns {{ id: string, label: string }}
+ */
+function loadDevice(store, prefix, c) {
+  let id;
+  let label = "";
+  try {
+    id = store ? store.getItem(prefix + "deviceId") : null;
+    if (typeof id !== "string" || !DEVICE_ID_RE.test(id)) {
+      id = newDeviceId(c);
+      if (store) store.setItem(prefix + "deviceId", id);
+    }
+  } catch {
+    id = id && DEVICE_ID_RE.test(id) ? id : newDeviceId(c);
+  }
+  try {
+    label = cleanDeviceLabel(store ? store.getItem(prefix + "deviceLabel") : "");
+  } catch {
+    /* storage blocked: no label */
+  }
+  return { id, label };
+}
+
+/**
+ * Clean and keep the label; an empty one removes it. Returns what was kept.
+ * @param {{ setItem(k: string, v: string): void, removeItem(k: string): void } | null | undefined} store
+ * @param {string} prefix @param {{ id: string, label: string }} device @param {any} value
+ */
+function saveDeviceLabel(store, prefix, device, value) {
+  device.label = cleanDeviceLabel(value);
+  try {
+    if (store) {
+      if (device.label) store.setItem(prefix + "deviceLabel", device.label);
+      else store.removeItem(prefix + "deviceLabel");
+    }
+  } catch {
+    /* storage blocked: the label lasts until the page closes */
+  }
+  return device.label;
+}
+
+/** The `device` member of an export file. @param {{ id: string, label: string }} d */
+function deviceInfo(d) {
+  return d.label ? { id: d.id, label: d.label } : { id: d.id };
+}
+
+/** The file name part for a device: its label as lower case letters, digits and single hyphens (16 at most), else the first 6 characters of its id. @param {{ id: string, label: string }} d */
+function deviceSlug(d) {
+  const s = d.label
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, DEVICE_SLUG_MAX)
+    .replace(/-+$/, "");
+  return s || d.id.slice(0, 6);
+}
+
+/** `<app>-backup-YYYY-MM-DD-<device>.json`. @param {string} app @param {string} date YYYY-MM-DD @param {{ id: string, label: string }} d */
+function deviceBackupName(app, date, d) {
+  return `${app}-backup-${date}-${deviceSlug(d)}.json`;
+}
+// device:end
+const DEVICE_STORE=(()=>{try{return localStorage}catch(e){return null}})();
+const DEVICE=loadDevice(DEVICE_STORE,'solitaire-');
+
 // iOS has no install prompt: in Safari, outside the installed app, point to the Share menu once.
 // Other iOS browsers are skipped; their menus differ. iPadOS reports itself as a Mac with a touch screen.
 const IOS_HINT_KEY='solitaire-iosInstallDismissed';
@@ -782,8 +891,9 @@ function backupStatus(){
   return 'Last backup: '+(Number.isFinite(t)?`${new Date(t).toLocaleString()} (${backupAgo(last,Date.now())})`:'never')+'.';
 }
 function exportHistory(){
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(loadHistory(),null,2)],{type:'application/json'}));
-  a.download=`solitaire-backup-${pacificDate()}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  const backup={app:'solitaire',schema:1,exportedAt:new Date().toISOString(),device:deviceInfo(DEVICE),settings:{},games:loadHistory()};
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));
+  a.download=deviceBackupName('solitaire',pacificDate(),DEVICE);document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   lsSet(LAST_BACKUP_KEY,new Date().toISOString());
   renderBackup();
 }
@@ -826,15 +936,18 @@ function renderStats(){
         ${st.played?`<table><tr><th>Game</th><th>Result</th><th>Time</th><th>Moves</th></tr>${
       month.map(x=>`<tr><td>${x.date}${x.mode==='daily'?'':' random'} #${x.deal}</td><td>${x.end==='abandoned'?'abandoned':x.result}${x.result==='won'?'':' ('+(x.foundation||0)+')'}</td><td>${fmtTime(x.durationMs)}</td><td>${x.moves}</td></tr>`).join('')}</table>`:'<div>No finished games yet.</div>'}
     <div class="row"><button id="statsClose">Close</button><button id="statsExport">Export JSON</button><button id="statsImport">Import JSON</button><input type="file" id="statsFile" accept=".json,application/json" hidden></div>
-    <p id="backupStatus" class="hint">${backupStatus()}</p>`;
+    <p id="backupStatus" class="hint">${backupStatus()}</p>
+    <p class="hint"><label>This device <input id="deviceLabel" maxlength="${DEVICE_LABEL_MAX}" placeholder="Kitchen iPad" autocomplete="off" value="${DEVICE.label.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';')}"></label></p>
+    <p class="hint">Optional. It goes in the backup file and its name, so you can tell your devices apart. Device code ${DEVICE.id.slice(0,6)}.</p>`;
   p.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{statsTab=b.dataset.tab;renderStats()});
   $('statsClose').onclick=()=>{p.hidden=true};
   $('statsExport').onclick=exportHistory;
   $('statsImport').onclick=()=>$('statsFile').click();
+  $('deviceLabel').onchange=e=>{e.target.value=saveDeviceLabel(DEVICE_STORE,'solitaire-',DEVICE,e.target.value)};
   $('statsFile').onchange=async e=>{
     const f=e.target.files[0];e.target.value='';if(!f)return;
     try{const r=importHistory(JSON.parse(await f.text()));toast(r.added?`Imported ${r.added} game${r.added>1?'s':''}${r.skipped?`, ${r.skipped} skipped`:''}`:`Nothing new to import${r.skipped?` (${r.skipped} skipped)`:''}`);renderStats();renderBackup()}
-    catch(err){toast(err.message==='format'?'Not a solitaire export':'Could not read that file')}
+    catch(err){toast(err.message==='format'?'Not a solitaire export':err.message==='schema'?'That backup is from a newer version of this page. Reload and try again.':'Could not read that file')}
   };
 }
 // Accepts a full history export (array) or a single-game export (object); merges by id, never overwrites.
@@ -845,19 +958,31 @@ function gameToEntry(x){
   const random=x.mode==='random',won=x.result==='won';
   return {id:`${random?'r':'d'}-${x.date}-${x.deal}-${start}`,mode:random?'random':'daily',date:x.date,deal:x.deal,
     result:won?'won':'lost',end:won?'win':'surrender',at:x.endedAt||new Date((start||Date.now())+x.durationMs).toISOString(),
-    startedAt:x.startedAt||null,durationMs:x.durationMs,moves:x.moveCount,foundation:x.foundationCount};
+    startedAt:x.startedAt||null,durationMs:x.durationMs,moves:x.moveCount,foundation:x.foundationCount,
+    ...(cleanDeviceId(x.device&&x.device.id)?{deviceId:cleanDeviceId(x.device.id)}:{})};
 }
 function validEntry(x){
   return x&&typeof x.id==='string'&&['daily','random'].includes(x.mode)&&['won','lost'].includes(x.result)&&typeof x.date==='string'
     &&Number.isFinite(x.deal)&&Number.isFinite(x.durationMs)&&Number.isFinite(x.moves)&&!isNaN(Date.parse(x.at));
 }
+// A history entry as stored: its device id kept only if it is a real one.
+function cleanEntry(x){
+  const {deviceId,...rest}=x;
+  return cleanDeviceId(deviceId)?{...rest,deviceId:cleanDeviceId(deviceId)}:rest;
+}
+// Files from before devices were tracked are a bare array; a single-game download is one object.
 function importHistory(data){
+  if(data&&typeof data==='object'&&!Array.isArray(data)&&data.app!==undefined){
+    if(data.app!=='solitaire'||!Array.isArray(data.games))throw new Error('format');
+    if(!Number.isInteger(data.schema)||data.schema<1||data.schema>1)throw new Error('schema');
+    data=data.games;
+  }
   const items=Array.isArray(data)?data:data&&typeof data==='object'?[data]:null;
   if(!items)throw new Error('format');
   const h=loadHistory(),ids=new Set(h.map(x=>x.id));
   let added=0,skipped=0,recognised=0;
   for(const raw of items){
-    const e=raw&&raw.game==='solitaire'?gameToEntry(raw):validEntry(raw)?raw:null;
+    const e=raw&&raw.game==='solitaire'?gameToEntry(raw):validEntry(raw)?cleanEntry(raw):null;
     if(!e){skipped++;continue}
     recognised++;
     if(ids.has(e.id))continue;

@@ -3,6 +3,7 @@ import {
   cumulative, DEFAULT_BONUS, DEFAULT_PILE, endTimeLabel, formatDuration, gameTotals, gameWinners, headToHeadAll, pounceStats, paceStats,
   SCORE_MAX, SCORE_MIN, sessionExport, sessionReportHtml, standings, validateResults, venueStats,
 } from './engine.js';
+import { cleanDeviceId, deviceBackupName, deviceInfo, deviceSlug, loadDevice, saveDeviceLabel, DEVICE_LABEL_MAX } from './device.js';
 
 const KEY = 'pounce:v1';
 const app = /** @type {HTMLElement} */ (document.getElementById('app'));
@@ -52,6 +53,9 @@ function showSaveError(on) {
   document.body.prepend(el);
 }
 const uid = () => Math.random().toString(36).slice(2, 10);
+/** This device: a random id made on first use and an optional label, kept on this device only. */
+const store = (() => { try { return localStorage; } catch { return null; } })();
+const device = loadDevice(store, 'pounce:');
 /** @param {string} s */
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
 /** @param {string} id */
@@ -118,6 +122,8 @@ function homeView() {
         <label class="btn">Import JSON<input type="file" accept="application/json" data-act="import" hidden></label>
       </div>
       <p class="muted">Last backup: ${backupLabel()}</p>
+      <label class="inline">This device <input data-field="device-label" value="${esc(device.label)}" maxlength="${DEVICE_LABEL_MAX}" placeholder="Kitchen iPad" autocomplete="off"></label>
+      <p class="muted">Optional. It goes in the backup file and its name, so you can tell your devices apart. Device code ${device.id.slice(0, 6)}.</p>
       <p class="muted">Each game saves where it started when your browser allows location. Backups include it.</p>
     </section>`;
 }
@@ -422,6 +428,7 @@ app.addEventListener('change', (e) => {
   const el = /** @type {HTMLInputElement} */ (e.target);
   if (el.dataset.act === 'import' && el.files?.[0]) importData(el.files[0]);
   if (el.dataset.field === 'venue') render();
+  if (el.dataset.field === 'device-label') { saveDeviceLabel(store, 'pounce:', device, el.value); render(); }
 });
 
 app.addEventListener('submit', (e) => {
@@ -437,7 +444,7 @@ app.addEventListener('submit', (e) => {
     const ns = {
       id: uid(), venue: String(data.get('venue') ?? '').trim(), bonus: Number.isInteger(bonus) && bonus >= 0 ? bonus : DEFAULT_BONUS,
       pile: Number.isInteger(pile) && pile >= 1 ? pile : DEFAULT_PILE, handicaps: {},
-      createdAt: Date.now(), present: [], games: [], current: null,
+      createdAt: Date.now(), deviceId: device.id, present: [], games: [], current: null,
     };
     // Start with whoever played last time; drop anyone who is not here today.
     const prev = [...db.sessions].sort((a, b) => b.createdAt - a.createdAt)[0];
@@ -456,7 +463,7 @@ app.addEventListener('submit', (e) => {
     if (validateResults(results).length) return;
     const notes = (s.current.notes ?? '').trim();
     s.games.push({
-      id: uid(), startedAt: s.current.startedAt, offset: -new Date(s.current.startedAt).getTimezoneOffset(),
+      id: uid(), startedAt: s.current.startedAt, offset: -new Date(s.current.startedAt).getTimezoneOffset(), deviceId: device.id,
       ...place(s.current), durationMs: s.current.endedAt - s.current.startedAt, bonus: s.bonus, pile: pileOf(s),
       results: results.map((r) => ({ ...r, ...(startPile(s, r.playerId) < pileOf(s) ? { pile: startPile(s, r.playerId) } : {}) })),
       ...(notes ? { notes } : {}),
@@ -521,12 +528,12 @@ function openPlayerModal(s, id) {
 
 /** Download one session as JSON or a standalone HTML report. @param {Session} s @param {'json' | 'html'} kind */
 function exportSession(s, kind) {
-  const exp = sessionExport(s, db.players);
+  const exp = sessionExport(s, db.players, kind === 'json' ? deviceInfo(device) : undefined);
   const body = kind === 'json' ? JSON.stringify(exp, null, 2) : sessionReportHtml(exp);
   const slug = (s.venue || 'session').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'session';
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([body], { type: kind === 'json' ? 'application/json' : 'text/html' }));
-  a.download = `pounce-${slug}-${new Date(s.createdAt).toISOString().slice(0, 10)}.${kind}`;
+  a.download = `pounce-${slug}-${new Date(s.createdAt).toISOString().slice(0, 10)}${kind === 'json' ? '-' + deviceSlug(device) : ''}.${kind}`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -610,7 +617,8 @@ function place(cur) {
 
 /** Keep a game's location only if valid; otherwise drop the fields. @param {any} g */
 function cleanGame(g) {
-  const { lat, lon, acc, ...rest } = g;
+  const { lat, lon, acc, deviceId, ...kept } = g;
+  const rest = cleanDeviceId(deviceId) ? { ...kept, deviceId: cleanDeviceId(deviceId) } : kept;
   const ok = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
   return ok ? { ...rest, lat, lon, ...(Number.isFinite(acc) && acc >= 0 ? { acc: Math.round(acc) } : {}) } : rest;
 }
@@ -646,11 +654,11 @@ function backupBanner() {
 }
 
 function backupJson() {
-  return JSON.stringify({ app: 'pounce', schema: SCHEMA, exportedAt: new Date().toISOString(), settings: {}, players: db.players, sessions: db.sessions }, null, 2);
+  return JSON.stringify({ app: 'pounce', schema: SCHEMA, exportedAt: new Date().toISOString(), device: deviceInfo(device), settings: {}, players: db.players, sessions: db.sessions }, null, 2);
 }
 
 async function exportData() {
-  const name = `pounce-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const name = deviceBackupName('pounce', new Date().toISOString().slice(0, 10), device);
   const file = new File([backupJson()], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try {
@@ -681,7 +689,7 @@ function upgradeBackup(raw) {
   const ok = (/** @type {any} */ x) => x && typeof x.id === 'string';
   return {
     players: raw.players.filter((p) => ok(p) && typeof p.name === 'string'),
-    sessions: raw.sessions.filter((x) => ok(x) && Array.isArray(x.games)).map((x) => ({ ...x, games: x.games.filter(ok).map(cleanGame) })),
+    sessions: raw.sessions.filter((x) => ok(x) && Array.isArray(x.games)).map(({ deviceId, ...x }) => ({ ...x, ...(cleanDeviceId(deviceId) ? { deviceId: cleanDeviceId(deviceId) } : {}), games: x.games.filter(ok).map(cleanGame) })),
   };
 }
 
