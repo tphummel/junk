@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-07
+- Updated: 2026-12-17, device identity and shared backup code
 
 ## Context
 
