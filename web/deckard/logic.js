@@ -989,15 +989,14 @@ const fold = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** The most cards a search lists. */
 export const SEARCH_MAX = 200;
 
-/** The text a card holds that a search looks in: what was written, chosen or entered, each with its item's label. Reference notes, numbers, pictures and checkboxes are not text. @param {Day} day @returns {{ label: string, text: string }[]} */
+/** The text a card holds that a search looks in: single lines, text areas and entries, each with its item's label. Choices, tags, reference notes, numbers, checkboxes and pictures are not searched. @param {Day} day @returns {{ label: string, text: string }[]} */
 function textFields(day) {
   /** @type {{ label: string, text: string }[]} */
   const out = [];
   for (const item of allItems(day.stamp)) {
     const v = getValue(day, item);
     const label = item.label || "(untitled)";
-    if (item.type === "line" || item.type === "text" || item.type === "single" || item.type === "pick") { if (v.trim()) out.push({ label, text: v }); }
-    else if (item.type === "multi" || item.type === "tags") { if (v.length) out.push({ label, text: v.join(", ") }); }
+    if (item.type === "line" || item.type === "text") { if (v.trim()) out.push({ label, text: v }); }
     else if (item.type === "entries") for (const e of v) out.push({ label, text: e.text });
   }
   return out;

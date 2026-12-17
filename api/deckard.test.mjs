@@ -1631,14 +1631,14 @@ test("image items: a small stored picture, kept out of the edit log, checked on 
   }
 });
 
-test("search: every word, case and accents ignored, text only, newest first, with the words marked", () => {
+test("search: every word, case and accents ignored, single lines, text areas and entries only, newest first, with the words marked", () => {
   const stamp = normalizeStamp({ sections: [{ id: "s", title: "S", items: [
     { id: "a", type: "line", label: "Song" }, { id: "b", type: "text", label: "Notes" }, { id: "c", type: "entries", label: "Done" },
     { id: "d", type: "tags", label: "Tags", choices: ["cafe", "walk"] }, { id: "e", type: "note", label: "Ref", text: "dentist reference text" },
-    { id: "f", type: "dice", label: "Roll", sides: 6 }, { id: "g", type: "checkbox", label: "Dentist visit" } ] }] });
+    { id: "f", type: "dice", label: "Roll", sides: 6 }, { id: "g", type: "checkbox", label: "Dentist visit" }, { id: "h", type: "single", label: "Pick", choices: ["pick me", "other"] } ] }] });
   const mk = (key, fill) => fill(makeDay(key, stamp, T0, 0));
   const d1 = mk("2027-01-01", (d) => setValue(setValue(d, "a", "Fade into you", T0 + 1), "b", "Call the dentist about the crown.\nPhone 555-0100.", T0 + 2));
-  const d2 = mk("2027-01-02", (d) => addEntry(setValue(d, "d", ["café", "walk"], T0 + 3), stamp.sections[0].items[2], "Dentist moved to Friday", T0 + 4, 0));
+  const d2 = mk("2027-01-02", (d) => addEntry(setValue(setValue(d, "d", ["café", "walk"], T0 + 3), "h", "pick me", T0 + 3), stamp.sections[0].items[2], "Dentist moved to Friday, café at noon", T0 + 4, 0));
   const d3 = mk("2027-01-03", (d) => setValue(d, "a", "nothing relevant", T0 + 5));
   const days = [d3, d1, d2];
   const r = searchCards(days, "DENTIST");
@@ -1652,6 +1652,8 @@ test("search: every word, case and accents ignored, text only, newest first, wit
   assert.deepEqual(searchCards(days, "CAFE").map((x) => x.day.id), ["2027-01-02"], "accents folded");
   assert.deepEqual(searchCards(days, "  "), [], "blank searches nothing");
   assert.deepEqual(searchCards(days, "reference"), [], "reference notes are not card text");
+  assert.deepEqual(searchCards(days, "walk"), [], "tags are not searched");
+  assert.deepEqual(searchCards(days, "pick me"), [], "choices are not searched");
   assert.deepEqual(searchCards(days, "d6"), [], "dice and counts are not text");
   assert.deepEqual(searchCards(days, "(.*"), [], "the query is plain text, not a pattern");
   // long text shows a window around the first word, with ellipses
