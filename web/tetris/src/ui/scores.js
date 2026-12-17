@@ -2,7 +2,7 @@
 // windows) or full, and the value can be anything, so every access is guarded and a bad value reads as "no scores".
 // The storage object is passed in, which keeps this testable without a browser.
 // Every result is kept: there is no limit on how many are saved.
-import { cleanDeviceId } from "./device.js";
+import { cleanDeviceId } from "./browser-data.js";
 
 export const SCORES_KEY = "tetris-scores";
 

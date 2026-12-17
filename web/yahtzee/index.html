@@ -76,7 +76,7 @@
 <main>
   <h1>Yahtzee</h1>
   <div id="app"></div>
-  <small id="version">2026-12-17T11:39:07Z</small>
+  <small id="version">2026-12-17T13:35:42Z</small>
 </main>
 <script src="/yahtzee/engine.js"></script>
 <script>
@@ -395,7 +395,7 @@ document.getElementById('app').addEventListener('click', (e) => {
   else if (el.dataset.act === 'copy') copyToClipboard('copy', 'Copy full transcript text', exportText());
   else if (el.dataset.act === 'share') copyCard('share', 'Copy emoji share', shareCard());
   else if (el.dataset.act === 'json') downloadJson();
-  else if (el.dataset.act === 'backup-export') { exportHistory(); render(); }
+  else if (el.dataset.act === 'backup-export') { exportHistory().then(render); }
   else if (el.dataset.act === 'backup-later') { remindTomorrow(); render(); }
   else if (el.dataset.tab) setTab(el.dataset.tab);
   else if (el.dataset.score !== undefined) score(Number(el.dataset.score));

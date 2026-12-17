@@ -44,6 +44,18 @@ One JSON file, `<name>-backup-YYYY-MM-DD-<device>.json` (see "Device"):
 - Reject files whose `app` differs or whose `schema` is newer than the page knows, with a plain message. Validate before writing anything; a bad file changes nothing. Drop malformed records and normalize the rest.
 - Ask whether to **merge** or **replace**. Merge is the default and safe to repeat: records are keyed by `id`, so importing a file twice adds nothing. Where records can be edited, they carry `updatedAt` and merge keeps the later copy. A page must say which side's settings win. Replace says what it will delete and offers to export current data first.
 
+## Shared code
+
+[`browser-data.js`](browser-data.js) is the one reference copy of what every page needs: the device functions above, `backupDue`, `backupAgo`, `backupLastText`, `backupRemindAfter` (the weekly reminder), `backupProblem` (is this file one the page can read), `mergeById` (merge by `id`, safe to repeat) and `saveBackupFile` (share sheet or download; it says whether the backup completed). It has no page state and touches no storage itself: the page passes in its storage and key prefix, so each page's data stays its own. Pages keep their own screens, wording, record shapes and merge rules.
+
+Each page still carries its own copy (ADR 0002), made by a script rather than by hand:
+
+1. Add a line for the page to `COPIES` in [`scripts/sync-copies.mjs`](scripts/sync-copies.mjs). A page that imports modules gets the whole file as `browser-data.js` (in `src/ui/` or beside its other scripts). A page with an inline script holds the code between `// browser-data:begin` and `// browser-data:end`; put those two lines where it should go first.
+2. Run `node skill/browser-data/scripts/sync-copies.mjs`. Add `browser-data.js` to the page's service worker file list and bump its cache name.
+3. Never edit a copy. Change `browser-data.js`, run the script again, and `api/browser-data.test.mjs` fails if any copy is out of date (`--check` does the same by hand).
+
+Changing the shared code changes every page's copy, so the pages that carry it need their `#version` refreshed in the same commit.
+
 ## Weekly backup reminder
 
 - Store `<name>:lastBackupAt` (ISO timestamp), set only when a full export completes (download started or share sheet succeeded) and on import with replace. A partial export (one session, a CSV, a report) does not set it. Reminder state is device-local and not exported; an import does not carry another device's value.
@@ -53,14 +65,14 @@ One JSON file, `<name>-backup-YYYY-MM-DD-<device>.json` (see "Device"):
 
 ## Device
 
-Every page knows which device it is on, so backups from a household of devices can be told apart and loaded into one warehouse later. [`device.js`](device.js) is the reference copy.
+Every page knows which device it is on, so backups from a household of devices can be told apart and loaded into one warehouse later. [`browser-data.js`](browser-data.js) holds the code.
 
 - `<name>:deviceId`: a random version 4 UUID, made on first use. Mandatory. Never read from an import, never overwritten by one. With storage blocked it lasts until the page closes.
 - `<name>:deviceLabel`: optional, at most 40 characters, no control characters. Offer a "This device" field beside the export button, with the first 6 characters of the id shown as a device code.
 - The export's `device` is `{ "id", "label" }`, with `label` left out when empty. Export it in every JSON file the page writes, partial exports included. HTML reports and CSV need only the file name.
 - File names end `-<slug>`: the label as lower case letters, digits and single hyphens, at most 16 characters, else the first 6 characters of the id. Use `deviceBackupName` for the full backup.
 - Each new record gets `deviceId`. Do not give older records one: nothing says where they were made. Imports keep a record's own `deviceId` after checking it with `cleanDeviceId`, and keep nothing from the file's `device`. A device never learns about other devices and never shows a reminder about them.
-- Copy the code. A page that imports modules keeps `device.js` whole; a page with an inline script pastes the lines between `// device:begin` and `// device:end`. `api/browser-data-device.test.mjs` fails when a copy drifts. Add `device.js` to the page's service worker file list and bump its cache name.
+- The code is in `browser-data.js`; see "Shared code" below for how a page gets it.
 - A page that rebuilds records on import (copies named fields) must copy `deviceId` too, or imports will drop it.
 
 ## Warehouse

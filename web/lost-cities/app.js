@@ -4,7 +4,7 @@ import {
   bonusScore, choose, diceScore, endTurn, exhausted, expeditionScore, isValidState, kindsFor, lastNumber, newGame, playerScore,
   rollDice, skipAccel, turnComplete, winners,
 } from "./engine.js";
-import { loadDevice, saveDeviceLabel, DEVICE_LABEL_MAX } from "./device.js";
+import { DEVICE_LABEL_MAX, backupRemindAfter, loadDevice, saveBackupFile, saveDeviceLabel } from "./browser-data.js";
 import {
   ago, backupDue, backupFileName, buildBackup, clearGames, loadGames, lsGet, lsSet, makeRecord, mergeGames, parseBackup,
   persist, saveGames, stats,
@@ -382,33 +382,13 @@ async function drive() {
   render();
 }
 
-function download(text, name) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: name });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 async function exportBackup() {
   const text = JSON.stringify(buildBackup(games, { name: settings.name }, now(), device), null, 2);
   const name = backupFileName(now(), device);
-  try {
-    const file = new File([text], name, { type: "application/json" });
-    if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: name });
-      lsSet("lastBackupAt", new Date().toISOString());
-      notice = "Shared.";
-      return render();
-    }
-  } catch (e) {
-    if (e?.name === "AbortError") return;
-    /* otherwise fall back to a download */
-  }
-  download(text, name);
+  const how = await saveBackupFile(name, text);
+  if (how === "cancelled") return;
   lsSet("lastBackupAt", new Date().toISOString());
-  notice = `Saved ${name}.`;
+  notice = how === "shared" ? "Shared." : `Saved ${name}.`;
   render();
 }
 
@@ -495,7 +475,7 @@ root.addEventListener("click", (e) => {
     drive();
   } else if (act === "export") exportBackup();
   else if (act === "remind") {
-    lsSet("remindAfter", new Date(now() + 24 * 3600 * 1000).toISOString());
+    lsSet("remindAfter", backupRemindAfter(now()));
     render();
   } else if (act === "merge") applyImport(false);
   else if (act === "replace") applyImport(true);

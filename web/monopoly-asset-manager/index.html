@@ -288,11 +288,13 @@
   </details>
   </div>
 
-  <small id="version">2026-12-17T11:39:07Z</small>
+  <small id="version">2026-12-17T13:35:42Z</small>
 
   <script type="module">
     import { reportFileName, reportHtml } from './report.js';
-    import { cleanDeviceId, deviceBackupName, deviceInfo, deviceSlug, loadDevice, saveDeviceLabel, DEVICE_LABEL_MAX } from './device.js';
+    import {
+      DEVICE_LABEL_MAX, backupAgo, backupDue, backupLastText, backupRemindAfter, cleanDeviceId, deviceBackupName, deviceInfo, deviceSlug, loadDevice, saveBackupFile, saveDeviceLabel,
+    } from './browser-data.js';
     import { cashRound, gameCreated, ymd, CARDS, GROUPS, REPAIR_RATES, buyProperty, canDeleteEntry, collectAutoRent, deleteEntry, executeTrade, gameStats, improve, improveGroup, sellGroup, developableSet, levelName, maxLevel, exportFileName, migrateGames, newProperty, parseGames, partialAt, payRepairs, deleteGameEvent, endGame, resultLabel, payIncomeTax, planIncomeTax, planRepairs, planTrade, pricePaid, rentFor, setPricePaid, sellImprovement, stats, toggleMortgage, tradeBlock, uid, backupProblem, buildBackup, cleanImportedGame, mergeGames } from './tracker.js';
 
     // Kept from this page's earlier name so games already saved in the browser still load.
@@ -768,36 +770,22 @@
     async function exportBackup() {
       const name = deviceBackupName('monopoly-asset-manager', new Date().toISOString().slice(0, 10), device);
       const text = JSON.stringify(buildBackup(games, deviceInfo(device), Date.now()), null, 2);
-      try {
-        const file = new File([text], name, { type: 'application/json' });
-        if (navigator.canShare?.({ files: [file] })) {
-          await navigator.share({ files: [file], title: name });
-          lsSet('lastBackupAt', new Date().toISOString()); showBackup(); return;
-        }
-      } catch (err) { if (err?.name === 'AbortError') return; }
-      downloadText(name, text, 'application/json');
+      if (await saveBackupFile(name, text) === 'cancelled') return;
       lsSet('lastBackupAt', new Date().toISOString()); showBackup();
-    }
-    function ago(iso) {
-      const t = Date.parse(iso || '');
-      if (!Number.isFinite(t)) return 'never';
-      const d = Math.floor((Date.now() - t) / 864e5);
-      return d <= 0 ? 'today' : d === 1 ? '1 day ago' : d + ' days ago';
     }
     // Reminder and last-backup line (ADR 0005): shown when there are games and no backup in 7 days; "Remind me tomorrow" hides it for a day.
     function showBackup() {
-      const last = lsGet('lastBackupAt'), t = Date.parse(last || '');
-      const when = Number.isFinite(t) ? new Date(t).toLocaleString() + ' (' + ago(last) + ')' : 'never';
-      $('backupStatus').textContent = 'Last backup: ' + when + '.';
-      const due = games.length > 0 && !(Date.now() < Date.parse(lsGet('remindAfter') || '')) && (!Number.isFinite(t) || Date.now() - t > 7 * 864e5);
+      const last = lsGet('lastBackupAt');
+      $('backupStatus').textContent = 'Last backup: ' + backupLastText(last, Date.now()) + '.';
+      const due = backupDue({ hasData: games.length > 0, lastBackupAt: last, remindAfter: lsGet('remindAfter'), now: Date.now() });
       const b = $('backupBanner');
       b.hidden = !due;
       if (!due) { b.replaceChildren(); return; }
       const now = h('button', { class: 'mon-button', text: 'Export' });
       const later = h('button', { class: 'mon-button mon-button--paper', text: 'Remind me tomorrow' });
       now.addEventListener('click', () => exportBackup());
-      later.addEventListener('click', () => { lsSet('remindAfter', new Date(Date.now() + 864e5).toISOString()); showBackup(); });
-      b.replaceChildren(h('div', { text: 'Last backup: ' + ago(last) + '. Export now.' }), h('div', { class: 'row' }, now, later));
+      later.addEventListener('click', () => { lsSet('remindAfter', backupRemindAfter(Date.now())); showBackup(); });
+      b.replaceChildren(h('div', { text: 'Last backup: ' + backupAgo(last, Date.now()) + '. Export now.' }), h('div', { class: 'row' }, now, later));
     }
     $('deviceLabel').value = device.label;
     $('deviceCode').textContent = device.id.slice(0, 6);

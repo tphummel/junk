@@ -1,11 +1,12 @@
 // Saved games, backup file format and reminder logic (ADR 0005). The pure functions here have no DOM or storage
 // access so they can be tested; the storage functions at the bottom are wrapped to survive blocked storage.
-import { cleanDeviceId, deviceBackupName, deviceInfo } from "./device.js";
+import { BACKUP_WEEK_MS, backupAgo, backupDue, backupProblem, cleanDeviceId, deviceBackupName, deviceInfo, mergeById } from "./browser-data.js";
 import { EXPEDITIONS, artefactScore, bonusScore, diceScore, expeditionScore, playerScore, winners } from "./engine.js";
 
 export const APP = "lost-cities";
 export const SCHEMA = 1;
-export const WEEK_MS = 7 * 24 * 3600 * 1000;
+export const WEEK_MS = BACKUP_WEEK_MS;
+export { backupDue, backupAgo as ago };
 
 /** @typedef {{ name: string, ai: boolean, score: number, expeditions: number[], artefacts: number, dice: number, bonus: number }} PlayerResult */
 /** `deviceId` is the device that played the game; games saved before devices were tracked have none. @typedef {{ id: string, at: number, offset: number, deviceId?: string, startedAt: number, seed: number, players: PlayerResult[], winners: number[] }} GameRecord */
@@ -90,9 +91,8 @@ export function parseBackup(text) {
   } catch {
     return { ok: false, error: "That file is not valid JSON." };
   }
-  if (!data || typeof data !== "object" || data.app !== APP) return { ok: false, error: `That is not a ${APP} backup.` };
-  if (!Number.isInteger(data.schema) || data.schema < 1) return { ok: false, error: "That backup has no schema version." };
-  if (data.schema > SCHEMA) return { ok: false, error: "That backup is from a newer version of this page. Reload and try again." };
+  const problem = backupProblem(data, APP, SCHEMA);
+  if (problem) return { ok: false, error: problem };
   data = upgrade(data);
   if (!Array.isArray(data.games)) return { ok: false, error: "That backup has no games list." };
   const games = data.games.map(normalizeGame).filter(/** @returns {g is GameRecord} */ (g) => g !== null);
@@ -102,25 +102,7 @@ export function parseBackup(text) {
 
 /** Merge by id; records are never edited after saving, so an existing copy wins. Safe to repeat. @param {GameRecord[]} existing @param {GameRecord[]} incoming */
 export function mergeGames(existing, incoming) {
-  const byId = new Map(existing.map((g) => [g.id, g]));
-  for (const g of incoming) if (!byId.has(g.id)) byId.set(g.id, g);
-  return [...byId.values()].sort((a, b) => a.at - b.at);
-}
-
-/** Whether the weekly reminder should show. @param {{ hasData: boolean, lastBackupAt: string | null, remindAfter: string | null, now: number }} o */
-export function backupDue({ hasData, lastBackupAt, remindAfter, now }) {
-  if (!hasData) return false;
-  if (remindAfter && now < Date.parse(remindAfter)) return false;
-  const last = lastBackupAt ? Date.parse(lastBackupAt) : NaN;
-  return !Number.isFinite(last) || now - last > WEEK_MS;
-}
-
-/** "never", "today", "1 day ago", "9 days ago". @param {string | null} iso @param {number} now */
-export function ago(iso, now) {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return "never";
-  const days = Math.floor((now - t) / 86400000);
-  return days <= 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
+  return mergeById(existing, incoming).items.sort((a, b) => a.at - b.at);
 }
 
 /** Summary numbers for the history panel; player 0 is the human. @param {GameRecord[]} games */
