@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, itemMarkdown, itemCsv, itemJson, itemFileName, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
@@ -1629,4 +1629,83 @@ test("image items: a small stored picture, kept out of the edit log, checked on 
     assert.equal(imgs.length, 1, `${mode} shows the picture once`);
     assert.deepEqual([imgs[0].props.src, imgs[0].props.width, imgs[0].props.height, imgs[0].props.alt], [PNG, 1, 1, "Photo"]);
   }
+});
+
+test("search: every word, case and accents ignored, single lines, text areas and entries only, newest first, with the words marked", () => {
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "S", items: [
+    { id: "a", type: "line", label: "Song" }, { id: "b", type: "text", label: "Notes" }, { id: "c", type: "entries", label: "Done" },
+    { id: "d", type: "tags", label: "Tags", choices: ["cafe", "walk"] }, { id: "e", type: "note", label: "Ref", text: "dentist reference text" },
+    { id: "f", type: "dice", label: "Roll", sides: 6 }, { id: "g", type: "checkbox", label: "Dentist visit" }, { id: "h", type: "single", label: "Pick", choices: ["pick me", "other"] } ] }] });
+  const mk = (key, fill) => fill(makeDay(key, stamp, T0, 0));
+  const d1 = mk("2027-01-01", (d) => setValue(setValue(d, "a", "Fade into you", T0 + 1), "b", "Call the dentist about the crown.\nPhone 555-0100.", T0 + 2));
+  const d2 = mk("2027-01-02", (d) => addEntry(setValue(setValue(d, "d", ["café", "walk"], T0 + 3), "h", "pick me", T0 + 3), stamp.sections[0].items[2], "Dentist moved to Friday, café at noon", T0 + 4, 0));
+  const d3 = mk("2027-01-03", (d) => setValue(d, "a", "nothing relevant", T0 + 5));
+  const days = [d3, d1, d2];
+  const r = searchCards(days, "DENTIST");
+  assert.deepEqual(r.map((x) => x.day.id), ["2027-01-02", "2027-01-01"], "newest first, the note and checkbox label do not match");
+  const joined = (hit) => hit.parts.map((p) => p.text).join("");
+  assert.equal(joined(r[1].hits[0]), "Call the dentist about the crown. ¶ Phone 555-0100.");
+  assert.deepEqual(r[1].hits[0].parts.filter((p) => p.hit).map((p) => p.text), ["dentist"], "the word is marked as typed in the card");
+  assert.equal(r[0].hits[0].label, "Done");
+  assert.deepEqual(searchCards(days, "phone crown").map((x) => x.day.id), ["2027-01-01"], "every word, in any field of the card");
+  assert.deepEqual(searchCards(days, '"the crown"').map((x) => x.day.id), ["2027-01-01"], "a quoted phrase is matched as exactly that run of text");
+  assert.deepEqual(searchCards(days, '"crown the"'), [], "the words in the other order are not the phrase");
+  assert.deepEqual(searchCards(days, '"crown phone"'), [], "both words are there but not next to each other");
+  assert.deepEqual(searchCards(days, '"dentist moved" FRIDAY').map((x) => x.day.id), ["2027-01-02"], "a phrase and a plain word together, all of them required");
+  assert.deepEqual(searchCards(days, '"CAFE AT"').map((x) => x.day.id), ["2027-01-02"], "a phrase still ignores case and accents");
+  assert.deepEqual(searchCards(days, '"the   crown"').map((x) => x.day.id), ["2027-01-01"], "spaces inside the phrase count as one");
+  assert.deepEqual(searchCards(days, '"the crown"')[0].hits[0].parts.filter((p) => p.hit).map((p) => p.text), ["the crown"], "the whole phrase is marked");
+  assert.deepEqual(searchCards(days, '"dentist').map((x) => x.day.id), ["2027-01-02", "2027-01-01"], "a stray quote is ignored");
+  assert.deepEqual(searchCards(days, '""'), [], "an empty phrase searches nothing");
+  assert.deepEqual(searchCards(days, "friday phone"), [], "words from two different cards do not match");
+  assert.deepEqual(searchCards(days, "CAFE").map((x) => x.day.id), ["2027-01-02"], "accents folded");
+  assert.deepEqual(searchCards(days, "  "), [], "blank searches nothing");
+  assert.deepEqual(searchCards(days, "reference"), [], "reference notes are not card text");
+  assert.deepEqual(searchCards(days, "walk"), [], "tags are not searched");
+  assert.deepEqual(searchCards(days, "pick me"), [], "choices are not searched");
+  assert.deepEqual(searchCards(days, "d6"), [], "dice and counts are not text");
+  assert.deepEqual(searchCards(days, "(.*"), [], "the query is plain text, not a pattern");
+  // long text shows a window around the first word, with ellipses
+  const long = setValue(makeDay("2027-02-01", stamp, T0, 0), "b", "x".repeat(200) + " needle " + "y".repeat(200), T0 + 1);
+  const hit = searchCards([long], "needle")[0].hits[0];
+  assert.ok(hit.parts[0].text.startsWith("…") && hit.parts.at(-1).text.endsWith("…") && joined(hit).length < 100 && hit.parts.some((p) => p.hit && p.text === "needle"));
+  // the list stops one past the limit
+  const many = Array.from({ length: SEARCH_MAX + 20 }, (_, i) => setValue(makeDay(`2028-01-${String(1 + (i % 28)).padStart(2, "0")}`.replace(/^2028/, String(2000 + i)), stamp, T0, 0), "a", "findme", T0 + 1));
+  assert.equal(searchCards(many, "findme").length, SEARCH_MAX + 1);
+});
+
+test("one item over time: choices, newest first, filled days only, per type, and the two file formats", () => {
+  const items = [{ id: "a", type: "line", label: "Song" }, { id: "b", type: "text", label: "Notes" }, { id: "c", type: "entries", label: "Done" }, { id: "d", type: "checkbox", label: "Walk" }, { id: "e", type: "note", label: "Ref", text: "x" }, { id: "f", type: "dice", label: "Roll", sides: 6 }];
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "S", items }] });
+  const [song, notes, done, walk, , roll] = stamp.sections[0].items;
+  let d1 = makeDay("2027-01-01", stamp, T0, 0);
+  d1 = setValue(d1, "a", "Fade into you", T0 + 1);
+  d1 = setValue(d1, "b", "line one\nline two", T0 + 2);
+  let d2 = makeDay("2027-01-02", stamp, T0, 0);
+  d2 = addEntry(addEntry(d2, done, "first", T0 + 3, 0), done, "second", T0 + 4, 0);
+  d2 = setValue(d2, "d", true, T0 + 5);
+  d2 = addRoll(d2, roll, 4, T0 + 6, 0);
+  const d3 = makeDay("2027-01-03", stamp, T0, 0);
+  // a later card renames the item and drops another one
+  const renamed = normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "a", type: "line", label: "Track" }] }] });
+  let d4 = makeDay("2027-01-04", renamed, T0, 0); d4 = setValue(d4, "a", "Heroes", T0 + 7);
+  const days = [d1, d2, d3, d4];
+  assert.deepEqual(itemChoices(days), [{ id: "a", label: "Track" }, { id: "b", label: "Notes" }, { id: "c", label: "Done" }, { id: "d", label: "Walk" }, { id: "f", label: "Roll" }], "in stamp order (the newest card's first, then items only older cards had), named as on the newest card, notes left out");
+  assert.deepEqual(["d", "a", "nope"].map((id) => itemType(days, id)), ["checkbox", "line", undefined], "an item's type, as on the newest card that has it");
+  const flipped = normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "f", type: "dice", label: "Roll", sides: 6 }, { id: "d", type: "checkbox", label: "Walk" }] }] });
+  assert.deepEqual(itemChoices([d1, makeDay("2027-01-05", flipped, T0, 0)]).map((c) => c.id), ["f", "d", "a", "b", "c"], "a reordered stamp reorders the picker");
+  assert.deepEqual(itemHistory(days, "a", "2027-01-04"), [{ date: "2027-01-04", lines: ["Heroes"], card: true }, { date: "2027-01-03", lines: [], card: true }, { date: "2027-01-02", lines: [], card: true }, { date: "2027-01-01", lines: ["Fade into you"], card: true }], "every day from the first card, newest first, missed days empty");
+  assert.deepEqual(itemHistory([d1, d4], "a", "2027-01-05").map((r) => [r.date, r.lines.length, r.card]), [["2027-01-05", 0, false], ["2027-01-04", 1, true], ["2027-01-03", 0, false], ["2027-01-02", 0, false], ["2027-01-01", 1, true]], "days with no card are listed too, through today");
+  assert.deepEqual(itemHistory(days, "c", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["12:00 PM first", "12:00 PM second"], card: true, times: ["12:00 PM", "12:00 PM"] }], "a multi entry item says which part of each line is its time");
+  assert.deepEqual(itemHistory(days, "d", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["Yes"], card: true }]);
+  assert.deepEqual(itemHistory(days, "f", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["4"], card: true }]);
+  assert.deepEqual(itemHistory(days, "nope", "2027-01-04"), []);
+  const rows = itemHistory(days, "b", "2027-01-04").filter((r) => r.date <= "2027-01-01");
+  assert.equal(itemMarkdown("Notes", rows), "# Notes\n\n## Friday, January 1, 2027\n\n> line one\n> line two\n");
+  assert.equal(itemMarkdown("Done", itemHistory(days, "c", "2027-01-04").filter((r) => r.date <= "2027-01-02")), "# Done\n\n## Saturday, January 2, 2027\n\n- 12:00 PM first\n- 12:00 PM second\n\n## Friday, January 1, 2027\n\n_Not entered_\n");
+  assert.equal(itemCsv("Notes", rows), 'date,item,value\r\n2027-01-01,"Notes","line one\nline two"\r\n');
+  assert.equal(itemCsv('Say "hi"', [{ date: "2027-01-01", lines: ['a "b", c'] }, { date: "2026-12-31", lines: [] }]), 'date,item,value\r\n2027-01-01,"Say ""hi""","a ""b"", c"\r\n2026-12-31,"Say ""hi""",""\r\n');
+  assert.deepEqual(JSON.parse(itemJson("Done", itemHistory(days, "c", "2027-01-04").filter((r) => r.date <= "2027-01-02"))), { item: "Done", days: [{ date: "2027-01-02", lines: ["12:00 PM first", "12:00 PM second"] }, { date: "2027-01-01", lines: [] }] }, "JSON: the item and its days, a missed day with no lines");
+  assert.equal(itemFileName("🦷 Brush, Floss", "csv", T0), "deckard-item-brush-floss-2027-01-01.csv");
+  assert.equal(itemFileName("🦷", "md", T0), "deckard-item-item-2027-01-01.md");
 });

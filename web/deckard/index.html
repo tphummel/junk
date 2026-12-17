@@ -107,7 +107,9 @@
     .emo { display: inline-block; min-width: 1.75rem; text-align: center; font-size: 1.15em; }
     button.star { font-size: 1.1rem; min-width: 2.5rem; }
     button.star[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
-    .cal { margin-top: 1.5rem; }
+    .cal { margin: .5rem 0 1rem; }
+    .hclear { margin: .25rem 0; }
+    button.linkbtn { background: none; color: var(--primary); text-decoration: underline; padding: 0 .25rem; min-height: 2.75rem; }
     .cal-head { display: flex; align-items: center; gap: .25rem; }
     .cal-head h3 { flex: 1; text-align: center; margin: 0; font-size: 1.05rem; }
     .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: .25rem; margin-top: .5rem; }
@@ -137,7 +139,7 @@
     .item { margin: .75rem 0; }
     .item > label, .item > .label { display: block; font-weight: 600; margin-bottom: .25rem; }
     button, select, input, textarea { font: inherit; color: inherit; }
-    input[type=text], input[type=date], textarea, select {
+    input[type=text], input[type=search], input[type=date], textarea, select {
       width: 100%; background: var(--bg); border: 1px solid var(--support); border-radius: .5rem; padding: .5rem;
     }
     textarea { min-height: 5rem; resize: vertical; }
@@ -162,11 +164,21 @@
     .row > input { flex: 1; }
     .entry { display: flex; gap: .5rem; align-items: baseline; padding: .25rem 0; }
     .entry:last-child { border-bottom: 1px solid var(--line); } /* one rule under the last entry, none between them */
-    .entry time { color: var(--support); font-size: .8rem; white-space: nowrap; }
+    .entry time { color: var(--support); font-size: .8rem; font-weight: 700; white-space: nowrap; }
     .pic { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: .5rem; margin: .35rem 0; }
     .pic-s { display: inline-block; vertical-align: middle; width: auto; max-height: 7rem; margin: .15rem .25rem .15rem 0; }
     .pic-f { float: right; width: auto; max-width: 40%; max-height: 8rem; margin: .15rem 0 .25rem .6rem; }
     .pic-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: .5rem; }
+    #hsearch { -webkit-appearance: none; appearance: none; }
+    .hfind { margin: .25rem 0 .5rem; }
+    .hfind > input, .hfind > select { flex: 1 1 0; min-width: 0; width: auto; } /* search and item picker split the row */
+    .list button.day.found { flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: .15rem; }
+    .list .day.missed { opacity: .45; }
+    .list .tick { color: var(--primary); }
+    .list .hit .ln { display: block; } .list .hit time { font-weight: 700; }
+    .list div.day { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; padding: .5rem .75rem; border-radius: 8px; background: var(--card); border: 1px solid var(--line); margin: .35rem 0; }
+    .list button.day.found .hit { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; font-weight: 400; }
+    mark { background: none; color: var(--primary); font-weight: 700; text-decoration: underline; }
     .copy { cursor: pointer; } .entry time.copy:hover, .item > label.copy:hover { text-decoration: underline dotted; }
     .copied { color: var(--accent); font-weight: 400; font-size: .8rem; }
     .req { gap: .5rem; flex-wrap: wrap; align-items: center; font-size: .85rem; } .req label.check { display: inline-flex; align-items: center; gap: .25rem; font-weight: 400; margin: 0; min-height: 2rem; } .req input[type=radio] { width: 1.1rem; height: 1.1rem; }
@@ -223,7 +235,7 @@
     .st { text-transform: uppercase; font-size: .66rem; letter-spacing: .12em; color: var(--primary); margin-right: .45rem; }
     .c i { font-style: normal; font-weight: 700; margin-right: .2rem; }
     .c + .c::before { content: " · "; color: var(--support); }
-    .e time { color: var(--support); font-size: .76rem; }
+    .e time { color: var(--support); font-size: .76rem; font-weight: 700; }
     .e + .e::before { content: " · "; color: var(--support); }
     .cd-f { border-top: 1px dashed var(--line); padding: .4rem .75rem .5rem; color: var(--support); font-size: .72rem; overflow-wrap: anywhere; }
     .cd-f i { font-style: normal; font-weight: 700; }
@@ -239,7 +251,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-15T08:37:59Z</small> <!-- ADR 0010: refresh on every change to the page -->
+    <small id="version">2026-12-17T11:06:06Z</small>
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
