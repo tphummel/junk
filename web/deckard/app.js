@@ -1047,11 +1047,11 @@ function historyBody() {
     const rows = itemHistory(all, historyItem);
     const save = (/** @type {string} */ ext, /** @type {string} */ type, /** @type {string} */ text) => download(new File([text], itemFileName(label, ext, Date.now()), { type: `${type};charset=utf-8` }));
     return [
-      h("div", { class: "row" }, h("b", { style: "flex:1" }, `${label}: ${plural(rows.length, "day")}`),
+      h("div", { class: "row" }, h("b", { style: "flex:1" }, `${label}: ${rows.some((r) => !r.lines.length) ? `${rows.filter((r) => r.lines.length).length} of ${plural(rows.length, "day")}` : plural(rows.length, "day")}`),
         rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("md", "text/markdown", itemMarkdown(label, rows)) }, "Markdown"),
         rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("csv", "text/csv", itemCsv(label, rows)) }, "CSV")),
       !rows.length && h("p", { class: "muted" }, "No card has anything in this item yet."),
-      h("div", { class: "list" }, rows.map((r) => h("button", { class: "day found", onclick: () => openDay(r.date) }, h("span", {}, dayLabel(r.date)), h("span", { class: "hit" }, r.lines.join("\n"))))),
+      h("div", { class: "list" }, rows.map((r) => h("button", { class: "day found", onclick: () => openDay(r.date) }, h("span", {}, dayLabel(r.date)), r.lines.length ? h("span", { class: "hit" }, r.lines.join("\n")) : h("span", { class: "muted" }, "Not entered")))),
     ];
   }
   const days = historyStarredOnly ? all.filter((d) => d.starred) : all;

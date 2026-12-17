@@ -1075,26 +1075,31 @@ function valueLines(day, item) {
   }
 }
 
-/** One item across all cards, newest first, only the days it has something on. @param {Day[]} days @param {string} itemId @returns {{ date: string, lines: string[] }[]} */
+/**
+ * One item across all cards, newest first. A day is listed when the item has something on it, or when the card's own stamp requires the item
+ * that day (every day, or a weekday) and it was left empty, shown with no lines. Any other empty day is dropped.
+ * @param {Day[]} days @param {string} itemId @returns {{ date: string, lines: string[] }[]}
+ */
 export function itemHistory(days, itemId) {
   /** @type {{ date: string, lines: string[] }[]} */
   const out = [];
   for (const day of [...days].sort((a, b) => (a.id < b.id ? 1 : -1))) {
     const item = allItems(day.stamp).find((i) => i.id === itemId);
-    const lines = item ? valueLines(day, item) : [];
-    if (lines.length) out.push({ date: day.id, lines });
+    if (!item) continue;
+    const lines = valueLines(day, item);
+    if (lines.length || item.required === "daily" || (item.required === "weekdays" && isWeekday(day.id))) out.push({ date: day.id, lines });
   }
   return out;
 }
 
-/** The item's days as Markdown, newest first. @param {string} label @param {{ date: string, lines: string[] }[]} rows */
+/** The item's days as Markdown, newest first; a required day left empty says so. @param {string} label @param {{ date: string, lines: string[] }[]} rows */
 export function itemMarkdown(label, rows) {
   const quote = (/** @type {string} */ t) => t.split("\n").map((l) => `> ${l}`).join("\n");
-  const body = rows.map((r) => `## ${longDate(r.date)}\n\n${r.lines.length === 1 ? (r.lines[0].includes("\n") ? quote(r.lines[0]) : r.lines[0]) : r.lines.map((l) => `- ${l}`).join("\n")}`);
+  const body = rows.map((r) => `## ${longDate(r.date)}\n\n${!r.lines.length ? "_Not entered_" : r.lines.length === 1 ? (r.lines[0].includes("\n") ? quote(r.lines[0]) : r.lines[0]) : r.lines.map((l) => `- ${l}`).join("\n")}`);
   return [`# ${label}`, ...body].join("\n\n") + "\n";
 }
 
-/** The item's days as CSV (date, item, value), newest first; a day's lines share one cell. @param {string} label @param {{ date: string, lines: string[] }[]} rows */
+/** The item's days as CSV (date, item, value), newest first; a day's lines share one cell, and a required day left empty has an empty one. @param {string} label @param {{ date: string, lines: string[] }[]} rows */
 export function itemCsv(label, rows) {
   const cell = (/** @type {string} */ t) => `"${t.replace(/"/g, '""')}"`;
   return ["date,item,value", ...rows.map((r) => `${r.date},${cell(label)},${cell(r.lines.join("\n"))}`)].join("\r\n") + "\r\n";

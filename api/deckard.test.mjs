@@ -1695,3 +1695,18 @@ test("one item over time: choices, newest first, filled days only, per type, and
   assert.equal(itemFileName("🦷 Brush, Floss", "csv", T0), "deckard-item-brush-floss-2027-01-01.csv");
   assert.equal(itemFileName("🦷", "md", T0), "deckard-item-item-2027-01-01.md");
 });
+
+test("one item over time: a required item also lists the days it was due and left empty", () => {
+  const mkStamp = (required) => normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "a", type: "line", label: "Song", ...(required ? { required } : {}) }] }] });
+  // 2027-01-01 Fri, 01-02 Sat, 01-03 Sun, 01-04 Mon
+  const build = (required) => ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].map((k, i) => { const d = makeDay(k, mkStamp(required), T0, 0); return i === 1 ? setValue(d, "a", "filled", T0 + 1) : d; });
+  assert.deepEqual(itemHistory(build(undefined), "a"), [{ date: "2027-01-02", lines: ["filled"] }], "not required: only the day with something");
+  assert.deepEqual(itemHistory(build("daily"), "a").map((r) => [r.date, r.lines.length]), [["2027-01-04", 0], ["2027-01-03", 0], ["2027-01-02", 1], ["2027-01-01", 0]], "every day: empty days are listed");
+  assert.deepEqual(itemHistory(build("weekdays"), "a").map((r) => [r.date, r.lines.length]), [["2027-01-04", 0], ["2027-01-02", 1], ["2027-01-01", 0]], "weekdays: a weekend day is listed only if filled");
+  // each card's own stamp decides: a card made before the item was required is not a gap
+  const mixed = [makeDay("2027-01-01", mkStamp(undefined), T0, 0), makeDay("2027-01-04", mkStamp("daily"), T0, 0)];
+  assert.deepEqual(itemHistory(mixed, "a").map((r) => r.date), ["2027-01-04"]);
+  const rows = itemHistory(build("daily"), "a");
+  assert.ok(itemMarkdown("Song", rows).includes("## Monday, January 4, 2027\n\n_Not entered_"));
+  assert.ok(itemCsv("Song", rows).includes('2027-01-04,"Song",""\r\n'));
+});
