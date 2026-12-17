@@ -169,6 +169,8 @@
     .pic-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: .5rem; }
     #hsearch { margin: .25rem 0 .5rem; -webkit-appearance: none; appearance: none; }
     .list button.day.found { flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: .15rem; }
+    .list .day.missed { opacity: .45; }
+    .list div.day { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; padding: .5rem .75rem; border-radius: 8px; background: var(--card); border: 1px solid var(--line); margin: .35rem 0; }
     .list button.day.found .hit { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; font-weight: 400; }
     mark { background: none; color: var(--primary); font-weight: 700; text-decoration: underline; }
     .copy { cursor: pointer; } .entry time.copy:hover, .item > label.copy:hover { text-decoration: underline dotted; }
@@ -243,7 +245,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-    <small id="version">2026-12-17T10:03:52Z</small>
+    <small id="version">2026-12-17T10:08:47Z</small>
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

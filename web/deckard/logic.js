@@ -1082,14 +1082,23 @@ function valueLines(day, item) {
   }
 }
 
-/** One item across all cards, newest first, only the days it has something on. @param {Day[]} days @param {string} itemId @returns {{ date: string, lines: string[] }[]} */
-export function itemHistory(days, itemId) {
-  /** @type {{ date: string, lines: string[] }[]} */
+/**
+ * Every day from the first card that has the item through today, newest first. A day with something in the item has its lines; a missed day has none
+ * (`card` says whether a card exists for it). Each card's own stamp decides whether the item was on it.
+ * @param {Day[]} days @param {string} itemId @param {string} today
+ * @returns {{ date: string, lines: string[], card: boolean }[]}
+ */
+export function itemHistory(days, itemId, today) {
+  const byId = new Map(days.map((d) => [d.id, d]));
+  const first = days.filter((d) => allItems(d.stamp).some((i) => i.id === itemId)).map((d) => d.id).sort()[0];
+  /** @type {{ date: string, lines: string[], card: boolean }[]} */
   const out = [];
-  for (const day of [...days].sort((a, b) => (a.id < b.id ? 1 : -1))) {
-    const item = allItems(day.stamp).find((i) => i.id === itemId);
-    const lines = item ? valueLines(day, item) : [];
-    if (lines.length) out.push({ date: day.id, lines });
+  if (!first) return out;
+  const last = days.reduce((m, d) => (d.id > m ? d.id : m), today);
+  for (let key = last; key >= first; key = addDays(key, -1)) {
+    const day = byId.get(key);
+    const item = day && allItems(day.stamp).find((i) => i.id === itemId);
+    out.push({ date: key, lines: day && item ? valueLines(day, item) : [], card: !!day });
   }
   return out;
 }
@@ -1097,7 +1106,7 @@ export function itemHistory(days, itemId) {
 /** The item's days as Markdown, newest first. @param {string} label @param {{ date: string, lines: string[] }[]} rows */
 export function itemMarkdown(label, rows) {
   const quote = (/** @type {string} */ t) => t.split("\n").map((l) => `> ${l}`).join("\n");
-  const body = rows.map((r) => `## ${longDate(r.date)}\n\n${r.lines.length === 1 ? (r.lines[0].includes("\n") ? quote(r.lines[0]) : r.lines[0]) : r.lines.map((l) => `- ${l}`).join("\n")}`);
+  const body = rows.map((r) => `## ${longDate(r.date)}\n\n${!r.lines.length ? "_Not entered_" : r.lines.length === 1 ? (r.lines[0].includes("\n") ? quote(r.lines[0]) : r.lines[0]) : r.lines.map((l) => `- ${l}`).join("\n")}`);
   return [`# ${label}`, ...body].join("\n\n") + "\n";
 }
 
