@@ -354,13 +354,11 @@ function showBackup() {
   $('#reminder').innerHTML = backupReminderHtml();
   $('#backup-status').textContent = backupStatusText();
 }
-$('#export').addEventListener('click', () => { exportHistory(); showBackup(); });
+$('#export').addEventListener('click', () => { exportHistory().then(showBackup); });
 $('#reminder').addEventListener('click', (e) => {
   const act = e.target.closest('button')?.dataset.act;
-  if (act === 'backup-export') exportHistory();
-  else if (act === 'backup-later') remindTomorrow();
-  else return;
-  showBackup();
+  if (act === 'backup-export') exportHistory().then(showBackup);
+  else if (act === 'backup-later') { remindTomorrow(); showBackup(); }
 });
 
 $('#device-label').value = DEVICE.label;
@@ -375,8 +373,8 @@ $('#import').addEventListener('change', async (e) => {
   try {
     const data = JSON.parse(await file.text());
     // a file from another page, or from a newer schema than this page knows, changes nothing
-    if (data.app !== undefined && data.app !== 'yahtzee') { status.textContent = 'That is not a Yahtzee backup.'; return; }
-    if (data.schema !== undefined && (!Number.isInteger(data.schema) || data.schema > RECORD_SCHEMA)) { status.textContent = 'That backup is from a newer version of this page. Reload and try again.'; return; }
+    const problem = backupProblem(data, 'yahtzee', RECORD_SCHEMA, { legacy: true, label: 'Yahtzee' });
+    if (problem) { status.textContent = problem; return; }
     // accepts a history export, or a single-game download from the game page
     const list = Array.isArray(data.games) ? data.games : data.encoded ? [data] : [];
     const tally = {};

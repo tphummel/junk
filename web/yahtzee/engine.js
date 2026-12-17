@@ -319,7 +319,7 @@ function expandRecord(rec) {
 // --- this device (ADR 0005) ---
 // yahtzee:deviceId     random UUID made on first use, kept on this device only, never taken from a file
 // yahtzee:deviceLabel  optional name for this device, such as "Kitchen iPad"
-// device:begin
+// browser-data:begin
 const DEVICE_LABEL_MAX = 40;
 const DEVICE_SLUG_MAX = 16;
 const DEVICE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -419,7 +419,119 @@ function deviceSlug(d) {
 function deviceBackupName(app, date, d) {
   return `${app}-backup-${date}-${deviceSlug(d)}.json`;
 }
-// device:end
+// ---- backup helpers ----
+
+const BACKUP_WEEK_MS = 7 * 24 * 3600 * 1000;
+
+/** Whether the weekly reminder shows: there is data, it is not snoozed, and the last full backup is missing or over 7 days old. @param {{ hasData: boolean, lastBackupAt: string | null, remindAfter: string | null, now: number }} o */
+function backupDue({ hasData, lastBackupAt, remindAfter, now }) {
+  if (!hasData) return false;
+  if (remindAfter && now < Date.parse(remindAfter)) return false;
+  const last = lastBackupAt ? Date.parse(lastBackupAt) : NaN;
+  return !Number.isFinite(last) || now - last > BACKUP_WEEK_MS;
+}
+
+/** "never", "today", "1 day ago", "9 days ago". @param {string | null | undefined} iso @param {number} now */
+function backupAgo(iso, now) {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return "never";
+  const days = Math.floor((now - t) / 86400000);
+  return days <= 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
+}
+
+/** The last backup as shown beside the export button: the time and how long ago, or "never". @param {string | null | undefined} iso @param {number} now */
+function backupLastText(iso, now) {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? `${new Date(t).toLocaleString()} (${backupAgo(iso, now)})` : "never";
+}
+
+/** The time "Remind me tomorrow" stores, as an ISO string. @param {number} now */
+function backupRemindAfter(now) {
+  return new Date(now + 86400000).toISOString();
+}
+
+/**
+ * Why a parsed backup file cannot be imported, or "" if it can. Nothing is written by this function.
+ * `legacy`: a file with no `app` (from before backups were labelled) is accepted. `altVersion`: older keys that held the
+ * version, such as "format" or "version", read when there is no `schema`.
+ * @param {any} data @param {string} app @param {number} schema the newest schema this page reads
+ * @param {{ label?: string, legacy?: boolean, altVersion?: string[] }} [opts]
+ */
+function backupProblem(data, app, schema, opts = {}) {
+  const notOurs = `That is not a ${opts.label || app} backup.`;
+  if (!data || typeof data !== "object") return notOurs;
+  if (Array.isArray(data) || data.app === undefined) return opts.legacy ? "" : notOurs;
+  if (data.app !== app) return notOurs;
+  let version = data.schema;
+  for (const k of opts.altVersion || []) if (version === undefined) version = data[k];
+  if (!Number.isInteger(version) || version < 1) return "That backup has no version number.";
+  if (version > schema) return "That backup is from a newer version of this page. Reload and try again.";
+  return "";
+}
+
+/**
+ * Merge incoming records into saved ones by `id`. A saved record is kept unless `preferIncoming(incoming, saved)` says the
+ * incoming one should replace it, so importing the same file twice changes nothing and nothing is ever removed. Order is
+ * kept: saved records first, new ones after.
+ * @template {{ id: string }} T
+ * @param {T[]} saved @param {T[]} incoming @param {(incoming: T, saved: T) => boolean} [preferIncoming]
+ * @returns {{ items: T[], added: number, replaced: number, kept: number }}
+ */
+function mergeById(saved, incoming, preferIncoming) {
+  const items = [...saved];
+  const at = new Map(items.map((r, i) => [r.id, i]));
+  let added = 0, replaced = 0, kept = 0;
+  for (const r of incoming) {
+    const i = at.get(r.id);
+    if (i === undefined) {
+      at.set(r.id, items.push(r) - 1);
+      added++;
+    } else if (preferIncoming && preferIncoming(r, items[i])) {
+      items[i] = r;
+      replaced++;
+    } else kept++;
+  }
+  return { items, added, replaced, kept };
+}
+
+/**
+ * Hand a backup to the person: the share sheet where the browser shares files (phones), else a download. Resolves "shared",
+ * "saved" or "cancelled" (they dismissed the share sheet). Only "shared" and "saved" count as a completed backup. Pass
+ * `{ share: false }` to always download. `env` is for tests.
+ * @param {string} name @param {string} text
+ * @param {{ share?: boolean, env?: { navigator?: any, document?: any, File?: any, Blob?: any, URL?: any } }} [opts]
+ * @returns {Promise<"shared" | "saved" | "cancelled">}
+ */
+async function saveBackupFile(name, text, opts = {}) {
+  const env = opts.env || {};
+  const nav = env.navigator || globalThis.navigator;
+  const doc = env.document || globalThis.document;
+  const FileCtor = env.File || globalThis.File;
+  const BlobCtor = env.Blob || globalThis.Blob;
+  const urls = env.URL || globalThis.URL;
+  if (opts.share !== false) {
+    try {
+      const file = new FileCtor([text], name, { type: "application/json" });
+      if (nav && nav.canShare && nav.canShare({ files: [file] })) {
+        await nav.share({ files: [file], title: name });
+        return "shared";
+      }
+    } catch (e) {
+      if (e && /** @type {any} */ (e).name === "AbortError") return "cancelled";
+      /* anything else: fall back to a download */
+    }
+  }
+  const url = urls.createObjectURL(new BlobCtor([text], { type: "application/json" }));
+  const a = doc.createElement("a");
+  a.href = url;
+  a.download = name;
+  doc.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => urls.revokeObjectURL(url), 1000);
+  return "saved";
+}
+// browser-data:end
 
 const DEVICE_STORE = (() => { try { return localStorage; } catch (e) { return null; } })();
 const DEVICE = loadDevice(DEVICE_STORE, 'yahtzee:');
@@ -427,27 +539,11 @@ const DEVICE = loadDevice(DEVICE_STORE, 'yahtzee:');
 // --- backup and weekly reminder (ADR 0005) ---
 // yahtzee:lastBackupAt  ISO time the last full export was started
 // yahtzee:remindAfter   ISO time before which the reminder stays hidden ("Remind me tomorrow")
-const BACKUP_WEEK_MS = 7 * 86400000;
 const LAST_BACKUP_KEY = 'yahtzee:lastBackupAt';
 const REMIND_AFTER_KEY = 'yahtzee:remindAfter';
 
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } }
-
-// true when the user holds games and has not exported in more than a week
-function backupDue(hasData, lastBackupAt, remindAfter, now) {
-  if (!hasData || (remindAfter && now < Date.parse(remindAfter))) return false;
-  const last = lastBackupAt ? Date.parse(lastBackupAt) : NaN;
-  return !Number.isFinite(last) || now - last > BACKUP_WEEK_MS;
-}
-
-// "never", "today", "1 day ago", "9 days ago"
-function backupAgo(iso, now) {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return 'never';
-  const days = Math.floor((now - t) / 86400000);
-  return days <= 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
-}
 
 function historyBackup() {
   return {
@@ -457,33 +553,24 @@ function historyBackup() {
   };
 }
 
-// download the full history; only this full backup sets lastBackupAt
-function exportHistory() {
+// hand over the full history; only this full backup sets lastBackupAt. Always a download (this page never offers the share sheet).
+async function exportHistory() {
   const name = deviceBackupName('yahtzee', dateKey(new Date()), DEVICE);
-  const url = URL.createObjectURL(new Blob([JSON.stringify(historyBackup(), null, 2)], { type: 'application/json' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await saveBackupFile(name, JSON.stringify(historyBackup(), null, 2), { share: false });
   lsSet(LAST_BACKUP_KEY, new Date().toISOString());
 }
 
 function backupReminderHtml() {
   const now = Date.now();
   const last = lsGet(LAST_BACKUP_KEY);
-  if (!backupDue(allRecords().length > 0, last, lsGet(REMIND_AFTER_KEY), now)) return '';
+  if (!backupDue({ hasData: allRecords().length > 0, lastBackupAt: last, remindAfter: lsGet(REMIND_AFTER_KEY), now })) return '';
   return `<div class="banner" role="alert"><span>Last backup: ${backupAgo(last, now)}. Export now.</span>` +
     `<span class="banner-actions"><button class="primary" data-act="backup-export">Export</button> ` +
     `<button data-act="backup-later">Remind me tomorrow</button></span></div>`;
 }
 
 function backupStatusText() {
-  const last = lsGet(LAST_BACKUP_KEY);
-  const when = last && Number.isFinite(Date.parse(last)) ? `${new Date(last).toLocaleString()} (${backupAgo(last, Date.now())})` : 'never';
-  return `Last backup: ${when}.`;
+  return `Last backup: ${backupLastText(lsGet(LAST_BACKUP_KEY), Date.now())}.`;
 }
 
-function remindTomorrow() { lsSet(REMIND_AFTER_KEY, new Date(Date.now() + 86400000).toISOString()); }
+function remindTomorrow() { lsSet(REMIND_AFTER_KEY, backupRemindAfter(Date.now())); }

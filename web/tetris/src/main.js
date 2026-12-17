@@ -13,7 +13,7 @@ import { createEffects } from "./ui/effects.js";
 import { drawBoard, readTheme } from "./ui/render.js";
 import { buildScorecard, scorecardFilename, scorecardJson, scorecardSections } from "./ui/scorecard.js";
 import { ago, backupDue, backupFileName, buildBackup, mergeScores, parseBackup } from "./ui/backup.js";
-import { DEVICE_LABEL_MAX, deviceInfo, deviceSlug, loadDevice, saveDeviceLabel } from "./ui/device.js";
+import { DEVICE_LABEL_MAX, backupRemindAfter, deviceInfo, deviceSlug, loadDevice, saveBackupFile, saveDeviceLabel } from "./ui/browser-data.js";
 import { bestByMode, browserStorage, loadScores, saveScore, withId, writeScores } from "./ui/scores.js";
 
 /** @typedef {import("./game/state.js").Game} Game */
@@ -221,22 +221,10 @@ function refreshTitle() {
 async function exportBackup() {
   const now = Date.now();
   const name = backupFileName(now, device);
-  const text = scorecardJson(buildBackup(loadScores(storage), device, now));
-  try {
-    const file = new File([text], name, { type: "application/json" });
-    if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: name });
-      lsSet("lastBackupAt", new Date().toISOString());
-      backupNote = "Shared the backup.";
-      return refreshTitle();
-    }
-  } catch (e) {
-    if (/** @type {any} */ (e)?.name === "AbortError") return;
-    // Otherwise fall back to a download.
-  }
-  downloadText(name, text);
+  const how = await saveBackupFile(name, scorecardJson(buildBackup(loadScores(storage), device, now)));
+  if (how === "cancelled") return;
   lsSet("lastBackupAt", new Date().toISOString());
-  backupNote = `Saved ${name}.`;
+  backupNote = how === "shared" ? "Shared the backup." : `Saved ${name}.`;
   refreshTitle();
 }
 
@@ -302,7 +290,7 @@ function menuFor(/** @type {Screen} */ screenName) {
       ...(saved > 0
         ? [{ label: "Export backup", detail: `${saved} round${saved === 1 ? "" : "s"} · last backup ${ago(lsGet("lastBackupAt"), Date.now())}`, run: () => void exportBackup() }]
         : []),
-      ...(backupIsDue() ? [{ label: "Remind me tomorrow", run: () => { lsSet("remindAfter", new Date(Date.now() + 864e5).toISOString()); refreshTitle(); } }] : []),
+      ...(backupIsDue() ? [{ label: "Remind me tomorrow", run: () => { lsSet("remindAfter", backupRemindAfter(Date.now())); refreshTitle(); } }] : []),
       { label: "Import backup", detail: "adds what is missing", run: () => importInput.click() },
       { label: "This device", detail: device.label ? `${device.label} · ${device.id.slice(0, 6)}` : `no name · ${device.id.slice(0, 6)}`, run: renameDevice },
     ];

@@ -1,4 +1,5 @@
 // Pure logic for the Monopoly asset manager. No DOM; tested by api/monopoly-asset-manager.test.mjs.
+import { backupProblem as checkBackup, mergeById } from "./browser-data.js";
 
 /**
  * @typedef {{ id: string, type: "buy"|"rent"|"improve"|"sell"|"mortgage"|"unmortgage"|"repairs"|"trade-out"|"trade-cash"|"other", amount: number, note?: string, at: number, carried?: number }} Entry
@@ -736,18 +737,9 @@ export function buildBackup(games, device, now) {
   return { app: BACKUP_APP, schema: BACKUP_SCHEMA, exportedAt: new Date(now).toISOString(), device, settings: {}, games };
 }
 
-/**
- * Why a parsed file cannot be imported, or "" if it can. Files from before backups were labelled have no `app` and are
- * accepted: a bare list of games, or an object with `games`.
- * @param {any} data
- */
+/** Why a parsed file cannot be imported, or "" if it can. Files from before backups were labelled have no `app` and are accepted. @param {any} data */
 export function backupProblem(data) {
-  if (data && typeof data === "object" && !Array.isArray(data) && data.app !== undefined) {
-    if (data.app !== BACKUP_APP) return "That file is not a Monopoly asset manager export.";
-    if (!Number.isInteger(data.schema) || data.schema < 1) return "That backup has no schema version.";
-    if (data.schema > BACKUP_SCHEMA) return "That backup is from a newer version of this page. Reload and try again.";
-  }
-  return "";
+  return checkBackup(data, BACKUP_APP, BACKUP_SCHEMA, { label: "Monopoly asset manager", legacy: true });
 }
 
 /** An imported game with its device id kept only if it is a real one. @template {{ deviceId?: any }} T @param {T} g @param {(v: any) => string | undefined} cleanId */
@@ -764,13 +756,6 @@ export function cleanImportedGame(g, cleanId) {
  * @returns {{ games: Game[], added: number, replaced: number, kept: number }}
  */
 export function mergeGames(saved, incoming) {
-  const out = [...saved];
-  let added = 0, replaced = 0, kept = 0;
-  for (const g of incoming) {
-    const i = out.findIndex((x) => x.id === g.id);
-    if (i < 0) { out.push(g); added++; }
-    else if ((Number(g.updatedAt) || 0) >= (Number(out[i].updatedAt) || 0)) { out[i] = g; replaced++; }
-    else kept++;
-  }
-  return { games: out, added, replaced, kept };
+  const { items, added, replaced, kept } = mergeById(saved, incoming, (inc, cur) => (Number(inc.updatedAt) || 0) >= (Number(cur.updatedAt) || 0));
+  return { games: items, added, replaced, kept };
 }

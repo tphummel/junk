@@ -103,7 +103,7 @@ a{color:#fff}
 <div id="panel" hidden></div>
 <div class="boardwrap"><div class="board" id="board"></div><div id="startOverlay" hidden><button id="start">Start</button></div></div>
 <p class="hint" id="hint">Drag a card to where it goes, or tap it and then tap the destination. Tap a selected card again to send it to a foundation. Once every tableau card is face up, Auto-solve can finish the game. Once you have played the daily puzzle you can start random ones. Your progress and stats are saved in this browser only; export them from Stats to keep a backup.</p>
-<p class="hint"><small id="version">2026-12-17T11:39:07Z</small></p>
+<p class="hint"><small id="version">2026-12-17T13:35:42Z</small></p>
 <div id="toast"></div>
 <script src="/solitaire/efficiency.js"></script>
 <script>
@@ -755,14 +755,14 @@ $('daily').addEventListener('click',newDay);
 
 // ---------- backup and weekly reminder (ADR 0005) ----------
 // solitaire-lastBackupAt: ISO time the last full export was started. solitaire-remindAfter: reminder hidden until then.
-const LAST_BACKUP_KEY='solitaire-lastBackupAt',REMIND_AFTER_KEY='solitaire-remindAfter',WEEK_MS=7*864e5;
+const LAST_BACKUP_KEY='solitaire-lastBackupAt',REMIND_AFTER_KEY='solitaire-remindAfter';
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 
 // ---------- this device ----------
 // solitaire-deviceId: random UUID made on first use, kept on this device only, never taken from a file.
 // solitaire-deviceLabel: optional name for this device, such as "Kitchen iPad".
-// device:begin
+// browser-data:begin
 const DEVICE_LABEL_MAX = 40;
 const DEVICE_SLUG_MAX = 16;
 const DEVICE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -862,7 +862,119 @@ function deviceSlug(d) {
 function deviceBackupName(app, date, d) {
   return `${app}-backup-${date}-${deviceSlug(d)}.json`;
 }
-// device:end
+// ---- backup helpers ----
+
+const BACKUP_WEEK_MS = 7 * 24 * 3600 * 1000;
+
+/** Whether the weekly reminder shows: there is data, it is not snoozed, and the last full backup is missing or over 7 days old. @param {{ hasData: boolean, lastBackupAt: string | null, remindAfter: string | null, now: number }} o */
+function backupDue({ hasData, lastBackupAt, remindAfter, now }) {
+  if (!hasData) return false;
+  if (remindAfter && now < Date.parse(remindAfter)) return false;
+  const last = lastBackupAt ? Date.parse(lastBackupAt) : NaN;
+  return !Number.isFinite(last) || now - last > BACKUP_WEEK_MS;
+}
+
+/** "never", "today", "1 day ago", "9 days ago". @param {string | null | undefined} iso @param {number} now */
+function backupAgo(iso, now) {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return "never";
+  const days = Math.floor((now - t) / 86400000);
+  return days <= 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
+}
+
+/** The last backup as shown beside the export button: the time and how long ago, or "never". @param {string | null | undefined} iso @param {number} now */
+function backupLastText(iso, now) {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? `${new Date(t).toLocaleString()} (${backupAgo(iso, now)})` : "never";
+}
+
+/** The time "Remind me tomorrow" stores, as an ISO string. @param {number} now */
+function backupRemindAfter(now) {
+  return new Date(now + 86400000).toISOString();
+}
+
+/**
+ * Why a parsed backup file cannot be imported, or "" if it can. Nothing is written by this function.
+ * `legacy`: a file with no `app` (from before backups were labelled) is accepted. `altVersion`: older keys that held the
+ * version, such as "format" or "version", read when there is no `schema`.
+ * @param {any} data @param {string} app @param {number} schema the newest schema this page reads
+ * @param {{ label?: string, legacy?: boolean, altVersion?: string[] }} [opts]
+ */
+function backupProblem(data, app, schema, opts = {}) {
+  const notOurs = `That is not a ${opts.label || app} backup.`;
+  if (!data || typeof data !== "object") return notOurs;
+  if (Array.isArray(data) || data.app === undefined) return opts.legacy ? "" : notOurs;
+  if (data.app !== app) return notOurs;
+  let version = data.schema;
+  for (const k of opts.altVersion || []) if (version === undefined) version = data[k];
+  if (!Number.isInteger(version) || version < 1) return "That backup has no version number.";
+  if (version > schema) return "That backup is from a newer version of this page. Reload and try again.";
+  return "";
+}
+
+/**
+ * Merge incoming records into saved ones by `id`. A saved record is kept unless `preferIncoming(incoming, saved)` says the
+ * incoming one should replace it, so importing the same file twice changes nothing and nothing is ever removed. Order is
+ * kept: saved records first, new ones after.
+ * @template {{ id: string }} T
+ * @param {T[]} saved @param {T[]} incoming @param {(incoming: T, saved: T) => boolean} [preferIncoming]
+ * @returns {{ items: T[], added: number, replaced: number, kept: number }}
+ */
+function mergeById(saved, incoming, preferIncoming) {
+  const items = [...saved];
+  const at = new Map(items.map((r, i) => [r.id, i]));
+  let added = 0, replaced = 0, kept = 0;
+  for (const r of incoming) {
+    const i = at.get(r.id);
+    if (i === undefined) {
+      at.set(r.id, items.push(r) - 1);
+      added++;
+    } else if (preferIncoming && preferIncoming(r, items[i])) {
+      items[i] = r;
+      replaced++;
+    } else kept++;
+  }
+  return { items, added, replaced, kept };
+}
+
+/**
+ * Hand a backup to the person: the share sheet where the browser shares files (phones), else a download. Resolves "shared",
+ * "saved" or "cancelled" (they dismissed the share sheet). Only "shared" and "saved" count as a completed backup. Pass
+ * `{ share: false }` to always download. `env` is for tests.
+ * @param {string} name @param {string} text
+ * @param {{ share?: boolean, env?: { navigator?: any, document?: any, File?: any, Blob?: any, URL?: any } }} [opts]
+ * @returns {Promise<"shared" | "saved" | "cancelled">}
+ */
+async function saveBackupFile(name, text, opts = {}) {
+  const env = opts.env || {};
+  const nav = env.navigator || globalThis.navigator;
+  const doc = env.document || globalThis.document;
+  const FileCtor = env.File || globalThis.File;
+  const BlobCtor = env.Blob || globalThis.Blob;
+  const urls = env.URL || globalThis.URL;
+  if (opts.share !== false) {
+    try {
+      const file = new FileCtor([text], name, { type: "application/json" });
+      if (nav && nav.canShare && nav.canShare({ files: [file] })) {
+        await nav.share({ files: [file], title: name });
+        return "shared";
+      }
+    } catch (e) {
+      if (e && /** @type {any} */ (e).name === "AbortError") return "cancelled";
+      /* anything else: fall back to a download */
+    }
+  }
+  const url = urls.createObjectURL(new BlobCtor([text], { type: "application/json" }));
+  const a = doc.createElement("a");
+  a.href = url;
+  a.download = name;
+  doc.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => urls.revokeObjectURL(url), 1000);
+  return "saved";
+}
+// browser-data:end
 const DEVICE_STORE=(()=>{try{return localStorage}catch(e){return null}})();
 const DEVICE=loadDevice(DEVICE_STORE,'solitaire-');
 
@@ -875,36 +987,22 @@ if(isIOSSafari&&!navigator.standalone&&!lsGet(IOS_HINT_KEY)){
   $('iosInstall').hidden=false;
   $('iosInstallHide').onclick=()=>{lsSet(IOS_HINT_KEY,'1');$('iosInstall').hidden=true};
 }
-function backupDue(hasData,last,remindAfter,now){
-  if(!hasData||(remindAfter&&now<Date.parse(remindAfter)))return false;
-  const t=last?Date.parse(last):NaN;
-  return !Number.isFinite(t)||now-t>WEEK_MS;
-}
-function backupAgo(iso,now){
-  const t=iso?Date.parse(iso):NaN;
-  if(!Number.isFinite(t))return 'never';
-  const d=Math.floor((now-t)/864e5);
-  return d<=0?'today':d===1?'1 day ago':d+' days ago';
-}
-function backupStatus(){
-  const last=lsGet(LAST_BACKUP_KEY),t=last?Date.parse(last):NaN;
-  return 'Last backup: '+(Number.isFinite(t)?`${new Date(t).toLocaleString()} (${backupAgo(last,Date.now())})`:'never')+'.';
-}
-function exportHistory(){
+function backupStatus(){return 'Last backup: '+backupLastText(lsGet(LAST_BACKUP_KEY),Date.now())+'.'}
+// Always a download: this page never offers the share sheet.
+async function exportHistory(){
   const backup={app:'solitaire',schema:1,exportedAt:new Date().toISOString(),device:deviceInfo(DEVICE),settings:{},games:loadHistory()};
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));
-  a.download=deviceBackupName('solitaire',pacificDate(),DEVICE);document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  await saveBackupFile(deviceBackupName('solitaire',pacificDate(),DEVICE),JSON.stringify(backup,null,2),{share:false});
   lsSet(LAST_BACKUP_KEY,new Date().toISOString());
   renderBackup();
 }
 function renderBackup(){
   const el=$('backup'),last=lsGet(LAST_BACKUP_KEY),now=Date.now();
-  el.hidden=!backupDue(loadHistory().length>0,last,lsGet(REMIND_AFTER_KEY),now);
+  el.hidden=!backupDue({hasData:loadHistory().length>0,lastBackupAt:last,remindAfter:lsGet(REMIND_AFTER_KEY),now});
   const st=$('backupStatus');if(st)st.textContent=backupStatus();
   if(el.hidden){el.innerHTML='';return}
   el.innerHTML=`<div>Last backup: ${backupAgo(last,now)}. Export now.</div><div class="row"><button id="backupExport" class="accent">Export</button><button id="backupLater">Remind me tomorrow</button></div>`;
   $('backupExport').onclick=exportHistory;
-  $('backupLater').onclick=()=>{lsSet(REMIND_AFTER_KEY,new Date(Date.now()+864e5).toISOString());renderBackup()};
+  $('backupLater').onclick=()=>{lsSet(REMIND_AFTER_KEY,backupRemindAfter(Date.now()));renderBackup()};
 }
 
 // ---------- stats ----------
@@ -947,7 +1045,7 @@ function renderStats(){
   $('statsFile').onchange=async e=>{
     const f=e.target.files[0];e.target.value='';if(!f)return;
     try{const r=importHistory(JSON.parse(await f.text()));toast(r.added?`Imported ${r.added} game${r.added>1?'s':''}${r.skipped?`, ${r.skipped} skipped`:''}`:`Nothing new to import${r.skipped?` (${r.skipped} skipped)`:''}`);renderStats();renderBackup()}
-    catch(err){toast(err.message==='format'?'Not a solitaire export':err.message==='schema'?'That backup is from a newer version of this page. Reload and try again.':'Could not read that file')}
+    catch(err){toast(err.plain?err.message:err.message==='format'?'Not a solitaire export':'Could not read that file')}
   };
 }
 // Accepts a full history export (array) or a single-game export (object); merges by id, never overwrites.
@@ -972,9 +1070,10 @@ function cleanEntry(x){
 }
 // Files from before devices were tracked are a bare array; a single-game download is one object.
 function importHistory(data){
+  const problem=backupProblem(data,'solitaire',1,{legacy:true});
+  if(problem){const e=new Error(problem);e.plain=true;throw e}
   if(data&&typeof data==='object'&&!Array.isArray(data)&&data.app!==undefined){
-    if(data.app!=='solitaire'||!Array.isArray(data.games))throw new Error('format');
-    if(!Number.isInteger(data.schema)||data.schema<1||data.schema>1)throw new Error('schema');
+    if(!Array.isArray(data.games))throw new Error('format');
     data=data.games;
   }
   const items=Array.isArray(data)?data:data&&typeof data==='object'?[data]:null;

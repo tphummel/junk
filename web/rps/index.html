@@ -79,7 +79,7 @@
   <datalist id="players"></datalist>
   <datalist id="venues"></datalist>
   <p class="muted" style="margin-top:2rem">Everything is stored in this browser only (localStorage). Export to keep a copy. <a href="/">&larr; junk</a></p>
-  <p class="muted"><small id="version">2026-12-17T11:39:07Z</small></p>
+  <p class="muted"><small id="version">2026-12-17T13:35:42Z</small></p>
 
 <script>
 (function () {
@@ -88,12 +88,11 @@
   const STORAGE_KEY = 'rps-tracker-v1'
   const PREFIX = 'rps:'
   const SCHEMA = 1
-  const WEEK_MS = 7 * 864e5
 
   // ---- this device ----
   // rps:deviceId is a random UUID made on first use, kept on this device only and never taken from a file.
   // rps:deviceLabel is an optional name for this device, such as "Kitchen iPad".
-// device:begin
+// browser-data:begin
 const DEVICE_LABEL_MAX = 40;
 const DEVICE_SLUG_MAX = 16;
 const DEVICE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -193,7 +192,119 @@ function deviceSlug(d) {
 function deviceBackupName(app, date, d) {
   return `${app}-backup-${date}-${deviceSlug(d)}.json`;
 }
-// device:end
+// ---- backup helpers ----
+
+const BACKUP_WEEK_MS = 7 * 24 * 3600 * 1000;
+
+/** Whether the weekly reminder shows: there is data, it is not snoozed, and the last full backup is missing or over 7 days old. @param {{ hasData: boolean, lastBackupAt: string | null, remindAfter: string | null, now: number }} o */
+function backupDue({ hasData, lastBackupAt, remindAfter, now }) {
+  if (!hasData) return false;
+  if (remindAfter && now < Date.parse(remindAfter)) return false;
+  const last = lastBackupAt ? Date.parse(lastBackupAt) : NaN;
+  return !Number.isFinite(last) || now - last > BACKUP_WEEK_MS;
+}
+
+/** "never", "today", "1 day ago", "9 days ago". @param {string | null | undefined} iso @param {number} now */
+function backupAgo(iso, now) {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return "never";
+  const days = Math.floor((now - t) / 86400000);
+  return days <= 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
+}
+
+/** The last backup as shown beside the export button: the time and how long ago, or "never". @param {string | null | undefined} iso @param {number} now */
+function backupLastText(iso, now) {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? `${new Date(t).toLocaleString()} (${backupAgo(iso, now)})` : "never";
+}
+
+/** The time "Remind me tomorrow" stores, as an ISO string. @param {number} now */
+function backupRemindAfter(now) {
+  return new Date(now + 86400000).toISOString();
+}
+
+/**
+ * Why a parsed backup file cannot be imported, or "" if it can. Nothing is written by this function.
+ * `legacy`: a file with no `app` (from before backups were labelled) is accepted. `altVersion`: older keys that held the
+ * version, such as "format" or "version", read when there is no `schema`.
+ * @param {any} data @param {string} app @param {number} schema the newest schema this page reads
+ * @param {{ label?: string, legacy?: boolean, altVersion?: string[] }} [opts]
+ */
+function backupProblem(data, app, schema, opts = {}) {
+  const notOurs = `That is not a ${opts.label || app} backup.`;
+  if (!data || typeof data !== "object") return notOurs;
+  if (Array.isArray(data) || data.app === undefined) return opts.legacy ? "" : notOurs;
+  if (data.app !== app) return notOurs;
+  let version = data.schema;
+  for (const k of opts.altVersion || []) if (version === undefined) version = data[k];
+  if (!Number.isInteger(version) || version < 1) return "That backup has no version number.";
+  if (version > schema) return "That backup is from a newer version of this page. Reload and try again.";
+  return "";
+}
+
+/**
+ * Merge incoming records into saved ones by `id`. A saved record is kept unless `preferIncoming(incoming, saved)` says the
+ * incoming one should replace it, so importing the same file twice changes nothing and nothing is ever removed. Order is
+ * kept: saved records first, new ones after.
+ * @template {{ id: string }} T
+ * @param {T[]} saved @param {T[]} incoming @param {(incoming: T, saved: T) => boolean} [preferIncoming]
+ * @returns {{ items: T[], added: number, replaced: number, kept: number }}
+ */
+function mergeById(saved, incoming, preferIncoming) {
+  const items = [...saved];
+  const at = new Map(items.map((r, i) => [r.id, i]));
+  let added = 0, replaced = 0, kept = 0;
+  for (const r of incoming) {
+    const i = at.get(r.id);
+    if (i === undefined) {
+      at.set(r.id, items.push(r) - 1);
+      added++;
+    } else if (preferIncoming && preferIncoming(r, items[i])) {
+      items[i] = r;
+      replaced++;
+    } else kept++;
+  }
+  return { items, added, replaced, kept };
+}
+
+/**
+ * Hand a backup to the person: the share sheet where the browser shares files (phones), else a download. Resolves "shared",
+ * "saved" or "cancelled" (they dismissed the share sheet). Only "shared" and "saved" count as a completed backup. Pass
+ * `{ share: false }` to always download. `env` is for tests.
+ * @param {string} name @param {string} text
+ * @param {{ share?: boolean, env?: { navigator?: any, document?: any, File?: any, Blob?: any, URL?: any } }} [opts]
+ * @returns {Promise<"shared" | "saved" | "cancelled">}
+ */
+async function saveBackupFile(name, text, opts = {}) {
+  const env = opts.env || {};
+  const nav = env.navigator || globalThis.navigator;
+  const doc = env.document || globalThis.document;
+  const FileCtor = env.File || globalThis.File;
+  const BlobCtor = env.Blob || globalThis.Blob;
+  const urls = env.URL || globalThis.URL;
+  if (opts.share !== false) {
+    try {
+      const file = new FileCtor([text], name, { type: "application/json" });
+      if (nav && nav.canShare && nav.canShare({ files: [file] })) {
+        await nav.share({ files: [file], title: name });
+        return "shared";
+      }
+    } catch (e) {
+      if (e && /** @type {any} */ (e).name === "AbortError") return "cancelled";
+      /* anything else: fall back to a download */
+    }
+  }
+  const url = urls.createObjectURL(new BlobCtor([text], { type: "application/json" }));
+  const a = doc.createElement("a");
+  a.href = url;
+  a.download = name;
+  doc.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => urls.revokeObjectURL(url), 1000);
+  return "saved";
+}
+// browser-data:end
   const store = (() => { try { return localStorage } catch (e) { return null } })()
   const device = loadDevice(store, PREFIX)
   const lsGet = k => { try { return localStorage.getItem(PREFIX + k) } catch (e) { return null } }
@@ -564,11 +675,9 @@ function deviceBackupName(app, date, d) {
   const deviceField = row => (cleanDeviceId(row.deviceId) ? { deviceId: cleanDeviceId(row.deviceId) } : {})
 
   function importData (data) {
-    if (!data || data.app !== 'rps' || !Array.isArray(data.matches)) throw new Error('This is not an RPS tracker export.')
-    // files from before backups carried a schema have a version 1 instead
-    const fileSchema = data.schema !== undefined ? data.schema : data.version
-    if (!Number.isInteger(fileSchema) || fileSchema < 1) throw new Error('This file has no version number.')
-    if (fileSchema > SCHEMA) throw new Error('This file is from a newer version of this page. Reload the page and try again.')
+    const problem = backupProblem(data, 'rps', SCHEMA, { label: 'rock paper scissors', altVersion: ['version'] })
+    if (problem) throw new Error(problem)
+    if (!Array.isArray(data.matches)) throw new Error('This is not an RPS tracker export.')
     const sessions = data.sessions || (data.session ? [data.session] : [])
     const remap = { players: new Map(), venues: new Map() }
     for (const key of ['players', 'venues']) {
@@ -888,44 +997,23 @@ function deviceBackupName(app, date, d) {
 
   // ---- backup and weekly reminder (ADR 0005) ----
   // rps:lastBackupAt is set only when the full export completes; rps:remindAfter hides the reminder until then.
-  function agoText (iso) {
-    const t = Date.parse(iso || '')
-    if (!Number.isFinite(t)) return 'never'
-    const d = Math.floor((Date.now() - t) / 864e5)
-    return d <= 0 ? 'today' : d === 1 ? '1 day ago' : d + ' days ago'
-  }
-  function lastBackupText () {
-    const last = lsGet('lastBackupAt')
-    return Number.isFinite(Date.parse(last || '')) ? new Date(last).toLocaleString() + ' (' + agoText(last) + ')' : 'never'
-  }
-  function backupDue () {
-    if (!state.matches.length && !state.sessions.length) return false
-    if (Date.now() < Date.parse(lsGet('remindAfter') || '')) return false
-    const t = Date.parse(lsGet('lastBackupAt') || '')
-    return !Number.isFinite(t) || Date.now() - t > WEEK_MS
-  }
+  const lastBackupText = () => backupLastText(lsGet('lastBackupAt'), Date.now())
+  const backupIsDue = () => backupDue({
+    hasData: state.matches.length > 0 || state.sessions.length > 0, lastBackupAt: lsGet('lastBackupAt'), remindAfter: lsGet('remindAfter'), now: Date.now()
+  })
   async function exportBackup () {
     const name = 'rps-backup-' + stamp() + '-' + deviceSlug(device) + '.json'
-    const text = JSON.stringify(allExport(), null, 2)
-    try {
-      const file = new File([text], name, { type: 'application/json' })
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: name })
-        lsSet('lastBackupAt', new Date().toISOString())
-        return render()
-      }
-    } catch (err) { if (err && err.name === 'AbortError') return }
-    download(name, text, 'application/json')
+    if (await saveBackupFile(name, JSON.stringify(allExport(), null, 2)) === 'cancelled') return
     lsSet('lastBackupAt', new Date().toISOString())
     render()
   }
   function backupBanner () {
-    if (!backupDue()) return null
+    if (!backupIsDue()) return null
     return h('div', { class: 'notice', role: 'status' },
-      h('div', null, 'Last backup: ' + agoText(lsGet('lastBackupAt')) + '. Export now.'),
+      h('div', null, 'Last backup: ' + backupAgo(lsGet('lastBackupAt'), Date.now()) + '. Export now.'),
       h('div', { class: 'btns' },
         h('button', { class: 'small', type: 'button', onclick: () => exportBackup() }, 'Export'),
-        h('button', { class: 'small', type: 'button', onclick: () => { lsSet('remindAfter', new Date(Date.now() + 864e5).toISOString()); render() } }, 'Remind me tomorrow')))
+        h('button', { class: 'small', type: 'button', onclick: () => { lsSet('remindAfter', backupRemindAfter(Date.now())); render() } }, 'Remind me tomorrow')))
   }
 
   function viewData () {

@@ -3,7 +3,10 @@ import {
   cumulative, DEFAULT_BONUS, DEFAULT_PILE, endTimeLabel, formatDuration, gameTotals, gameWinners, headToHeadAll, pounceStats, paceStats,
   SCORE_MAX, SCORE_MIN, sessionExport, sessionReportHtml, standings, validateResults, venueStats,
 } from './engine.js';
-import { cleanDeviceId, deviceBackupName, deviceInfo, deviceSlug, loadDevice, saveDeviceLabel, DEVICE_LABEL_MAX } from './device.js';
+import {
+  DEVICE_LABEL_MAX, backupAgo, backupDue, backupLastText, backupProblem, backupRemindAfter, cleanDeviceId, deviceBackupName, deviceInfo, deviceSlug, loadDevice,
+  saveBackupFile, saveDeviceLabel,
+} from './browser-data.js';
 
 const KEY = 'pounce:v1';
 const app = /** @type {HTMLElement} */ (document.getElementById('app'));
@@ -365,7 +368,7 @@ app.addEventListener('click', (e) => {
   const id = /** @type {HTMLElement} */ (t).dataset.id ?? '';
   const s = currentSession();
   if (act === 'export') return void exportData();
-  if (act === 'snooze') { setLS(REMIND_AFTER, new Date(Date.now() + 864e5).toISOString()); return render(); }
+  if (act === 'snooze') { setLS(REMIND_AFTER, backupRemindAfter(Date.now())); return render(); }
   if (act === 'export-session-json' && s) return exportSession(s, 'json');
   if (act === 'export-session-html' && s) return exportSession(s, 'html');
   if (act === 'edit-game' && s) return openGameModal(s, id);
@@ -628,28 +631,17 @@ function cleanGame(g) {
 const SCHEMA = 1;
 const LAST_BACKUP = 'pounce:lastBackupAt';
 const REMIND_AFTER = 'pounce:remindAfter';
-const WEEK = 7 * 864e5;
 const getLS = (/** @type {string} */ k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const setLS = (/** @type {string} */ k, /** @type {string} */ v) => { try { localStorage.setItem(k, v); } catch {} };
 const hasData = () => db.players.length > 0 || db.sessions.length > 0;
 
-/** @param {number} ms */
-function ago(ms) {
-  const d = Math.floor(ms / 864e5);
-  return d < 1 ? 'today' : d === 1 ? '1 day ago' : `${d} days ago`;
-}
 function backupLabel() {
-  const last = getLS(LAST_BACKUP);
-  const t = last ? Date.parse(last) : NaN;
-  return Number.isNaN(t) ? 'never' : `${new Date(t).toLocaleString()} (${ago(Date.now() - t)})`;
+  return backupLastText(getLS(LAST_BACKUP), Date.now());
 }
 function backupBanner() {
-  if (!hasData()) return '';
-  const t = Date.parse(getLS(LAST_BACKUP) ?? '');
-  const stale = Number.isNaN(t) || Date.now() - t > WEEK;
-  const snoozed = Date.now() < Date.parse(getLS(REMIND_AFTER) ?? '');
-  if (!stale || snoozed) return '';
-  return `<section role="status"><p>Last backup: ${Number.isNaN(t) ? 'never' : ago(Date.now() - t)}. Export now.</p>
+  const due = backupDue({ hasData: hasData(), lastBackupAt: getLS(LAST_BACKUP), remindAfter: getLS(REMIND_AFTER), now: Date.now() });
+  if (!due) return '';
+  return `<section role="status"><p>Last backup: ${backupAgo(getLS(LAST_BACKUP), Date.now())}. Export now.</p>
     <div class="row"><button class="primary" data-act="export">Export</button><button data-act="snooze">Remind me tomorrow</button></div></section>`;
 }
 
@@ -659,21 +651,7 @@ function backupJson() {
 
 async function exportData() {
   const name = deviceBackupName('pounce', new Date().toISOString().slice(0, 10), device);
-  const file = new File([backupJson()], name, { type: 'application/json' });
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: name });
-      setLS(LAST_BACKUP, new Date().toISOString());
-      return render();
-    } catch (err) {
-      if (/** @type {any} */ (err)?.name === 'AbortError') return;
-    }
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(file);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  if (await saveBackupFile(name, backupJson()) === 'cancelled') return;
   setLS(LAST_BACKUP, new Date().toISOString());
   render();
 }
@@ -682,9 +660,7 @@ async function exportData() {
 function upgradeBackup(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('shape');
   // Files exported before ADR 0005 have no app or schema field.
-  if (raw.app === undefined && raw.schema === undefined) { /* legacy: players + sessions only */ }
-  else if (raw.app !== 'pounce') throw new Error('app');
-  else if (!Number.isInteger(raw.schema) || raw.schema > SCHEMA) throw new Error('schema');
+  if (backupProblem(raw, 'pounce', SCHEMA, { legacy: true })) throw new Error(raw.app === 'pounce' ? 'schema' : 'app');
   if (!Array.isArray(raw.players) || !Array.isArray(raw.sessions)) throw new Error('shape');
   const ok = (/** @type {any} */ x) => x && typeof x.id === 'string';
   return {
