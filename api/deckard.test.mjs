@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemMarkdown, itemCsv, itemFileName, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemMarkdown, itemCsv, itemJson, itemFileName, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
@@ -1704,6 +1704,7 @@ test("one item over time: choices, newest first, filled days only, per type, and
   assert.equal(itemMarkdown("Done", itemHistory(days, "c", "2027-01-04").filter((r) => r.date <= "2027-01-02")), "# Done\n\n## Saturday, January 2, 2027\n\n- 12:00 PM first\n- 12:00 PM second\n\n## Friday, January 1, 2027\n\n_Not entered_\n");
   assert.equal(itemCsv("Notes", rows), 'date,item,value\r\n2027-01-01,"Notes","line one\nline two"\r\n');
   assert.equal(itemCsv('Say "hi"', [{ date: "2027-01-01", lines: ['a "b", c'] }, { date: "2026-12-31", lines: [] }]), 'date,item,value\r\n2027-01-01,"Say ""hi""","a ""b"", c"\r\n2026-12-31,"Say ""hi""",""\r\n');
+  assert.deepEqual(JSON.parse(itemJson("Done", itemHistory(days, "c", "2027-01-04").filter((r) => r.date <= "2027-01-02"))), { item: "Done", days: [{ date: "2027-01-02", lines: ["12:00 PM first", "12:00 PM second"] }, { date: "2027-01-01", lines: [] }] }, "JSON: the item and its days, a missed day with no lines");
   assert.equal(itemFileName("🦷 Brush, Floss", "csv", T0), "deckard-item-brush-floss-2027-01-01.csv");
   assert.equal(itemFileName("🦷", "md", T0), "deckard-item-item-2027-01-01.md");
 });

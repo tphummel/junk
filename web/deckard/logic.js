@@ -1117,6 +1117,8 @@ export function itemCsv(label, rows) {
   return ["date,item,value", ...rows.map((r) => `${r.date},${cell(label)},${cell(r.lines.join("\n"))}`)].join("\r\n") + "\r\n";
 }
 
+/** One item's days as JSON: the item's name and every day newest first with its lines (empty for a missed day). @param {string} label @param {{ date: string, lines: string[] }[]} rows */
+export const itemJson = (label, rows) => JSON.stringify({ item: label, days: rows.map((r) => ({ date: r.date, lines: r.lines })) }, null, 2) + "\n";
 /** @param {string} label @param {string} ext @param {number} now */
 export const itemFileName = (label, ext, now) => `${APP}-item-${fold(label).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "item"}-${new Date(now).toISOString().slice(0, 10)}.${ext}`;
 
