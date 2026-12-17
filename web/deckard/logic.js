@@ -123,6 +123,13 @@ export const TYPES = {
   note: "Reference note",
 };
 
+/** The item types a search looks in, each with how to read its value as text: a type is searched if and only if it is listed here. Add a line to opt a new type in. */
+export const SEARCHABLE = {
+  line: (/** @type {string} */ v) => [v],
+  text: (/** @type {string} */ v) => [v],
+  entries: (/** @type {{ text: string }[]} */ v) => v.map((e) => e.text),
+};
+
 /**
  * @typedef {{ id: string, type: keyof typeof TYPES, label: string, choices?: string[], text?: string, sides?: number, required?: "daily" | "weekdays" }} Item
  * @typedef {{ id: string, title: string, items: Item[] }} Section
@@ -989,15 +996,15 @@ const fold = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** The most cards a search lists. */
 export const SEARCH_MAX = 200;
 
-/** The text a card holds that a search looks in: single lines, text areas and entries, each with its item's label. Choices, tags, reference notes, numbers, checkboxes and pictures are not searched. @param {Day} day @returns {{ label: string, text: string }[]} */
+/** The text a card holds that a search looks in (the types in SEARCHABLE), each with its item's label. Choices, tags, reference notes, numbers, checkboxes and pictures are not searched. @param {Day} day @returns {{ label: string, text: string }[]} */
 function textFields(day) {
   /** @type {{ label: string, text: string }[]} */
   const out = [];
   for (const item of allItems(day.stamp)) {
     const v = getValue(day, item);
     const label = item.label || "(untitled)";
-    if (item.type === "line" || item.type === "text") { if (v.trim()) out.push({ label, text: v }); }
-    else if (item.type === "entries") for (const e of v) out.push({ label, text: e.text });
+    const read = /** @type {Record<string, (v: any) => string[]>} */ (SEARCHABLE)[item.type];
+    if (read) for (const text of read(v)) if (text.trim()) out.push({ label, text });
   }
   return out;
 }
