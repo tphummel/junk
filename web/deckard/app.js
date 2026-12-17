@@ -1276,7 +1276,7 @@ function renderBackup() {
   const health = h("ul", { class: "log" }, h("li", { class: "muted" }, "Checking…"));
   fillHealth(health);
   return [
-    h("h2", {}, "Backup"),
+    h("h2", {}, "Data"),
     h("p", { class: "muted" }, "Your cards live only in this browser. Nothing is uploaded; export and import happen on this device."),
     h("p", { class: "muted" }, "Each card also keeps counts of your taps, scrolls and key presses (never what you touched), and the first time you edit a card Deckard asks your browser for your location and stores it, with altitude and speed if your device has them, on that card. It stays on this device and appears only in the backup files you export. If you decline, nothing is recorded."),
     state.message && h("p", { role: "status", class: "banner" }, state.message),
@@ -1319,7 +1319,7 @@ function renderBackup() {
 
 /* ---------- shell ---------- */
 
-const VIEWS = [["day", "Day"], ["history", "History"], ["stamp", "Stamp"], ["backup", "Backup"]];
+const VIEWS = [["day", "Day"], ["history", "History"], ["stamp", "Stamp"], ["backup", "Data"]];
 function render() {
   const day = state.key;
   const cur = currentDay();
