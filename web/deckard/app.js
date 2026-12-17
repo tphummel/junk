@@ -1048,7 +1048,7 @@ function historyBody() {
     const save = (/** @type {string} */ ext, /** @type {string} */ type, /** @type {string} */ text) => download(new File([text], itemFileName(label, ext, Date.now()), { type: `${type};charset=utf-8` }));
     return [
       h("div", { class: "row" }, h("b", { style: "flex:1" }, `${label}: ${done} of ${plural(rows.length, "day")}`),
-        rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("md", "text/markdown", itemMarkdown(label, rows)) }, "Md"),
+        rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("md", "text/markdown", itemMarkdown(label, rows)) }, "MD"),
         rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("csv", "text/csv", itemCsv(label, rows)) }, "CSV"),
         rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("json", "application/json", itemJson(label, rows)) }, "JSON")),
       !rows.length && h("p", { class: "muted" }, "No card has this item yet."),
