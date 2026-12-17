@@ -869,10 +869,10 @@ function pictureRow() {
     h("div", { id: "picmsg", class: "muted", role: "status" }));
 }
 
-/** "3/5 required", with a check when all are done, for a card that required something. @param {import("./logic.js").Day} day */
+/** "3/5" (done of required) for a card that required something. @param {import("./logic.js").Day} day */
 function requiredText(day) {
   const c = completion(day);
-  return c.total ? `· ${c.done}/${c.total} required${c.missing.length ? "" : " ✓"} ` : "";
+  return c.total ? `· ${c.done}/${c.total} ` : "";
 }
 
 /** Say something short next to a tapped thing, then take it away. @param {HTMLElement} el @param {string} note */
@@ -1030,7 +1030,7 @@ function renderHistory() {
 /** The search box and item picker are modes of one area: matches for the words typed, else one item's days, else the list of days and the calendar. */
 function historyBody() {
   const all = [...state.days.values()].sort((a, b) => (a.id < b.id ? 1 : -1));
-  const dayLabel = (/** @type {string} */ id) => fmtDay(id, { weekday: "short", year: "numeric", month: "short", day: "numeric" });
+  const dayLabel = (/** @type {string} */ id) => `${fmtDay(id, { weekday: "short" })} ${id}`; // "Thu 2026-12-17"
   if (historySearch.trim()) {
     const found = searchCards(all, historySearch);
     const shown = found.slice(0, SEARCH_MAX);
