@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { reportFileName, reportHtml, esc } from "../web/monopoly-asset-manager/report.js";
-import { CARDS, CLASSIC, MEGA, REPAIR_RATES, exportFileName, gameCreated, slug, uid, basisOf, payRepairs, pieces, planRepairs, canDeleteEntry, deleteEntry, partialAt, buyProperty, collectAutoRent, executeTrade, planTrade, splitEvenly, collectRent, gameStats, improve, migrateGames, newProperty, parseGames, pricePaid, rentFor, setPricePaid, sellImprovement, improveGroup, sellGroup, stats, toggleMortgage } from "../web/monopoly-asset-manager/tracker.js";
+import { CARDS, CLASSIC, MEGA, REPAIR_RATES, BACKUP_SCHEMA, backupProblem, buildBackup, cleanImportedGame, mergeGames, exportFileName, gameCreated, slug, uid, basisOf, payRepairs, pieces, planRepairs, canDeleteEntry, deleteEntry, partialAt, buyProperty, collectAutoRent, executeTrade, planTrade, splitEvenly, collectRent, gameStats, improve, migrateGames, newProperty, parseGames, pricePaid, rentFor, setPricePaid, sellImprovement, improveGroup, sellGroup, stats, toggleMortgage } from "../web/monopoly-asset-manager/tracker.js";
 
 const boardwalk = () => newProperty({ name: "Boardwalk", group: "darkblue", price: 400, houseCost: 200, rent: 50 });
 
@@ -708,4 +708,53 @@ test("cash mode: nearest five rounds rent, lifting a mortgage and income tax", (
   assert.equal(rentFor(g, p), 5); // 4 doubled? set not owned: 4 -> 5
   _tm(p, g); _tm(p, g);
   assert.equal(p.entries.at(-1).amount, -35); // 30 * 1.1 = 33 -> 35
+});
+
+test("exportFileName: the device slug goes last, and is optional", () => {
+  const g = { id: "x", name: "Tilden 11/27/2026", created: "2026-11-27T20:00:00.000Z" };
+  assert.match(exportFileName(g, "kitchen-ipad"), /^monopoly-asset-manager-2026-11-2[78]-tilden-11-27-2026-kitchen-ipad\.json$/);
+  assert.equal(exportFileName({ ...g, created: undefined, id: "x", name: "Old" }, "0b9d7a"), "monopoly-asset-manager-undated-old-0b9d7a.json");
+});
+
+test("backup: file shape, older files, and bad files", () => {
+  const device = { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10" };
+  const file = buildBackup([], device, Date.parse("2026-12-17T10:00:00Z"));
+  assert.deepEqual(Object.keys(file), ["app", "schema", "exportedAt", "device", "settings", "games"]);
+  assert.equal(file.schema, BACKUP_SCHEMA);
+  assert.equal(backupProblem(file), "");
+  assert.equal(backupProblem({ exportedAt: "2026-11-01T00:00:00.000Z", games: [] }), "", "the earlier export had no app or schema");
+  assert.equal(backupProblem([]), "", "a bare list is accepted");
+  assert.notEqual(backupProblem({ ...file, app: "rps" }), "");
+  assert.notEqual(backupProblem({ ...file, schema: BACKUP_SCHEMA + 1 }), "");
+  assert.notEqual(backupProblem({ ...file, schema: "1" }), "");
+  assert.ok(parseGames(file) && parseGames(file).length === 0, "the games list is read the same way");
+});
+
+test("backup: device ids on imported games are checked", () => {
+  const clean = (v) => (typeof v === "string" && /^[0-9a-f-]{36}$/.test(v) ? v : undefined);
+  assert.equal(cleanImportedGame({ id: "a", deviceId: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10" }, clean).deviceId, "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10");
+  assert.equal("deviceId" in cleanImportedGame({ id: "a", deviceId: "<script>" }, clean), false);
+  assert.equal("deviceId" in cleanImportedGame({ id: "a" }, clean), false);
+});
+
+test("backup: merging by id keeps a copy changed more recently here, and is safe to repeat", () => {
+  const a = (extra) => ({ id: "a", name: "A", ...extra });
+  assert.deepEqual(mergeGames([], [a()]), { games: [a()], added: 1, replaced: 0, kept: 0 });
+  // incoming is newer: it replaces
+  let r = mergeGames([a({ updatedAt: 5 })], [a({ updatedAt: 9, name: "A2" })]);
+  assert.deepEqual([r.added, r.replaced, r.kept, r.games[0].name], [0, 1, 0, "A2"]);
+  // saved copy is newer: it is kept
+  r = mergeGames([a({ updatedAt: 9, name: "mine" })], [a({ updatedAt: 5 })]);
+  assert.deepEqual([r.added, r.replaced, r.kept, r.games[0].name], [0, 0, 1, "mine"]);
+  // an older file with no updatedAt cannot overwrite a game edited here since
+  r = mergeGames([a({ updatedAt: 9, name: "mine" })], [a()]);
+  assert.equal(r.kept, 1);
+  // both from before updatedAt existed: the file wins, as it always did
+  r = mergeGames([a({ name: "old" })], [a({ name: "file" })]);
+  assert.deepEqual([r.replaced, r.games[0].name], [1, "file"]);
+  // the same file twice leaves the same games
+  const once = mergeGames([a({ updatedAt: 1 })], [a({ updatedAt: 1 }), { id: "b", name: "B" }]);
+  assert.deepEqual(mergeGames(once.games, [a({ updatedAt: 1 }), { id: "b", name: "B" }]).games, once.games);
+  // other games are never removed
+  assert.equal(mergeGames([a(), { id: "z", name: "Z" }], [a()]).games.length, 2);
 });

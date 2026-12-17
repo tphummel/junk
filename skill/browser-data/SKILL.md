@@ -18,20 +18,21 @@ Decisions: [ADR 0005](../../adr/0005-browser-data.md). Each page carries its own
 
 ## Export
 
-One JSON file, `<name>-backup-YYYY-MM-DD.json`:
+One JSON file, `<name>-backup-YYYY-MM-DD-<device>.json` (see "Device"):
 
 ```json
 {
   "app": "<name>",
   "schema": 1,
   "exportedAt": "2026-11-25T14:03:11.250Z",
+  "device": { "id": "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", "label": "Kitchen iPad" },
   "settings": {},
   "players": [],
   "sessions": []
 }
 ```
 
-- `app`, `schema`, `exportedAt` and `settings` are fixed. The page's own data sits beside them under top-level keys it documents.
+- `app`, `schema`, `exportedAt`, `device` and `settings` are fixed. The page's own data sits beside them under top-level keys it documents.
 - `schema` is an integer bumped when the shape changes. Keep a function that upgrades older schemas so old backups always import.
 - Times are ISO 8601 UTC strings (`exportedAt`, `lastBackupAt`); record times follow "Records" below. No page-specific binary formats.
 - Export is a button that builds a `Blob` and downloads it through `<a download>`. Where `navigator.share` accepts files (phones), offer that too.
@@ -50,9 +51,30 @@ One JSON file, `<name>-backup-YYYY-MM-DD.json`:
 - Always show the last backup time (absolute and relative) beside the export button.
 - No push notifications, background sync or periodic tasks: the reminder only needs to reach someone who opens the page.
 
+## Device
+
+Every page knows which device it is on, so backups from a household of devices can be told apart and loaded into one warehouse later. [`device.js`](device.js) is the reference copy.
+
+- `<name>:deviceId`: a random version 4 UUID, made on first use. Mandatory. Never read from an import, never overwritten by one. With storage blocked it lasts until the page closes.
+- `<name>:deviceLabel`: optional, at most 40 characters, no control characters. Offer a "This device" field beside the export button, with the first 6 characters of the id shown as a device code.
+- The export's `device` is `{ "id", "label" }`, with `label` left out when empty. Export it in every JSON file the page writes, partial exports included. HTML reports and CSV need only the file name.
+- File names end `-<slug>`: the label as lower case letters, digits and single hyphens, at most 16 characters, else the first 6 characters of the id. Use `deviceBackupName` for the full backup.
+- Each new record gets `deviceId`. Do not give older records one: nothing says where they were made. Imports keep a record's own `deviceId` after checking it with `cleanDeviceId`, and keep nothing from the file's `device`. A device never learns about other devices and never shows a reminder about them.
+- Copy the code. A page that imports modules keeps `device.js` whole; a page with an inline script pastes the lines between `// device:begin` and `// device:end`. `api/browser-data-device.test.mjs` fails when a copy drifts. Add `device.js` to the page's service worker file list and bump its cache name.
+- A page that rebuilds records on import (copies named fields) must copy `deviceId` too, or imports will drop it.
+
+## Warehouse
+
+Backup files are meant to be loaded together later, so keep these true:
+
+- A record's identity is `app` plus its `id`. The same record can arrive in files from several devices; later `updatedAt` wins, otherwise they are equal. The exception is yahtzee, whose records have no `id`: one game per puzzle date, so a record is `date` plus `deviceId`.
+- `deviceId` is where a record was made. The file's `device` is who exported it. They differ after one device imports another's file.
+- A record with no `deviceId` was made before devices were tracked. Its origin is unknown; do not guess it from the file.
+- Changes to the file shape add fields and keep `schema` unless an old reader would misread the file. A page must keep importing every shape it has ever exported.
+
 ## Records
 
-- Every saved record (a game, a log entry) has a unique `id` and a time in epoch milliseconds for when it happened.
+- Every saved record (a game, a log entry) has a unique `id` and a time in epoch milliseconds for when it happened. An `id` made from values a second device could also produce (a date alone) is not unique enough; add something random or the device.
 - Store `offset`, the UTC offset in minutes (east positive) where the user was then, so the local day can be recomputed after travel.
 - A record that can be edited gets `updatedAt` (epoch milliseconds) when it changes.
 - Whether to keep an append-only event log or a snapshot of nested records is the page's choice.

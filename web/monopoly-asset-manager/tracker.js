@@ -10,9 +10,9 @@
  * @typedef {{ id: string, type: "income-tax", amount: number, note?: string, at: number }} GameEvent
  *   A cost of the game that belongs to no property (income tax). amount is negative: money you paid.
  * @typedef {"win"|"lose"|"draw"} Result
- * @typedef {{ id: string, name: string, edition: "classic"|"mega", cash?: "ones"|"five"|"up"|"down", properties: Property[], archived?: Property[], events?: GameEvent[], created?: string, result?: Result, result_at?: string, result_notes?: string }} Game
+ * @typedef {{ id: string, name: string, edition: "classic"|"mega", cash?: "ones"|"five"|"up"|"down", properties: Property[], archived?: Property[], events?: GameEvent[], created?: string, offset?: number, deviceId?: string, updatedAt?: number, result?: Result, result_at?: string, result_notes?: string }} Game
  * `result` is how the game ended, with `result_at` (ISO time it was recorded) and free-text `result_notes`; all absent while the game is open.
- * `created` is an ISO time, set when the game is made (older games get it from their id). `archived` holds properties traded away: out of your set counts and lists, still in the game's money totals.
+ * `created` is an ISO time, set when the game is made (older games get it from their id). `offset` is the UTC offset in minutes (east positive) and `deviceId` the device it was made on; `updatedAt` is epoch milliseconds, set on every save of the game. Older games have none of these. `archived` holds properties traded away: out of your set counts and lists, still in the game's money totals.
  */
 
 /** Highest improvement level per edition: 1-4 houses, 5 hotel, 6 skyscraper (Mega). */
@@ -464,10 +464,10 @@ export function ymd(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** File name for exporting one game: the day it was created and its name. @param {Game} g */
-export function exportFileName(g) {
+/** File name for exporting one game: the day it was created, its name and, when given, the exporting device's slug. @param {Game} g @param {string} [deviceSlug] */
+export function exportFileName(g, deviceSlug) {
   const made = gameCreated(g);
-  return `monopoly-asset-manager-${made ? ymd(made) : "undated"}-${slug(g.name)}.json`;
+  return `monopoly-asset-manager-${made ? ymd(made) : "undated"}-${slug(g.name)}${deviceSlug ? `-${deviceSlug}` : ""}.json`;
 }
 
 /** Deeds that were renamed; saved games get the new name, including in history notes. */
@@ -721,4 +721,56 @@ export function endGame(g, result, notes = "", at = new Date()) {
   g.result_at = at.toISOString();
   g.result_notes = String(notes).trim();
   return null;
+}
+
+// ---- backup files (ADR 0005) ----
+
+export const BACKUP_APP = "monopoly-asset-manager";
+export const BACKUP_SCHEMA = 1;
+
+/**
+ * A backup file's contents. `device` is the device exporting; each game's own `deviceId` is the device that made it.
+ * @param {Game[]} games @param {{ id: string, label?: string }} device @param {number} now
+ */
+export function buildBackup(games, device, now) {
+  return { app: BACKUP_APP, schema: BACKUP_SCHEMA, exportedAt: new Date(now).toISOString(), device, settings: {}, games };
+}
+
+/**
+ * Why a parsed file cannot be imported, or "" if it can. Files from before backups were labelled have no `app` and are
+ * accepted: a bare list of games, or an object with `games`.
+ * @param {any} data
+ */
+export function backupProblem(data) {
+  if (data && typeof data === "object" && !Array.isArray(data) && data.app !== undefined) {
+    if (data.app !== BACKUP_APP) return "That file is not a Monopoly asset manager export.";
+    if (!Number.isInteger(data.schema) || data.schema < 1) return "That backup has no schema version.";
+    if (data.schema > BACKUP_SCHEMA) return "That backup is from a newer version of this page. Reload and try again.";
+  }
+  return "";
+}
+
+/** An imported game with its device id kept only if it is a real one. @template {{ deviceId?: any }} T @param {T} g @param {(v: any) => string | undefined} cleanId */
+export function cleanImportedGame(g, cleanId) {
+  const { deviceId, ...rest } = g;
+  const id = cleanId(deviceId);
+  return id ? { ...rest, deviceId: id } : rest;
+}
+
+/**
+ * Merge imported games into the saved ones by id. A saved copy edited after the incoming one is kept; otherwise the incoming
+ * copy replaces it, so importing the same file twice changes nothing. Games from before `updatedAt` existed count as oldest.
+ * @param {Game[]} saved @param {Game[]} incoming
+ * @returns {{ games: Game[], added: number, replaced: number, kept: number }}
+ */
+export function mergeGames(saved, incoming) {
+  const out = [...saved];
+  let added = 0, replaced = 0, kept = 0;
+  for (const g of incoming) {
+    const i = out.findIndex((x) => x.id === g.id);
+    if (i < 0) { out.push(g); added++; }
+    else if ((Number(g.updatedAt) || 0) >= (Number(out[i].updatedAt) || 0)) { out[i] = g; replaced++; }
+    else kept++;
+  }
+  return { games: out, added, replaced, kept };
 }

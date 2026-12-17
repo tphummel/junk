@@ -76,7 +76,7 @@
 <main>
   <h1>Yahtzee</h1>
   <div id="app"></div>
-  <small id="version">2026-12-06T22:11:38Z</small>
+  <small id="version">2026-12-17T11:39:07Z</small>
 </main>
 <script src="/yahtzee/engine.js"></script>
 <script>
@@ -155,6 +155,8 @@ function exportJson() {
   const t = totals(game);
   return JSON.stringify({
     game: 'yahtzee',
+    exportedAt: new Date().toISOString(),
+    device: deviceInfo(DEVICE),
     puzzle,
     complete: game.over,
     encoded: tokens,
@@ -222,7 +224,7 @@ function downloadJson() {
   const url = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `yahtzee-${new Date().toISOString().replace(/[:.]/g, '-')}.json`; // ms precision: unique per download
+  a.download = `yahtzee-${new Date().toISOString().replace(/[:.]/g, '-')}-${deviceSlug(DEVICE)}.json`; // ms precision: unique per download
   a.click();
   URL.revokeObjectURL(url);
 }

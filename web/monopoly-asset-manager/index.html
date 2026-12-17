@@ -105,6 +105,7 @@
   <p class="muted">Track what you own in Monopoly or Monopoly Mega: rent collected, mortgages, improvements, ROI and break-even. Saved in this browser.</p>
 
   <div id="msg" role="status"></div>
+  <div id="backupBanner" class="panel" role="status" hidden></div>
 
   <dialog id="newGameDlg">
     <form id="newGameForm" method="dialog">
@@ -210,7 +211,10 @@
         <button id="exportAll" class="mon-button mon-button--paper">Export all games</button>
         <label>Import JSON <input id="import" class="mon-input" type="file" accept="application/json,.json"></label>
       </div>
-      <p class="muted">Export all games writes every game to one file. Import adds the games in a file to this browser; a game with the same ID is replaced and your other games are kept. Open a game to export just that game, or a report you can print.</p>
+      <p class="muted" id="backupStatus"></p>
+      <p class="muted">Export all games writes every game to one file. Import adds the games in a file to this browser; a game with the same ID is replaced unless the copy saved here was changed more recently, and your other games are kept. Open a game to export just that game, or a report you can print.</p>
+      <div class="row"><label>This device <input id="deviceLabel" class="mon-input" maxlength="40" placeholder="Kitchen iPad" autocomplete="off"></label></div>
+      <p class="muted">Optional. It goes in the backup file and its name, so you can tell your devices apart. Device code <span id="deviceCode"></span>.</p>
     </details>
   </div>
 
@@ -284,11 +288,12 @@
   </details>
   </div>
 
-  <small id="version">2026-12-15T04:59:31Z</small>
+  <small id="version">2026-12-17T11:39:07Z</small>
 
   <script type="module">
     import { reportFileName, reportHtml } from './report.js';
-    import { cashRound, gameCreated, ymd, CARDS, GROUPS, REPAIR_RATES, buyProperty, canDeleteEntry, collectAutoRent, deleteEntry, executeTrade, gameStats, improve, improveGroup, sellGroup, developableSet, levelName, maxLevel, exportFileName, migrateGames, newProperty, parseGames, partialAt, payRepairs, deleteGameEvent, endGame, resultLabel, payIncomeTax, planIncomeTax, planRepairs, planTrade, pricePaid, rentFor, setPricePaid, sellImprovement, stats, toggleMortgage, tradeBlock, uid } from './tracker.js';
+    import { cleanDeviceId, deviceBackupName, deviceInfo, deviceSlug, loadDevice, saveDeviceLabel, DEVICE_LABEL_MAX } from './device.js';
+    import { cashRound, gameCreated, ymd, CARDS, GROUPS, REPAIR_RATES, buyProperty, canDeleteEntry, collectAutoRent, deleteEntry, executeTrade, gameStats, improve, improveGroup, sellGroup, developableSet, levelName, maxLevel, exportFileName, migrateGames, newProperty, parseGames, partialAt, payRepairs, deleteGameEvent, endGame, resultLabel, payIncomeTax, planIncomeTax, planRepairs, planTrade, pricePaid, rentFor, setPricePaid, sellImprovement, stats, toggleMortgage, tradeBlock, uid, backupProblem, buildBackup, cleanImportedGame, mergeGames } from './tracker.js';
 
     // Kept from this page's earlier name so games already saved in the browser still load.
     const KEY = 'monopoly-tracker-v1';
@@ -320,8 +325,19 @@
       if (next !== currentId) { currentId = next; say(''); window.scrollTo(0, 0); }
       if (m && !next) location.replace('#/');
     }
+    // This device: a random id made on first use and an optional label, kept in this browser only.
+    const DEVICE_PREFIX = 'monopoly-asset-manager:';
+    const store = (() => { try { return localStorage; } catch { return null; } })();
+    const device = loadDevice(store, DEVICE_PREFIX);
+    const lsGet = (k) => { try { return localStorage.getItem(DEVICE_PREFIX + k); } catch { return null; } };
+    const lsSet = (k, v) => { try { localStorage.setItem(DEVICE_PREFIX + k, v); } catch {} };
+    let persistAsked = false;
     function save() {
+      const g = game();
+      if (g) g.updatedAt = Date.now();
       try { localStorage.setItem(KEY, JSON.stringify({ games, current: currentId })); } catch { say('Could not save to this browser.'); }
+      if (!persistAsked && games.length) { persistAsked = true; try { navigator.storage?.persist?.().catch(() => {}); } catch {} }
+      showBackup();
     }
     const game = () => games.find((g) => g.id === currentId);
     function say(t) { $('msg').textContent = t || ''; }
@@ -525,7 +541,7 @@
       const f = e.target.elements;
       const name = f.name.value.trim().slice(0, 40);
       if (!name) return;
-      const g = { id: uid(), name, edition: f.edition.value, cash: f.cash.value, properties: [], created: new Date().toISOString() };
+      const g = { id: uid(), name, edition: f.edition.value, cash: f.cash.value, properties: [], created: new Date().toISOString(), offset: -new Date().getTimezoneOffset(), deviceId: device.id };
       games.push(g); currentId = g.id; location.hash = '#/game/' + encodeURIComponent(g.id); save(); say(); render(); window.scrollTo(0, 0);
     });
     $('renameGame').addEventListener('click', () => {
@@ -740,31 +756,70 @@
     // One game per file, named with the day it was created and its name.
     $('export').addEventListener('click', () => {
       const g = game(); if (!g) return;
-      download(exportFileName(g), { exportedAt: new Date().toISOString(), games: [g] });
+      download(exportFileName(g, deviceSlug(device)), buildBackup([g], deviceInfo(device), Date.now()));
     });
     // A standalone page for reading or printing: totals, what you own, what you traded away, and every history.
     $('exportReport').addEventListener('click', () => {
       const g = game(); if (!g) return;
       downloadText(reportFileName(g), reportHtml(g), 'text/html');
     });
-    $('exportAll').addEventListener('click', () => {
-      download('monopoly-asset-manager-all-games-' + new Date().toISOString().slice(0, 10) + '.json', { exportedAt: new Date().toISOString(), games });
-    });
+    // Only this full export counts as a backup; one game or a report does not.
+    $('exportAll').addEventListener('click', () => exportBackup());
+    async function exportBackup() {
+      const name = deviceBackupName('monopoly-asset-manager', new Date().toISOString().slice(0, 10), device);
+      const text = JSON.stringify(buildBackup(games, deviceInfo(device), Date.now()), null, 2);
+      try {
+        const file = new File([text], name, { type: 'application/json' });
+        if (navigator.canShare?.({ files: [file] })) {
+          await navigator.share({ files: [file], title: name });
+          lsSet('lastBackupAt', new Date().toISOString()); showBackup(); return;
+        }
+      } catch (err) { if (err?.name === 'AbortError') return; }
+      downloadText(name, text, 'application/json');
+      lsSet('lastBackupAt', new Date().toISOString()); showBackup();
+    }
+    function ago(iso) {
+      const t = Date.parse(iso || '');
+      if (!Number.isFinite(t)) return 'never';
+      const d = Math.floor((Date.now() - t) / 864e5);
+      return d <= 0 ? 'today' : d === 1 ? '1 day ago' : d + ' days ago';
+    }
+    // Reminder and last-backup line (ADR 0005): shown when there are games and no backup in 7 days; "Remind me tomorrow" hides it for a day.
+    function showBackup() {
+      const last = lsGet('lastBackupAt'), t = Date.parse(last || '');
+      const when = Number.isFinite(t) ? new Date(t).toLocaleString() + ' (' + ago(last) + ')' : 'never';
+      $('backupStatus').textContent = 'Last backup: ' + when + '.';
+      const due = games.length > 0 && !(Date.now() < Date.parse(lsGet('remindAfter') || '')) && (!Number.isFinite(t) || Date.now() - t > 7 * 864e5);
+      const b = $('backupBanner');
+      b.hidden = !due;
+      if (!due) { b.replaceChildren(); return; }
+      const now = h('button', { class: 'mon-button', text: 'Export' });
+      const later = h('button', { class: 'mon-button mon-button--paper', text: 'Remind me tomorrow' });
+      now.addEventListener('click', () => exportBackup());
+      later.addEventListener('click', () => { lsSet('remindAfter', new Date(Date.now() + 864e5).toISOString()); showBackup(); });
+      b.replaceChildren(h('div', { text: 'Last backup: ' + ago(last) + '. Export now.' }), h('div', { class: 'row' }, now, later));
+    }
+    $('deviceLabel').value = device.label;
+    $('deviceCode').textContent = device.id.slice(0, 6);
+    $('deviceLabel').addEventListener('change', (e) => { e.target.value = saveDeviceLabel(store, DEVICE_PREFIX, device, e.target.value); });
     $('import').addEventListener('change', async (e) => {
       const file = e.target.files[0]; if (!file) return;
       try {
-        const incoming = parseGames(JSON.parse(await file.text()));
+        const data = JSON.parse(await file.text());
+        const problem = backupProblem(data);
+        if (problem) { say(problem); e.target.value = ''; return; }
+        const incoming = parseGames(data);
         if (!incoming || !incoming.length) throw new Error('bad file');
         migrateGames(incoming);
-        const ids = new Set(incoming.map((g) => g.id));
-        const same = games.filter((g) => ids.has(g.id)).length;
-        if (!confirm('Add ' + incoming.length + ' game(s) from this file?' + (same ? '\n\n' + same + ' with the same ID will be replaced.' : ''))) { e.target.value = ''; return; }
-        games = [...games.filter((g) => !ids.has(g.id)), ...incoming]; currentId = ''; location.hash = '#/'; save(); render(); say('Imported ' + incoming.length + (incoming.length === 1 ? ' game.' : ' games.'));
+        const plan = mergeGames(games, incoming.map((g) => cleanImportedGame(g, cleanDeviceId)));
+        const parts = [plan.added + ' new', plan.replaced && plan.replaced + ' replacing the copy saved here', plan.kept && plan.kept + ' skipped because the copy saved here is newer'].filter(Boolean);
+        if (!confirm('Import ' + incoming.length + ' game(s) from this file?\n\n' + parts.join(', ') + '.')) { e.target.value = ''; return; }
+        games = plan.games; currentId = ''; location.hash = '#/'; save(); render(); showBackup(); say('Imported ' + (plan.added + plan.replaced) + (plan.added + plan.replaced === 1 ? ' game.' : ' games.') + (plan.kept ? ' Kept ' + plan.kept + ' newer here.' : ''));
       } catch { say('That file is not a valid Monopoly asset manager export.'); }
       e.target.value = '';
     });
 
-    load(); route(); render();
+    load(); route(); render(); showBackup();
     addEventListener('hashchange', () => { route(); render(); });
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => { navigator.serviceWorker.register('/monopoly-asset-manager/sw.js', { scope: '/monopoly-asset-manager/' }).catch(() => {}); });

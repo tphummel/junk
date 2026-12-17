@@ -1,5 +1,6 @@
 // Saved games, backup file format and reminder logic (ADR 0005). The pure functions here have no DOM or storage
 // access so they can be tested; the storage functions at the bottom are wrapped to survive blocked storage.
+import { cleanDeviceId, deviceBackupName, deviceInfo } from "./device.js";
 import { EXPEDITIONS, artefactScore, bonusScore, diceScore, expeditionScore, playerScore, winners } from "./engine.js";
 
 export const APP = "lost-cities";
@@ -7,18 +8,19 @@ export const SCHEMA = 1;
 export const WEEK_MS = 7 * 24 * 3600 * 1000;
 
 /** @typedef {{ name: string, ai: boolean, score: number, expeditions: number[], artefacts: number, dice: number, bonus: number }} PlayerResult */
-/** @typedef {{ id: string, at: number, offset: number, startedAt: number, seed: number, players: PlayerResult[], winners: number[] }} GameRecord */
+/** `deviceId` is the device that played the game; games saved before devices were tracked have none. @typedef {{ id: string, at: number, offset: number, deviceId?: string, startedAt: number, seed: number, players: PlayerResult[], winners: number[] }} GameRecord */
 
 /**
  * The record of a finished game. `at` is when it ended (epoch ms), `offset` the UTC offset in minutes, east positive.
- * @param {import("./engine.js").State} s @param {number} now @param {number} offset
+ * @param {import("./engine.js").State} s @param {number} now @param {number} offset @param {string} deviceId
  * @returns {GameRecord}
  */
-export function makeRecord(s, now, offset) {
+export function makeRecord(s, now, offset, deviceId) {
   return {
     id: `${s.startedAt}-${s.seed}`,
     at: now,
     offset,
+    deviceId,
     startedAt: s.startedAt,
     seed: s.seed,
     players: s.names.map((name, p) => {
@@ -50,10 +52,12 @@ export function normalizeGame(g) {
     players.push({ name: p.name.slice(0, 40), ai: !!p.ai, score: Math.round(p.score), expeditions: exps, artefacts: p.artefacts, dice: p.dice, bonus: p.bonus });
   }
   const best = Math.max(...players.map((p) => p.score));
+  const deviceId = cleanDeviceId(g.deviceId);
   return {
     id: g.id,
     at: g.at,
     offset: Number.isFinite(g.offset) ? g.offset : 0,
+    ...(deviceId ? { deviceId } : {}),
     startedAt: Number.isFinite(g.startedAt) ? g.startedAt : g.at,
     seed: Number.isFinite(g.seed) ? g.seed : 0,
     players,
@@ -61,13 +65,13 @@ export function normalizeGame(g) {
   };
 }
 
-/** @param {GameRecord[]} games @param {{ [k: string]: any }} settings @param {number} now */
-export function buildBackup(games, settings, now) {
-  return { app: APP, schema: SCHEMA, exportedAt: new Date(now).toISOString(), settings, games };
+/** @param {GameRecord[]} games @param {{ [k: string]: any }} settings @param {number} now @param {{ id: string, label: string }} device the device exporting */
+export function buildBackup(games, settings, now, device) {
+  return { app: APP, schema: SCHEMA, exportedAt: new Date(now).toISOString(), device: deviceInfo(device), settings, games };
 }
 
-/** Name of the backup file for a date. @param {number} now */
-export const backupFileName = (now) => `${APP}-backup-${new Date(now).toISOString().slice(0, 10)}.json`;
+/** Name of the backup file for a date and device. @param {number} now @param {{ id: string, label: string }} device */
+export const backupFileName = (now, device) => deviceBackupName(APP, new Date(now).toISOString().slice(0, 10), device);
 
 /** Upgrade older schemas to the current one (there are none yet). @param {any} data */
 export function upgrade(data) {

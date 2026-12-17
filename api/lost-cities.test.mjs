@@ -7,7 +7,7 @@ import {
   SHEET, accelKind, accelerate, availableDice, choose, computersAct, endTurn, expeditionScore, exhausted, gameOver, isValidState,
   kindsFor, newGame, playerScore, rollDice, sheetScore, skipAccel, turnComplete, winners,
 } from "../web/lost-cities/engine.js";
-import { backupDue, buildBackup, makeRecord, mergeGames, normalizeGame, parseBackup, WEEK_MS } from "../web/lost-cities/store.js";
+import { backupDue, backupFileName, buildBackup, makeRecord, mergeGames, normalizeGame, parseBackup, WEEK_MS } from "../web/lost-cities/store.js";
 
 const names = ["You", "Ava", "Ben", "Cy"];
 
@@ -215,8 +215,13 @@ test("backup round trip, merge is idempotent, bad files change nothing", () => {
     computersAct(s, []);
     endTurn(s);
   }
-  const rec = makeRecord(s, 5000, -420);
-  const parsed = parseBackup(JSON.stringify(buildBackup([rec], { name: "You" }, 6000)));
+  const device = { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "Kitchen iPad" };
+  const rec = makeRecord(s, 5000, -420, device.id);
+  assert.equal(rec.deviceId, device.id);
+  const file = buildBackup([rec], { name: "You" }, 6000, device);
+  assert.deepEqual(file.device, { id: device.id, label: "Kitchen iPad" });
+  assert.deepEqual(Object.keys(file).slice(0, 5), ["app", "schema", "exportedAt", "device", "settings"]);
+  const parsed = parseBackup(JSON.stringify(file));
   assert.ok(parsed.ok);
   assert.deepEqual(parsed.games, [rec]);
   assert.equal(mergeGames(mergeGames([], parsed.games), parsed.games).length, 1);
@@ -224,6 +229,27 @@ test("backup round trip, merge is idempotent, bad files change nothing", () => {
   assert.equal(parseBackup(JSON.stringify({ app: "other", schema: 1, games: [] })).ok, false);
   assert.equal(parseBackup(JSON.stringify({ app: "lost-cities", schema: 99, games: [] })).ok, false);
   assert.equal(normalizeGame({ id: "x" }), null);
+});
+
+test("device: file name and records carry it, older files without it still import", () => {
+  const device = { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "" };
+  assert.equal(backupFileName(Date.parse("2026-12-17T10:00:00Z"), device), "lost-cities-backup-2026-12-17-0b9d7a.json");
+  assert.equal(backupFileName(Date.parse("2026-12-17T10:00:00Z"), { ...device, label: "Kitchen iPad" }), "lost-cities-backup-2026-12-17-kitchen-ipad.json");
+  assert.deepEqual(buildBackup([], {}, 0, device).device, { id: device.id }, "no label, no label key");
+  const s = newGame(4, names, 1000);
+  const rec = makeRecord(s, 5000, 0, device.id);
+  // a file written before devices were tracked: no device member, no deviceId on the game
+  const { deviceId, ...old } = rec;
+  const legacy = parseBackup(JSON.stringify({ app: "lost-cities", schema: 1, exportedAt: "2026-12-01T00:00:00.000Z", settings: {}, games: [old] }));
+  assert.ok(legacy.ok);
+  assert.equal(legacy.games[0].deviceId, undefined);
+  assert.equal("deviceId" in legacy.games[0], false);
+  // a malformed device id is dropped, a good one kept (and normalized to lower case)
+  assert.equal(normalizeGame({ ...rec, deviceId: "not-a-uuid" }).deviceId, undefined);
+  assert.equal(normalizeGame({ ...rec, deviceId: device.id.toUpperCase() }).deviceId, device.id);
+  // the same game from two devices has one id, so merging keeps one copy and the copy already here
+  const there = { ...rec, deviceId: "11111111-2222-4333-8444-555555555555" };
+  assert.deepEqual(mergeGames([rec], [there]), [rec]);
 });
 
 test("weekly reminder", () => {

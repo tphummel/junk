@@ -67,6 +67,8 @@
     <span id="io-status" class="muted small"></span>
   </div>
   <p id="backup-status" class="muted small"></p>
+  <p class="small"><label>This device <input id="device-label" maxlength="40" placeholder="Kitchen iPad" autocomplete="off"></label></p>
+  <p class="muted small">Optional. It goes in the backup file and its name, so you can tell your devices apart. Device code <span id="device-code"></span>.</p>
 </main>
 <script src="/yahtzee/engine.js"></script>
 <script>
@@ -361,6 +363,10 @@ $('#reminder').addEventListener('click', (e) => {
   showBackup();
 });
 
+$('#device-label').value = DEVICE.label;
+$('#device-code').textContent = DEVICE.id.slice(0, 6);
+$('#device-label').addEventListener('change', (e) => { e.target.value = saveDeviceLabel(DEVICE_STORE, 'yahtzee:', DEVICE, e.target.value); });
+
 $('#import').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
@@ -368,6 +374,9 @@ $('#import').addEventListener('change', async (e) => {
   const status = $('#io-status');
   try {
     const data = JSON.parse(await file.text());
+    // a file from another page, or from a newer schema than this page knows, changes nothing
+    if (data.app !== undefined && data.app !== 'yahtzee') { status.textContent = 'That is not a Yahtzee backup.'; return; }
+    if (data.schema !== undefined && (!Number.isInteger(data.schema) || data.schema > RECORD_SCHEMA)) { status.textContent = 'That backup is from a newer version of this page. Reload and try again.'; return; }
     // accepts a history export, or a single-game download from the game page
     const list = Array.isArray(data.games) ? data.games : data.encoded ? [data] : [];
     const tally = {};
