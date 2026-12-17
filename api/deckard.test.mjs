@@ -1690,7 +1690,9 @@ test("one item over time: choices, newest first, filled days only, per type, and
   const renamed = normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "a", type: "line", label: "Track" }] }] });
   let d4 = makeDay("2027-01-04", renamed, T0, 0); d4 = setValue(d4, "a", "Heroes", T0 + 7);
   const days = [d1, d2, d3, d4];
-  assert.deepEqual(itemChoices(days), [{ id: "d", label: "Walk" }, { id: "b", label: "Notes" }, { id: "c", label: "Done" }, { id: "f", label: "Roll" }, { id: "a", label: "Track" }].sort((x, y) => x.label.localeCompare(y.label)), "named as on the newest card, notes left out");
+  assert.deepEqual(itemChoices(days), [{ id: "a", label: "Track" }, { id: "b", label: "Notes" }, { id: "c", label: "Done" }, { id: "d", label: "Walk" }, { id: "f", label: "Roll" }], "in stamp order (the newest card's first, then items only older cards had), named as on the newest card, notes left out");
+  const flipped = normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "f", type: "dice", label: "Roll", sides: 6 }, { id: "d", type: "checkbox", label: "Walk" }] }] });
+  assert.deepEqual(itemChoices([d1, makeDay("2027-01-05", flipped, T0, 0)]).map((c) => c.id), ["f", "d", "a", "b", "c"], "a reordered stamp reorders the picker");
   assert.deepEqual(itemHistory(days, "a", "2027-01-04"), [{ date: "2027-01-04", lines: ["Heroes"], card: true }, { date: "2027-01-03", lines: [], card: true }, { date: "2027-01-02", lines: [], card: true }, { date: "2027-01-01", lines: ["Fade into you"], card: true }], "every day from the first card, newest first, missed days empty");
   assert.deepEqual(itemHistory([d1, d4], "a", "2027-01-05").map((r) => [r.date, r.lines.length, r.card]), [["2027-01-05", 0, false], ["2027-01-04", 1, true], ["2027-01-03", 0, false], ["2027-01-02", 0, false], ["2027-01-01", 1, true]], "days with no card are listed too, through today");
   assert.deepEqual(itemHistory(days, "c", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["12:00 PM first", "12:00 PM second"], card: true }]);

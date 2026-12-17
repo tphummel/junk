@@ -1059,12 +1059,12 @@ export function searchCards(days, query) {
   return out;
 }
 
-/** The items a card could be reviewed by: every item on any card (reference notes aside), once per id, named as on the newest card that has it, by name. @param {Day[]} days @returns {{ id: string, label: string }[]} */
+/** The items a card could be reviewed by: every item on any card (reference notes aside), once per id, named as on the newest card that has it, in stamp order (the newest card's items first, then any only older cards had). @param {Day[]} days @returns {{ id: string, label: string }[]} */
 export function itemChoices(days) {
   /** @type {Map<string, string>} */
   const seen = new Map();
   for (const day of [...days].sort((a, b) => (a.id < b.id ? 1 : -1))) for (const i of allItems(day.stamp)) if (i.type !== "note" && !seen.has(i.id)) seen.set(i.id, i.label || "(untitled)");
-  return [...seen].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
+  return [...seen].map(([id, label]) => ({ id, label }));
 }
 
 /** What one card holds in one item, as lines of text (an entry or roll each), or none when it is empty. @param {Day} day @param {Item} item @returns {string[]} */
