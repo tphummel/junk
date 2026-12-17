@@ -3,7 +3,7 @@
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
   INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
-  parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemMarkdown, itemCsv, itemJson, itemFileName, stats, stampExportName, todayKey, uid,
+  parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, itemMarkdown, itemCsv, itemJson, itemFileName, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { MODES, renderView } from "/deckard/views.js";
@@ -1044,16 +1044,19 @@ function historyBody() {
   if (historyItem) {
     const label = itemChoices(all).find((c) => c.id === historyItem)?.label ?? "";
     const rows = itemHistory(all, historyItem, state.today);
-    const done = rows.filter((r) => r.lines.length).length;
+    const doneCount = rows.filter((r) => r.lines.length).length;
+    const box = itemType(all, historyItem) === "checkbox";
     const save = (/** @type {string} */ ext, /** @type {string} */ type, /** @type {string} */ text) => download(new File([text], itemFileName(label, ext, Date.now()), { type: `${type};charset=utf-8` }));
     return [
-      h("div", { class: "row" }, h("b", { style: "flex:1" }, `${label}: ${done} of ${plural(rows.length, "day")}`),
+      h("div", { class: "row" }, h("b", { style: "flex:1" }, `${label}: ${doneCount} of ${plural(rows.length, "day")}`),
         rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("md", "text/markdown", itemMarkdown(label, rows)) }, "MD"),
         rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("csv", "text/csv", itemCsv(label, rows)) }, "CSV"),
         rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("json", "application/json", itemJson(label, rows)) }, "JSON")),
       !rows.length && h("p", { class: "muted" }, "No card has this item yet."),
       h("div", { class: "list" }, rows.map((r) => {
-        const kids = [h("span", {}, r.lines.length ? "✓ " : "", dayLabel(r.date)), r.lines.length > 0 && h("span", { class: "hit" }, r.lines.join("\n"))];
+        const done = r.lines.length > 0;
+        // A checkbox item is shown as a box, lit up when ticked, with no "Yes" beside it; anything else has a check and its text.
+        const kids = [h("span", {}, box ? h("span", { class: done ? "tick" : "" }, done ? "☑ " : "☐ ") : done ? "✓ " : "", dayLabel(r.date)), done && !box && h("span", { class: "hit" }, r.lines.join("\n"))];
         return r.card ? h("button", { class: `day found${r.lines.length ? "" : " missed"}`, onclick: () => openDay(r.date) }, ...kids)
           : h("div", { class: "day found missed" }, ...kids); // no card that day: shown dark, nothing to open
       })),
