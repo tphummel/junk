@@ -162,7 +162,7 @@
     .row > input { flex: 1; }
     .entry { display: flex; gap: .5rem; align-items: baseline; padding: .25rem 0; }
     .entry:last-child { border-bottom: 1px solid var(--line); } /* one rule under the last entry, none between them */
-    .entry time { color: var(--support); font-size: .8rem; white-space: nowrap; }
+    .entry time { color: var(--support); font-size: .8rem; font-weight: 700; white-space: nowrap; }
     .pic { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: .5rem; margin: .35rem 0; }
     .pic-s { display: inline-block; vertical-align: middle; width: auto; max-height: 7rem; margin: .15rem .25rem .15rem 0; }
     .pic-f { float: right; width: auto; max-width: 40%; max-height: 8rem; margin: .15rem 0 .25rem .6rem; }
@@ -231,7 +231,7 @@
     .st { text-transform: uppercase; font-size: .66rem; letter-spacing: .12em; color: var(--primary); margin-right: .45rem; }
     .c i { font-style: normal; font-weight: 700; margin-right: .2rem; }
     .c + .c::before { content: " · "; color: var(--support); }
-    .e time { color: var(--support); font-size: .76rem; }
+    .e time { color: var(--support); font-size: .76rem; font-weight: 700; }
     .e + .e::before { content: " · "; color: var(--support); }
     .cd-f { border-top: 1px dashed var(--line); padding: .4rem .75rem .5rem; color: var(--support); font-size: .72rem; overflow-wrap: anywhere; }
     .cd-f i { font-style: normal; font-weight: 700; }
@@ -247,7 +247,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-    <small id="version">2026-12-17T10:28:16Z</small>
+    <small id="version">2026-12-17T10:29:53Z</small>
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
