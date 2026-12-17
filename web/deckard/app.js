@@ -1021,8 +1021,7 @@ function renderHistory() {
     h("option", { value: "" }, "Review one item"), items.map((it) => h("option", { value: it.id, selected: it.id === historyItem }, it.label)));
   return [
     h("h2", {}, "History"),
-    search,
-    h("div", { class: "row" }, itemPick),
+    h("div", { class: "row hfind" }, search, itemPick),
     h("div", { id: "hbody" }, ...historyBody()),
   ];
 }

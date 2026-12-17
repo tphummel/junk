@@ -167,7 +167,9 @@
     .pic-s { display: inline-block; vertical-align: middle; width: auto; max-height: 7rem; margin: .15rem .25rem .15rem 0; }
     .pic-f { float: right; width: auto; max-width: 40%; max-height: 8rem; margin: .15rem 0 .25rem .6rem; }
     .pic-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: .5rem; }
-    #hsearch { margin: .25rem 0 .5rem; -webkit-appearance: none; appearance: none; }
+    #hsearch { -webkit-appearance: none; appearance: none; }
+    .hfind { margin: .25rem 0 .5rem; }
+    .hfind > input, .hfind > select { flex: 1 1 0; min-width: 0; width: auto; } /* search and item picker split the row */
     .list button.day.found { flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: .15rem; }
     .list .day.missed { opacity: .45; }
     .list div.day { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; padding: .5rem .75rem; border-radius: 8px; background: var(--card); border: 1px solid var(--line); margin: .35rem 0; }
@@ -245,7 +247,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-    <small id="version">2026-12-17T10:11:04Z</small>
+    <small id="version">2026-12-17T10:11:47Z</small>
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
