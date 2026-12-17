@@ -107,7 +107,9 @@
     .emo { display: inline-block; min-width: 1.75rem; text-align: center; font-size: 1.15em; }
     button.star { font-size: 1.1rem; min-width: 2.5rem; }
     button.star[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
-    .cal { margin-top: 1.5rem; }
+    .cal { margin: .5rem 0 1rem; }
+    .hclear { margin: .25rem 0; }
+    button.linkbtn { background: none; color: var(--primary); text-decoration: underline; padding: 0 .25rem; min-height: 2.75rem; }
     .cal-head { display: flex; align-items: center; gap: .25rem; }
     .cal-head h3 { flex: 1; text-align: center; margin: 0; font-size: 1.05rem; }
     .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: .25rem; margin-top: .5rem; }
@@ -249,7 +251,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-    <small id="version">2026-12-17T10:36:15Z</small>
+    <small id="version">2026-12-17T10:43:50Z</small>
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

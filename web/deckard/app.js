@@ -2,7 +2,7 @@
 // days in IndexedDB, stamp and reminder state in localStorage, all keys prefixed "deckard:".
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
-  INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, isDateKey, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
+  INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
   parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, itemMarkdown, itemCsv, itemJson, itemFileName, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
@@ -984,7 +984,7 @@ const CALENDAR_FIRST_MONTH = "1970-01";
  * A month at a time: every day with its card's emoji (and a star if it is starred), today ringed, the card on screen marked. Tap a day to open
  * its card. « and » move a year, ‹ and › a month; it goes back as far as you like and forward to this month, since there is nothing later.
  */
-function renderCalendar() {
+function renderCalendar(/** @type {Set<string> | null} */ lit = null, note = "Tap a day to open its card. Each card shows its own emoji, and ★ marks starred days.") {
   const last = monthOf(state.today);
   const shown = clampMonth(calendarMonth ?? monthOf(state.key), CALENDAR_FIRST_MONTH, last);
   const go = (/** @type {number} */ months) => { calendarMonth = clampMonth(shiftMonth(shown, months), CALENDAR_FIRST_MONTH, last); render(); };
@@ -993,11 +993,12 @@ function renderCalendar() {
   const cell = (/** @type {string | null} */ key) => {
     if (!key) return h("span", { class: "cal-blank" });
     const d = state.days.get(key);
-    const name = fmtDay(key, { weekday: "long", month: "long", day: "numeric", year: "numeric" }) + (d?.starred ? ", starred" : "") + (d?.emoji ? `, ${d.emoji}` : "");
+    const on = !!d && (!lit || lit.has(key)); // lit: it has a card and matches the filter, if there is one
+    const name = fmtDay(key, { weekday: "long", month: "long", day: "numeric", year: "numeric" }) + (on && d?.starred ? ", starred" : "") + (on && d?.emoji ? `, ${d.emoji}` : "") + (lit && on ? ", matches" : "");
     return h("button", {
-      class: `cal-day${key === state.today ? " today" : ""}${key === state.key ? " here" : ""}${d ? " has" : ""}`,
+      class: `cal-day${key === state.today ? " today" : ""}${key === state.key ? " here" : ""}${on ? " has" : ""}`,
       "aria-label": name, "aria-current": key === state.today ? "date" : null, disabled: key > state.today, onclick: () => openDay(key),
-    }, h("span", { class: "n" }, String(Number(key.slice(8)))), d?.emoji && h("span", { class: "e" }, d.emoji), d?.starred && h("span", { class: "s" }, "★"));
+    }, h("span", { class: "n" }, String(Number(key.slice(8)))), on && d?.emoji && h("span", { class: "e" }, d.emoji), on && d?.starred && h("span", { class: "s" }, "★"));
   };
   return h("section", { class: "cal", "aria-label": "Calendar" },
     h("div", { class: "cal-head" },
@@ -1008,7 +1009,7 @@ function renderCalendar() {
     h("div", { class: "cal-grid" },
       ...["S", "M", "T", "W", "T", "F", "S"].map((w) => h("span", { class: "cal-dow", "aria-hidden": "true" }, w)),
       ...monthWeeks(shown).flat().map(cell)),
-    h("p", { class: "muted cal-note" }, "Tap a day to open its card. Each card shows its own emoji, and ★ marks starred days."));
+    h("p", { class: "muted cal-note" }, note));
 }
 
 /** The History tab: a search box and an item picker above the list of days. Typing or picking changes only the part below them, so the keyboard stays up. */
@@ -1027,6 +1028,14 @@ function renderHistory() {
 }
 
 /** The search box and item picker are modes of one area: matches for the words typed, else one item's days, else the list of days and the calendar. */
+/** The row under the search box: the starred-only box (when the plain list is showing) and a Clear link that drops the search, the item and the box. */
+function clearRow(/** @type {boolean} */ withStarred) {
+  const clear = () => { historySearch = ""; historyItem = ""; historyStarredOnly = false; render(); };
+  return h("div", { class: "row hclear" },
+    withStarred ? h("label", { class: "check muted", style: "flex:1" }, h("input", { type: "checkbox", checked: historyStarredOnly, onchange: (/** @type {any} */ e) => { historyStarredOnly = e.target.checked; render(); } }), `★ Starred only (${[...state.days.values()].filter((d) => d.starred).length})`) : h("span", { style: "flex:1" }),
+    h("button", { type: "button", class: "linkbtn", onclick: clear }, "Clear"));
+}
+
 function historyBody() {
   const all = [...state.days.values()].sort((a, b) => (a.id < b.id ? 1 : -1));
   const dayLabel = (/** @type {string} */ id) => `${fmtDay(id, { weekday: "short" })} ${id}`; // "Thu 2026-12-17"
@@ -1034,6 +1043,7 @@ function historyBody() {
     const found = searchCards(all, historySearch);
     const shown = found.slice(0, SEARCH_MAX);
     return [
+      clearRow(false),
       h("p", { class: "muted", role: "status" }, shown.length ? `${found.length > SEARCH_MAX ? `The newest ${SEARCH_MAX} cards` : plural(shown.length, "card")} with every word` : "No card has all of those words."),
       h("div", { class: "list" }, shown.map((r) => h("button", { class: "day found", onclick: () => openDay(r.day.id) },
         h("span", {}, h("span", { class: "emo" }, r.day.emoji ?? ""), dayLabel(r.day.id)),
@@ -1047,12 +1057,15 @@ function historyBody() {
     const doneCount = rows.filter((r) => r.lines.length).length;
     const box = itemType(all, historyItem) === "checkbox";
     const save = (/** @type {string} */ ext, /** @type {string} */ type, /** @type {string} */ text) => download(new File([text], itemFileName(label, ext, Date.now()), { type: `${type};charset=utf-8` }));
+    const lit = new Set(rows.filter((r) => r.lines.length).map((r) => r.date));
     return [
+      clearRow(false),
       h("div", { class: "row" }, h("b", { style: "flex:1" }, `${label}: ${doneCount} of ${plural(rows.length, "day")}`),
         rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("md", "text/markdown", itemMarkdown(label, rows)) }, "MD"),
         rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("csv", "text/csv", itemCsv(label, rows)) }, "CSV"),
         rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("json", "application/json", itemJson(label, rows)) }, "JSON")),
       !rows.length && h("p", { class: "muted" }, "No card has this item yet."),
+      rows.length > 0 && renderCalendar(lit, "Lit days have a value in this item. Tap a day to open its card."),
       h("div", { class: "list" }, rows.map((r) => {
         const done = r.lines.length > 0;
         // A checkbox item is shown as a box, lit up when ticked, with no "Yes" beside it; anything else has a check and its text.
@@ -1063,17 +1076,14 @@ function historyBody() {
     ];
   }
   const days = historyStarredOnly ? all.filter((d) => d.starred) : all;
-  const pick = h("input", { type: "date", id: "goto", max: state.today, value: state.key });
   return [
-    h("label", { class: "check muted" }, h("input", { type: "checkbox", checked: historyStarredOnly, onchange: (/** @type {any} */ e) => { historyStarredOnly = e.target.checked; render(); } }), `★ Starred only (${all.filter((d) => d.starred).length})`),
-    h("div", { class: "row" }, h("label", { for: "goto", class: "muted" }, "Go to date"), pick,
-      h("button", { onclick: () => { if (isDateKey(pick.value) && pick.value <= state.today) openDay(pick.value); } }, "Open")),
+    clearRow(true),
+    renderCalendar(historyStarredOnly ? new Set(days.map((d) => d.id)) : null, historyStarredOnly ? "Lit days are starred. Tap a day to open its card." : undefined),
     h("div", { class: "list" }, days.map((d) => {
       const s = stats(d);
       return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, h("span", { class: "emo" }, d.emoji ?? ""), dayLabel(d.id)), h("span", { class: "muted" }, d.starred && "★ ", `${s.richness.toLocaleString()} · ${plural(s.edits, "edit")} `, requiredText(d), d.meta.stampId && sid(d.meta.stampId)));
     })),
     !days.length && h("p", { class: "muted" }, historyStarredOnly ? "No starred cards yet." : "No cards yet."),
-    renderCalendar(),
   ];
 }
 const updateHistoryBody = () => { const el = document.getElementById("hbody"); if (el) fill(el, ...historyBody()); };
