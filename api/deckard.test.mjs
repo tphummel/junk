@@ -1696,7 +1696,7 @@ test("one item over time: choices, newest first, filled days only, per type, and
   assert.deepEqual(itemChoices([d1, makeDay("2027-01-05", flipped, T0, 0)]).map((c) => c.id), ["f", "d", "a", "b", "c"], "a reordered stamp reorders the picker");
   assert.deepEqual(itemHistory(days, "a", "2027-01-04"), [{ date: "2027-01-04", lines: ["Heroes"], card: true }, { date: "2027-01-03", lines: [], card: true }, { date: "2027-01-02", lines: [], card: true }, { date: "2027-01-01", lines: ["Fade into you"], card: true }], "every day from the first card, newest first, missed days empty");
   assert.deepEqual(itemHistory([d1, d4], "a", "2027-01-05").map((r) => [r.date, r.lines.length, r.card]), [["2027-01-05", 0, false], ["2027-01-04", 1, true], ["2027-01-03", 0, false], ["2027-01-02", 0, false], ["2027-01-01", 1, true]], "days with no card are listed too, through today");
-  assert.deepEqual(itemHistory(days, "c", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["12:00 PM first", "12:00 PM second"], card: true }]);
+  assert.deepEqual(itemHistory(days, "c", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["12:00 PM first", "12:00 PM second"], card: true, times: ["12:00 PM", "12:00 PM"] }], "a multi entry item says which part of each line is its time");
   assert.deepEqual(itemHistory(days, "d", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["Yes"], card: true }]);
   assert.deepEqual(itemHistory(days, "f", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["4"], card: true }]);
   assert.deepEqual(itemHistory(days, "nope", "2027-01-04"), []);

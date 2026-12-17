@@ -1092,19 +1092,23 @@ function valueLines(day, item) {
  * Every day from the first card that has the item through today, newest first. A day with something in the item has its lines; a missed day has none
  * (`card` says whether a card exists for it). Each card's own stamp decides whether the item was on it.
  * @param {Day[]} days @param {string} itemId @param {string} today
- * @returns {{ date: string, lines: string[], card: boolean }[]}
+ * `times` is there for a multi entry item: the time of day that starts each line.
+ * @returns {{ date: string, lines: string[], card: boolean, times?: string[] }[]}
  */
 export function itemHistory(days, itemId, today) {
   const byId = new Map(days.map((d) => [d.id, d]));
   const first = days.filter((d) => allItems(d.stamp).some((i) => i.id === itemId)).map((d) => d.id).sort()[0];
-  /** @type {{ date: string, lines: string[], card: boolean }[]} */
+  /** @type {{ date: string, lines: string[], card: boolean, times?: string[] }[]} */
   const out = [];
   if (!first) return out;
   const last = days.reduce((m, d) => (d.id > m ? d.id : m), today);
   for (let key = last; key >= first; key = addDays(key, -1)) {
     const day = byId.get(key);
     const item = day && allItems(day.stamp).find((i) => i.id === itemId);
-    out.push({ date: key, lines: day && item ? valueLines(day, item) : [], card: !!day });
+    const lines = day && item ? valueLines(day, item) : [];
+    // An entries item also says where each line's time ends, so the page can bold it (the clock text depends on the device's locale).
+    const times = day && item && item.type === "entries" && lines.length ? getValue(day, item).map((/** @type {Entry} */ e) => clock(e.at, e.offset)) : undefined;
+    out.push({ date: key, lines, card: !!day, ...(times && { times }) });
   }
   return out;
 }
