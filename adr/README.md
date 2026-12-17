@@ -21,6 +21,7 @@ How the site (`web/`), API (`api/`) and Docker image projects are built and ship
 2. While a decision still holds, edit the ADR in place, in the same change as the code or skill that depends on it. Supersede it with a new ADR only when you reverse it.
 3. Keep each ADR to about 500 words of Context, Decision, Consequences and Alternatives. Move procedures, templates, limits and recipes to a skill or a README next to the code.
 4. Take the next number, `NNNN-short-name.md`, and add it to the table above.
+5. A project's own decisions go in `web/<name>/adr/` with their own numbering, narrowing these and never overriding them (see [`web/deckard/adr/`](../web/deckard/adr/README.md)).
 
 ## Numbers before 2026-12-07
 

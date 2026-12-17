@@ -137,7 +137,7 @@
     .item { margin: .75rem 0; }
     .item > label, .item > .label { display: block; font-weight: 600; margin-bottom: .25rem; }
     button, select, input, textarea { font: inherit; color: inherit; }
-    input[type=text], input[type=date], textarea, select {
+    input[type=text], input[type=search], input[type=date], textarea, select {
       width: 100%; background: var(--bg); border: 1px solid var(--support); border-radius: .5rem; padding: .5rem;
     }
     textarea { min-height: 5rem; resize: vertical; }
@@ -167,6 +167,10 @@
     .pic-s { display: inline-block; vertical-align: middle; width: auto; max-height: 7rem; margin: .15rem .25rem .15rem 0; }
     .pic-f { float: right; width: auto; max-width: 40%; max-height: 8rem; margin: .15rem 0 .25rem .6rem; }
     .pic-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: .5rem; }
+    #hsearch { margin: .25rem 0 .5rem; -webkit-appearance: none; appearance: none; }
+    .list button.day.found { flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: .15rem; }
+    .list button.day.found .hit { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; font-weight: 400; }
+    mark { background: none; color: var(--primary); font-weight: 700; text-decoration: underline; }
     .copy { cursor: pointer; } .entry time.copy:hover, .item > label.copy:hover { text-decoration: underline dotted; }
     .copied { color: var(--accent); font-weight: 400; font-size: .8rem; }
     .req { gap: .5rem; flex-wrap: wrap; align-items: center; font-size: .85rem; } .req label.check { display: inline-flex; align-items: center; gap: .25rem; font-weight: 400; margin: 0; min-height: 2rem; } .req input[type=radio] { width: 1.1rem; height: 1.1rem; }
@@ -239,7 +243,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-  <small id="version">2026-12-15T08:37:59Z</small> <!-- ADR 0010: refresh on every change to the page -->
+  <small id="version">2026-12-17T09:54:10Z</small> <!-- ADR 0010: refresh on every change to the page -->
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

@@ -981,6 +981,129 @@ export const cardMarkdown = (day) => cardReadable(day, "md");
 /** @param {Day} day */
 export const cardText = (day) => cardReadable(day, "txt");
 
+/* ---------- finding things: search and one item over time (what Deckard does and does not do here is in adr/0001) ---------- */
+
+/** Case and accents folded away, so a search ignores both. @param {string} t */
+const fold = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** The most cards a search lists. */
+export const SEARCH_MAX = 200;
+
+/** The text a card holds that a search looks in: what was written, chosen or entered, each with its item's label. Reference notes, numbers, pictures and checkboxes are not text. @param {Day} day @returns {{ label: string, text: string }[]} */
+function textFields(day) {
+  /** @type {{ label: string, text: string }[]} */
+  const out = [];
+  for (const item of allItems(day.stamp)) {
+    const v = getValue(day, item);
+    const label = item.label || "(untitled)";
+    if (item.type === "line" || item.type === "text" || item.type === "single" || item.type === "pick") { if (v.trim()) out.push({ label, text: v }); }
+    else if (item.type === "multi" || item.type === "tags") { if (v.length) out.push({ label, text: v.join(", ") }); }
+    else if (item.type === "entries") for (const e of v) out.push({ label, text: e.text });
+  }
+  return out;
+}
+
+/**
+ * Cards that contain every word of the query (case and accents ignored), newest first, each with the fields that hold a word and where.
+ * `parts` splits a field's text into pieces, the words found marked, trimmed to about a line around the first one.
+ * @param {Day[]} days @param {string} query
+ * @returns {{ day: Day, hits: { label: string, parts: { text: string, hit: boolean }[] }[], more: number }[]}
+ */
+export function searchCards(days, query) {
+  const words = [...new Set(fold(query).split(/\s+/).filter(Boolean))];
+  if (!words.length) return [];
+  const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  /** @type {ReturnType<typeof searchCards>} */
+  const out = [];
+  for (const day of [...days].sort((a, b) => (a.id < b.id ? 1 : -1))) {
+    const fields = textFields(day).map((f) => ({ ...f, folded: fold(f.text) }));
+    if (!words.every((w) => fields.some((f) => f.folded.includes(w)))) continue;
+    const hits = fields.filter((f) => words.some((w) => f.folded.includes(w)));
+    out.push({
+      day,
+      hits: hits.slice(0, 3).map((f) => {
+        const text = f.text.replace(/\s*\n\s*/g, " ¶ ");
+        const folded = f.folded.replace(/\s*\n\s*/g, " ¶ ");
+        if (folded.length !== text.length) return { label: f.label, parts: [{ text: text.slice(0, 90), hit: false }] }; // the fold changed the length: show it unmarked
+        re.lastIndex = 0;
+        const first = re.exec(folded)?.index ?? 0;
+        const start = Math.max(0, first - 30);
+        const end = Math.min(text.length, start + 90);
+        /** @type {{ text: string, hit: boolean }[]} */
+        const parts = [];
+        let at = start;
+        re.lastIndex = start;
+        for (let m = re.exec(folded); m && m.index < end; m = re.exec(folded)) {
+          if (m[0] === "") { re.lastIndex++; continue; }
+          if (m.index > at) parts.push({ text: text.slice(at, m.index), hit: false });
+          const stop = Math.min(end, m.index + m[0].length);
+          parts.push({ text: text.slice(m.index, stop), hit: true });
+          at = stop;
+        }
+        if (at < end) parts.push({ text: text.slice(at, end), hit: false });
+        if (start > 0) parts[0] = { ...parts[0], text: "…" + parts[0].text };
+        if (end < text.length) parts[parts.length - 1] = { ...parts[parts.length - 1], text: parts[parts.length - 1].text + "…" };
+        return { label: f.label, parts };
+      }),
+      more: Math.max(0, hits.length - 3),
+    });
+    if (out.length === SEARCH_MAX + 1) break; // one past the limit tells the page there are more
+  }
+  return out;
+}
+
+/** The items a card could be reviewed by: every item on any card (reference notes aside), once per id, named as on the newest card that has it, by name. @param {Day[]} days @returns {{ id: string, label: string }[]} */
+export function itemChoices(days) {
+  /** @type {Map<string, string>} */
+  const seen = new Map();
+  for (const day of [...days].sort((a, b) => (a.id < b.id ? 1 : -1))) for (const i of allItems(day.stamp)) if (i.type !== "note" && !seen.has(i.id)) seen.set(i.id, i.label || "(untitled)");
+  return [...seen].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** What one card holds in one item, as lines of text (an entry or roll each), or none when it is empty. @param {Day} day @param {Item} item @returns {string[]} */
+function valueLines(day, item) {
+  const v = getValue(day, item);
+  if (!isFilled(item, v)) return [];
+  switch (item.type) {
+    case "checkbox": return ["Yes"];
+    case "multi": case "tags": return [v.join(", ")];
+    case "entries": return v.map((/** @type {Entry} */ e) => `${clock(e.at, e.offset)} ${e.text}`);
+    case "dice": return [v.map((/** @type {{ n: number }} */ r) => r.n).join(", ")];
+    case "deal": return [v.map((/** @type {{ card: string }} */ r) => cardFace(r.card)).join(" ")];
+    case "counter": return [String(v.length)];
+    case "image": return [`photo, ${Math.round(imageBytes(v.data) / 1024)} KB, ${v.w} × ${v.h}`];
+    default: return [v.trim()];
+  }
+}
+
+/** One item across all cards, newest first, only the days it has something on. @param {Day[]} days @param {string} itemId @returns {{ date: string, lines: string[] }[]} */
+export function itemHistory(days, itemId) {
+  /** @type {{ date: string, lines: string[] }[]} */
+  const out = [];
+  for (const day of [...days].sort((a, b) => (a.id < b.id ? 1 : -1))) {
+    const item = allItems(day.stamp).find((i) => i.id === itemId);
+    const lines = item ? valueLines(day, item) : [];
+    if (lines.length) out.push({ date: day.id, lines });
+  }
+  return out;
+}
+
+/** The item's days as Markdown, newest first. @param {string} label @param {{ date: string, lines: string[] }[]} rows */
+export function itemMarkdown(label, rows) {
+  const quote = (/** @type {string} */ t) => t.split("\n").map((l) => `> ${l}`).join("\n");
+  const body = rows.map((r) => `## ${longDate(r.date)}\n\n${r.lines.length === 1 ? (r.lines[0].includes("\n") ? quote(r.lines[0]) : r.lines[0]) : r.lines.map((l) => `- ${l}`).join("\n")}`);
+  return [`# ${label}`, ...body].join("\n\n") + "\n";
+}
+
+/** The item's days as CSV (date, item, value), newest first; a day's lines share one cell. @param {string} label @param {{ date: string, lines: string[] }[]} rows */
+export function itemCsv(label, rows) {
+  const cell = (/** @type {string} */ t) => `"${t.replace(/"/g, '""')}"`;
+  return ["date,item,value", ...rows.map((r) => `${r.date},${cell(label)},${cell(r.lines.join("\n"))}`)].join("\r\n") + "\r\n";
+}
+
+/** @param {string} label @param {string} ext @param {number} now */
+export const itemFileName = (label, ext, now) => `${APP}-item-${fold(label).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "item"}-${new Date(now).toISOString().slice(0, 10)}.${ext}`;
+
 /** Should the weekly backup banner show? @param {{ hasData: boolean, lastBackupAt: number | null, remindAfter: number | null, now: number }} s */
 export function backupDue({ hasData, lastBackupAt, remindAfter, now }) {
   if (!hasData) return false;
