@@ -1016,7 +1016,8 @@ function textFields(day) {
  * @returns {{ day: Day, hits: { label: string, parts: { text: string, hit: boolean }[] }[], more: number }[]}
  */
 export function searchCards(days, query) {
-  const words = [...new Set(fold(query).split(/\s+/).filter(Boolean))];
+  // Words are matched one by one; a phrase in double quotes is matched as exactly that run of text (case and accents still ignored). A stray quote is ignored.
+  const words = [...new Set([...fold(query).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] ?? m[2].replace(/"/g, "")).trim().replace(/\s+/g, " ")).filter(Boolean))];
   if (!words.length) return [];
   const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
   /** @type {ReturnType<typeof searchCards>} */

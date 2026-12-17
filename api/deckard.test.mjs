@@ -1648,6 +1648,15 @@ test("search: every word, case and accents ignored, single lines, text areas and
   assert.deepEqual(r[1].hits[0].parts.filter((p) => p.hit).map((p) => p.text), ["dentist"], "the word is marked as typed in the card");
   assert.equal(r[0].hits[0].label, "Done");
   assert.deepEqual(searchCards(days, "phone crown").map((x) => x.day.id), ["2027-01-01"], "every word, in any field of the card");
+  assert.deepEqual(searchCards(days, '"the crown"').map((x) => x.day.id), ["2027-01-01"], "a quoted phrase is matched as exactly that run of text");
+  assert.deepEqual(searchCards(days, '"crown the"'), [], "the words in the other order are not the phrase");
+  assert.deepEqual(searchCards(days, '"crown phone"'), [], "both words are there but not next to each other");
+  assert.deepEqual(searchCards(days, '"dentist moved" FRIDAY').map((x) => x.day.id), ["2027-01-02"], "a phrase and a plain word together, all of them required");
+  assert.deepEqual(searchCards(days, '"CAFE AT"').map((x) => x.day.id), ["2027-01-02"], "a phrase still ignores case and accents");
+  assert.deepEqual(searchCards(days, '"the   crown"').map((x) => x.day.id), ["2027-01-01"], "spaces inside the phrase count as one");
+  assert.deepEqual(searchCards(days, '"the crown"')[0].hits[0].parts.filter((p) => p.hit).map((p) => p.text), ["the crown"], "the whole phrase is marked");
+  assert.deepEqual(searchCards(days, '"dentist').map((x) => x.day.id), ["2027-01-02", "2027-01-01"], "a stray quote is ignored");
+  assert.deepEqual(searchCards(days, '""'), [], "an empty phrase searches nothing");
   assert.deepEqual(searchCards(days, "friday phone"), [], "words from two different cards do not match");
   assert.deepEqual(searchCards(days, "CAFE").map((x) => x.day.id), ["2027-01-02"], "accents folded");
   assert.deepEqual(searchCards(days, "  "), [], "blank searches nothing");
