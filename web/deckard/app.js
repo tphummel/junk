@@ -357,7 +357,7 @@ function headline(day, s) {
     day.meta.views > 0 && plural(day.meta.views, "view"),
     taps > 0 && plural(taps, "tap"),
     scrolls > 0 && plural(scrolls, "scroll"),
-    day.meta.timeMs && `${duration(day.meta.timeMs)} on card`,
+    day.meta.timeMs && duration(day.meta.timeMs),
   ].filter(Boolean).join(" · ");
 }
 
