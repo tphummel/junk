@@ -243,6 +243,18 @@ export function describeHold(hand, mask, name) {
 }
 
 /**
+ * Every hand the coach marked wrong, newest first: the cards you were dealt, the hold you made (`held`, a mask),
+ * the hold it wanted (`best`, a mask) and the play names. `mine` is null when your hold is not on the list.
+ * @param {{ id: string, at: number, dealt: number[], held: number,
+ *   coach?: { ok: boolean, best: number, play: string, mine: string | null, alt?: string } | null }[]} hands
+ */
+export function missedHands(hands) {
+  return hands.filter((h) => h.coach && !h.coach.ok).sort((a, b) => b.at - a.at)
+    .map((h) => ({ id: h.id, at: h.at, dealt: h.dealt, held: h.held, best: h.coach.best, play: h.coach.play,
+      mine: h.coach.mine, alt: h.coach.alt ?? null }));
+}
+
+/**
  * What the coach saw across coached hands: how many decisions, how many were right, the longest run of right
  * ones, and which plays were missed most.
  * @param {{ at: number, coach?: { ok: boolean, play: string, mine: string | null } | null }[]} hands
