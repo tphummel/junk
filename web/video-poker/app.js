@@ -1,6 +1,6 @@
 import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
-  handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent,
+  handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent, endIfStale,
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
   startsSession, cardName, heldFromMask,
 } from '/video-poker/game.js';
@@ -482,6 +482,18 @@ document.addEventListener('keydown', (e) => {
   else if (e.key.toLowerCase() === 'd' && !$('main').disabled) { $('main').click(); e.preventDefault(); }
 });
 
+/**
+ * Coming back to the page on a new day, six or more hours after the last hand, ends that session.
+ * Skipped while a hand is in play.
+ */
+function endStaleSession() {
+  const ended = round ? null : endIfStale(sessions, hands, Date.now());
+  if (!ended) return;
+  return commit(() => { sessions = upsertById(sessions, [ended]); }, { records: { sessions: [ended] } });
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') endStaleSession(); });
+addEventListener('pageshow', (e) => { if (e.persisted) endStaleSession(); });
+
 // ---- backup --------------------------------------------------------------------------------
 
 function backupFile() {
@@ -556,4 +568,5 @@ $('replace').addEventListener('click', () => doImport(true));
   if (round) bet = round.bet;
   if (!round && balance() >= MIN_BET && bet > balance()) bet = Math.max(MIN_BET, Math.floor(balance()));
   render();
+  endStaleSession();
 })();

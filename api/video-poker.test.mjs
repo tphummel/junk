@@ -5,7 +5,7 @@ import {
   HANDS, EXPECTED, evaluate, payout, deal, draw, shuffledDeck, heldMask, computeStats, parseBackup,
   mergeById, mergeSessions, activeSession, sessionStats, cardName,
   sessionRows, closeSession, planDeal, endCurrent, shownSession, scopeHands, upsertById, newRound, finishRound,
-  roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA, startsSession,
+  roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA, startsSession, endIfStale,
 } from '../web/video-poker/game.js';
 import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, playInfo } from '../web/video-poker/coach.js';
 
@@ -436,4 +436,38 @@ test('coachStats counts decisions, the longest right run and what was missed', (
   assert.deepEqual(s.misses, [{ play: 'highPair', count: 2 }, { play: 'royal3', count: 1 }]);
   assert.equal(s.accuracy, 50);
   assert.equal(coachStats([]).accuracy, null);
+});
+
+// Local-time helper: these rules compare calendar days on the device, so build times the same way.
+const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime();
+
+test('endIfStale ends a session on a new day after at least six hours, at the last hand', () => {
+  const s = S('a', at(14, 20));
+  const hs = [inSession('h', at(14, 23), 'a')];
+  const ended = endIfStale([s], hs, at(15, 6));
+  assert.equal(ended.id, 'a');
+  assert.equal(ended.endedAt, at(14, 23));
+  assert.equal(ended.updatedAt, at(15, 6));
+});
+
+test('endIfStale does nothing on the same day, even after six hours', () => {
+  const hs = [inSession('h', at(14, 1), 'a')];
+  assert.equal(endIfStale([S('a', at(14, 1))], hs, at(14, 23)), null);
+});
+
+test('endIfStale does nothing on a new day before six hours have passed', () => {
+  const hs = [inSession('h', at(14, 23), 'a')];
+  assert.equal(endIfStale([S('a', at(14, 23))], hs, at(15, 2)), null);
+});
+
+test('endIfStale ends at exactly six hours on a new day', () => {
+  const hs = [inSession('h', at(14, 20), 'a')];
+  assert.ok(endIfStale([S('a', at(14, 20))], hs, at(15, 2)));
+  assert.equal(endIfStale([S('a', at(14, 20))], hs, at(15, 1, 59)), null);
+});
+
+test('endIfStale uses the session start when it has no hands, and ignores ended sessions', () => {
+  assert.ok(endIfStale([S('a', at(14, 8))], [], at(16, 8)));
+  assert.equal(endIfStale([S('a', at(14, 8), at(14, 9))], [], at(16, 8)), null);
+  assert.equal(endIfStale([], [], at(16, 8)), null);
 });
