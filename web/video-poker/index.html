@@ -76,6 +76,14 @@
     input[type=checkbox] { width: 1.25rem; height: 1.25rem; accent-color: var(--primary); }
     #coachNote { margin: 0.25rem 0 0; min-height: 1.5rem; }
     #missed { margin-top: 1rem; }
+    #missedLogBox { margin-top: 1rem; }
+    #missedLogBox summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
+    ol#missedLog { list-style: none; margin: 0; padding: 0; }
+    #missedLog li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    #missedLog li > div:not(.when) { display: grid; grid-template-columns: 6rem 1fr; gap: 0.5rem; }
+    #missedLog .lbl { color: var(--muted); }
+    #missedLog .r { color: var(--red); }
+    #missedLog .when { color: var(--muted); font-size: 0.85rem; }
     dialog { max-width: 36rem; width: calc(100% - 2rem); max-height: 90vh; overflow: auto; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: 0.6rem; padding: 1rem; }
     dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
     dialog h2 { margin: 0; }
@@ -175,6 +183,10 @@
     <thead><tr><th scope="col">Best play you missed</th><th scope="col">Times</th></tr></thead>
     <tbody></tbody>
   </table>
+  <details id="missedLogBox" open hidden>
+    <summary id="missedLogCount"></summary>
+    <ol id="missedLog"></ol>
+  </details>
   <table id="dist">
     <thead><tr><th scope="col">Hand</th><th scope="col">Count</th><th scope="col">Share</th><th scope="col">Expected</th></tr></thead>
     <tbody></tbody>
@@ -239,7 +251,7 @@
     </ul>
   </dialog>
 
-  <small id="version">2026-12-18T14:24:53Z</small>
+  <small id="version">2026-12-18T14:46:13Z</small>
 </main>
 <script type="module" src="/video-poker/app.js"></script>
 <script>
