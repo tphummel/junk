@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildNoise, parseBackup, averageVolume, normalizeSession, mergeSessions, buildBackup, summarize, backupDue, formatDuration, formatClock, dayOf,
+  buildNoise, parseBackup, normalizeSession, mergeSessions, buildBackup, summarize, backupDue, formatDuration, formatClock, dayOf,
 } from '../web/white-noise/logic.js';
 
 const s = (id, time, ms, extra = {}) => ({ id, type: 'brown', time, offset: 0, ms, updatedAt: time + ms, vol: [], ...extra });
@@ -73,11 +73,9 @@ test('duration formats', () => {
   assert.equal(formatClock(3723000), '1:02:03');
 });
 
-test('volume history is cleaned and averaged by time', () => {
+test('volume history is cleaned', () => {
   const clean = normalizeSession(s('a', 1000, 1000, { vol: [[0, 0.5], [400, 2], ['x', 1], [200, 0.1], [600, 0.333]] }));
   assert.deepEqual(clean.vol, [[0, 0.5], [400, 1], [600, 0.33]]);
-  assert.equal(averageVolume(s('a', 1, 1000, { vol: [[0, 0.2], [500, 0.6]] })), 0.4);
-  assert.equal(averageVolume(s('a', 1, 1000)), null);
 });
 
 test('a version 1 backup still imports, with empty volume history', () => {
@@ -87,7 +85,9 @@ test('a version 1 backup still imports, with empty volume history', () => {
   assert.deepEqual(r.sessions[0].vol, []);
 });
 
-test('summarize reports average volume weighted by session length', () => {
-  const r = summarize([s('a', 1, 3000, { vol: [[0, 0.2]] }), s('b', 2, 1000, { vol: [[0, 0.6]] }), s('c', 3, 9000)], 10, 0);
-  assert.ok(Math.abs(r.averageVolume - 0.3) < 1e-9);
+
+test('volume events survive a backup round trip', () => {
+  const list = [s('a', 1000, 9000, { vol: [[0, 0.6], [2500, 0.3], [7000, 0.45]] })];
+  const r = parseBackup(JSON.stringify(buildBackup({ type: 'brown', volume: 0.45, timer: 0 }, list)));
+  assert.deepEqual(r.sessions[0].vol, list[0].vol);
 });

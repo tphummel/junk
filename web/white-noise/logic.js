@@ -108,18 +108,6 @@ export function normalizeVolumeEvents(raw) {
   return out;
 }
 
-/** Time-weighted average volume of one session over its first `ms`, or null with no history. @param {Session} s */
-export function averageVolume(s) {
-  if (!s.vol.length || s.ms <= 0) return null;
-  let sum = 0, span = 0;
-  for (let i = 0; i < s.vol.length; i++) {
-    const from = Math.min(s.vol[i][0], s.ms);
-    const to = i + 1 < s.vol.length ? Math.min(s.vol[i + 1][0], s.ms) : s.ms;
-    sum += s.vol[i][1] * (to - from);
-    span += to - from;
-  }
-  return span ? sum / span : s.vol[s.vol.length - 1][1];
-}
 
 /** Bring an older backup up to the current schema. Add one step per schema bump, so old files always import. @param {any} data */
 export function upgrade(data) {
@@ -195,13 +183,11 @@ export function summarize(sessions, now, nowOffset, days = 14) {
   const today = dayOf(now, nowOffset);
   const byDay = new Map();
   const byType = Object.fromEntries(NOISES.map((n) => [n.id, 0]));
-  let total = 0, longest = 0, week = 0, volSum = 0, volMs = 0;
+  let total = 0, longest = 0, week = 0;
   for (const s of sessions) {
     total += s.ms;
     longest = Math.max(longest, s.ms);
     byType[s.type] += s.ms;
-    const v = averageVolume(s);
-    if (v !== null) { volSum += v * s.ms; volMs += s.ms; }
     const d = dayOf(s.time, s.offset);
     byDay.set(d, (byDay.get(d) || 0) + s.ms);
     if (d > today - 7 && d <= today) week += s.ms;
@@ -212,7 +198,6 @@ export function summarize(sessions, now, nowOffset, days = 14) {
     count: sessions.length, total, longest, week,
     today: byDay.get(today) || 0,
     average: sessions.length ? total / sessions.length : 0,
-    averageVolume: volMs ? volSum / volMs : null,
     byType, days: list,
   };
 }

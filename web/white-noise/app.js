@@ -325,7 +325,7 @@ function renderStats() {
   const s = summarize(list, Date.now(), offsetNow());
   $("totals").innerHTML = dl([
     ["Today", formatDuration(s.today)], ["Last 7 days", formatDuration(s.week)], ["All time", formatDuration(s.total)],
-    ["Sessions", s.count], ...(s.averageVolume === null ? [] : [["Average volume", `${Math.round(s.averageVolume * 100)}%`]]), ["Average session", formatDuration(s.average)], ["Longest session", formatDuration(s.longest)],
+    ["Sessions", s.count], ["Average session", formatDuration(s.average)], ["Longest session", formatDuration(s.longest)],
   ]);
   $("types").innerHTML = dl(NOISES.map((n) => [n.name, formatDuration(s.byType[n.id])]));
   const max = Math.max(...s.days.map((d) => d.ms), 1);
