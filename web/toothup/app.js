@@ -197,9 +197,12 @@ function buildMouth() {
           const a = (k / 16) * SPAN;
           pts.push(`${(100 + side * (82 + d) * Math.sin(a)).toFixed(1)},${(cy + (up ? -1 : 1) * (ry + d) * Math.cos(a)).toFixed(1)}`);
         }
-        const attrs = { points: pts.join(" "), "data-q": q, "data-surface": surface, fill: "none" };
-        mk("polyline", { ...attrs, class: "guide" });
-        mk("polyline", { ...attrs, class: "trace", pathLength: 1 }); // the heavy line drawn along the curve as the step runs down
+        const attrs = { "data-q": q, "data-surface": surface, fill: "none" };
+        mk("polyline", { ...attrs, points: pts.join(" "), class: "guide" });
+        // The heavy line drawn along the curve as the step runs down. Points run front to back; steps 1, 4, 6 and 8 (the upper
+        // right outer, then the inner surface of the other three quadrants) are brushed back to front, so the line is traced in reverse.
+        const backToFront = surface === (q === 0 ? "facial" : "lingual");
+        mk("polyline", { ...attrs, points: (backToFront ? [...pts].reverse() : pts).join(" "), class: "trace", pathLength: 1 });
       }
     }
   };
