@@ -7,7 +7,7 @@ import {
   sessionRows, closeSession, planDeal, endCurrent, shownSession, scopeHands, upsertById, newRound, finishRound,
   roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA, startsSession, endIfStale,
 } from '../web/video-poker/game.js';
-import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, playInfo } from '../web/video-poker/coach.js';
+import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, missedHands, describeHold, playInfo } from '../web/video-poker/coach.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
 const card = (s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]);
@@ -436,6 +436,22 @@ test('coachStats counts decisions, the longest right run and what was missed', (
   assert.deepEqual(s.misses, [{ play: 'highPair', count: 2 }, { play: 'royal3', count: 1 }]);
   assert.equal(s.accuracy, 50);
   assert.equal(coachStats([]).accuracy, null);
+});
+
+test('missedHands lists every wrong hold newest first with what was dealt, held and wanted', () => {
+  const dealt = hand('2c 7d Js Ks Kd');
+  const wrong = judge(dealt, [false, false, true, false, false]);
+  const rec = (id, at, coach) => ({ id, at, dealt, held: 0b00100, ...(coach ? { coach } : {}) });
+  const out = missedHands([
+    rec('old', 1, wrong), rec('right', 2, { ok: true, best: 0b11000, play: 'highPair', mine: 'highPair' }),
+    rec('new', 3, wrong), rec('plain', 4, null), rec('off', 0, { ...wrong, alt: 'lowPair' }),
+  ]);
+  assert.deepEqual(out.map((m) => m.id), ['new', 'old', 'off']);
+  assert.deepEqual(out[0], { id: 'new', at: 3, dealt, held: 0b00100, best: 0b11000, play: 'highPair', mine: 'jOnly', alt: null });
+  assert.equal(out[2].alt, 'lowPair');
+  assert.equal(describeHold(dealt, out[0].held, cardName), 'J♠');
+  assert.equal(describeHold(dealt, out[0].best, cardName), 'K♠ K♦');
+  assert.deepEqual(missedHands([]), []);
 });
 
 // Local-time helper: these rules compare calendar days on the device, so build times the same way.

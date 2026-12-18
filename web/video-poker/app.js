@@ -4,7 +4,7 @@ import {
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
   startsSession, cardName, heldFromMask,
 } from '/video-poker/game.js';
-import { PLAYS, judge, playInfo, coachStats, describeHold } from '/video-poker/coach.js';
+import { PLAYS, judge, playInfo, coachStats, missedHands, describeHold } from '/video-poker/coach.js';
 
 const NAME = 'video-poker';
 const $ = (id) => document.getElementById(id);
@@ -101,6 +101,7 @@ function derived() {
     key, all, shown, inView,
     view: scope === 'all' ? all : computeStats(inView, buyIns),
     coach: coachStats(inView),
+    missed: missedHands(inView),
     rows: sessionRows(sessions, hands),
     open: activeSession(sessions),
   };
@@ -360,6 +361,55 @@ function renderStats() {
   }
 }
 
+/** Cards as colored text, red suits in red, like the recent hands list. */
+function cardsEl(cards) {
+  const box = document.createElement('span');
+  cards.forEach((c, i) => {
+    const sp = document.createElement('span');
+    if (isRed(c)) sp.className = 'r';
+    sp.textContent = cardName(c) + (i < cards.length - 1 ? ' ' : '');
+    box.append(sp);
+  });
+  return box;
+}
+
+/** One line of the missed hands log: a label, the cards, and the play they make. */
+function logLine(label, hand, mask, play) {
+  const row = document.createElement('div');
+  const l = document.createElement('span'); l.className = 'lbl'; l.textContent = label;
+  const cards = hand.filter((_, i) => mask & (1 << i));
+  const v = document.createElement('span');
+  if (cards.length) v.append(cardsEl(cards)); else v.textContent = 'Nothing';
+  if (play) v.append(document.createTextNode(` (${play})`));
+  row.append(l, v);
+  return row;
+}
+
+/** Every hand the coach marked wrong in this view, newest first: what you were dealt, what you held, what to hold. */
+function renderMissedLog() {
+  const { missed } = derived();
+  $('missedLogBox').hidden = missed.length === 0;
+  $('missedLogCount').textContent = `Missed hands, ${missed.length.toLocaleString()}`;
+  const ol = $('missedLog');
+  ol.replaceChildren();
+  for (const m of missed) {
+    const li = document.createElement('li');
+    const t = document.createElement('div');
+    t.className = 'when';
+    t.textContent = when(m.at);
+    const mine = m.mine ? playInfo(m.mine).name : 'not a play on the list';
+    li.append(t, logLine('Dealt', m.dealt, 0b11111), logLine('You held', m.dealt, m.held, mine),
+      logLine('Better hold', m.dealt, m.best, playInfo(m.play).name));
+    if (m.alt) {
+      const note = document.createElement('div');
+      note.className = 'when';
+      note.textContent = `Rare exception: ${playInfo(m.alt).name} is slightly better than the list play.`;
+      li.append(note);
+    }
+    ol.append(li);
+  }
+}
+
 function renderHistory() {
   const ol = $('history');
   ol.replaceChildren();
@@ -414,7 +464,7 @@ function renderBackup() {
 
 function render() {
   renderPay(); renderCards(); renderBets(); renderControls(); renderMessage();
-  renderSessions(); renderStats(); renderHistory(); renderBackup();
+  renderSessions(); renderStats(); renderMissedLog(); renderHistory(); renderBackup();
 }
 
 // ---- play ----------------------------------------------------------------------------------
