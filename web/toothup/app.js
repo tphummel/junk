@@ -199,9 +199,9 @@ function buildMouth() {
         }
         const attrs = { "data-q": q, "data-surface": surface, fill: "none" };
         mk("polyline", { ...attrs, points: pts.join(" "), class: "guide" });
-        // The heavy line drawn along the curve as the step runs down. Points run front to back; the inner (lingual) steps of the
-        // upper left and both lower quadrants are brushed back to front, so the line is traced in reverse.
-        const backToFront = surface === "lingual" && q !== 0;
+        // The heavy line drawn along the curve as the step runs down. Points run front to back; steps 1, 4, 6 and 8 (the upper
+        // right outer, then the inner surface of the other three quadrants) are brushed back to front, so the line is traced in reverse.
+        const backToFront = surface === (q === 0 ? "facial" : "lingual");
         mk("polyline", { ...attrs, points: (backToFront ? [...pts].reverse() : pts).join(" "), class: "trace", pathLength: 1 });
       }
     }
