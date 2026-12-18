@@ -201,7 +201,7 @@ test("every page's copy of browser-data.js is current (run skill/browser-data/sc
   const { stale, problems } = syncCopies({ check: true });
   assert.deepEqual(problems, []);
   assert.deepEqual(stale, []);
-  assert.equal(COPIES.length, 7);
+  assert.equal(COPIES.length, 8);
 });
 
 test("each page uses its own prefix for the device keys", () => {
@@ -213,6 +213,7 @@ test("each page uses its own prefix for the device keys", () => {
     "monopoly-asset-manager/index.html": "const DEVICE_PREFIX = 'monopoly-asset-manager:'",
     "rps/index.html": "const PREFIX = 'rps:'",
     "tetris/src/main.js": 'loadDevice(storage, "tetris:")',
+    "square-tetromino-fidget/app.js": 'const PREFIX = APP + ":"',
   };
   for (const [path, text] of Object.entries(uses)) assert.ok(readFileSync(new URL(`../web/${path}`, import.meta.url), "utf8").includes(text), `${path} should contain ${text}`);
 });

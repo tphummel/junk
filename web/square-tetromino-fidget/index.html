@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>square tetromino fidget</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #D22D98 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #D22D98;
+      --support: #A15F89;
+      --accent:  #43861D;
+      --bg: #FFFFFF;
+      --text: #111111;
+      --rule: #C9C2C6;
+      /* tetromino colors: fills only, each cell also carries its letter */
+      --t-I: #4cc3d9; --t-O: #e6c63a; --t-T: #a65fc9; --t-S: #5cb85c; --t-Z: #e0584f; --t-J: #4f79d9; --t-L: #e8914a;
+      --piece-text: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #D63DA0;
+        --support: #A76890;
+        --accent:  #68D22D;
+        --bg: #111111;
+        --text: #EEEEEE;
+        --rule: #3a3438;
+        --t-I: #2a9fb5; --t-O: #b89b17; --t-T: #8a45ad; --t-S: #3d963d; --t-Z: #c2403a; --t-J: #3a5fbd; --t-L: #c9712c;
+        --piece-text: #ffffff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 56rem; padding: 1.25rem 1rem 3rem; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    h1, h2, h3, a { color: var(--primary); }
+    h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+    h2 { font-size: 1.15rem; margin: 2rem 0 .5rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+    h3 { font-size: 1rem; margin: 1rem 0 .4rem; }
+    button, select, input { font: inherit; }
+    button { cursor: pointer; }
+    .act { background: var(--primary); color: #fff; border: 0; padding: .45rem .9rem; border-radius: .25rem; }
+    .act[disabled] { opacity: .45; cursor: default; }
+    .quiet { background: none; color: var(--primary); border: 1px solid var(--support); padding: .4rem .8rem; border-radius: .25rem; }
+    .quiet[disabled] { opacity: .45; cursor: default; }
+    .muted { color: var(--support); }
+    .t-I { fill: var(--t-I); background-color: var(--t-I); } .t-O { fill: var(--t-O); background-color: var(--t-O); }
+    .t-T { fill: var(--t-T); background-color: var(--t-T); } .t-S { fill: var(--t-S); background-color: var(--t-S); }
+    .t-Z { fill: var(--t-Z); background-color: var(--t-Z); } .t-J { fill: var(--t-J); background-color: var(--t-J); }
+    .t-L { fill: var(--t-L); background-color: var(--t-L); }
+
+    .play { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; margin-top: 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(4, 4.5rem); grid-template-rows: repeat(4, 4.5rem); outline: 2px solid var(--support); }
+    /* A finished square is outlined gold (mono) or silver (multi), as in the full Tetris game: this is the state the page reports. */
+    .grid.mono { outline: 5px solid #d4a017; }
+    .grid.multi { outline: 5px solid #9aa3ab; }
+    .cell { border: 3px solid var(--bg); border-radius: 0; padding: 0; color: var(--piece-text); font-weight: 700; }
+    .cell:not([class*="t-"]) { background: color-mix(in srgb, var(--support) 12%, transparent); }
+    .cell.ghost { opacity: .5; }
+    .cell:focus-visible, .piece:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .side { min-width: 12rem; flex: 1; }
+    .palette { display: grid; grid-template-columns: repeat(4, 4rem); gap: .4rem; margin-bottom: .75rem; }
+    .piece { width: 4rem; height: 4rem; padding: .3rem; background: none; border: 1px solid var(--rule); border-radius: .25rem; }
+    .piece.on { border: 2px solid var(--primary); }
+    .piece svg { width: 100%; height: 100%; display: block; }
+    .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
+    #status { min-height: 1.5rem; margin: .75rem 0 0; }
+
+    .sheet { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(3.4rem, 1fr)); gap: .6rem; }
+    .sheet li { aspect-ratio: 1; }
+    .sheet svg { width: 100%; height: 100%; display: block; }
+    .sheet line { stroke: var(--text); stroke-width: .12; stroke-linecap: square; }
+    .sheet .todo { fill: none; }
+    .sheet li:not(.got) line { stroke: var(--rule); }
+    .sheet li:not(.got) { opacity: .8; }
+    fieldset { border: 0; padding: 0; margin: .5rem 0; display: flex; gap: 1rem; flex-wrap: wrap; }
+    ol#log { list-style: none; padding: 0; margin: .5rem 0; }
+    #log li { padding: .15rem 0; border-bottom: 1px solid var(--rule); }
+    #log time { color: var(--support); font-variant-numeric: tabular-nums; margin-right: .5rem; }
+    .banner { border-left: 4px solid var(--accent); padding: .25rem .75rem; margin: 1rem 0; }
+    dialog { background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .25rem; }
+    #version { display: block; margin-top: 2rem; color: var(--support); }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/square-tetromino-fidget/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/square-tetromino-fidget/apple-touch-icon.png">
+  <link rel="manifest" href="/square-tetromino-fidget/manifest.webmanifest">
+</head>
+<body>
+  <h1>🟪 square tetromino fidget</h1>
+  <p>Fill the four by four grid with four tetrominoes to make a perfect square. <span class="muted">Four of the same piece is a mono square; a mix is a multi square.</span></p>
+
+  <div class="banner" id="banner" hidden>
+    <span id="banner-text">Your moves have not been backed up this week.</span>
+    <button class="quiet" id="banner-export" type="button">Export</button>
+    <button class="quiet" id="banner-later" type="button">Remind me tomorrow</button>
+  </div>
+
+  <section class="play" aria-label="Grid">
+    <div>
+      <div class="grid" id="grid" role="group" aria-label="Four by four grid"></div>
+      <p id="count" class="muted"></p>
+    </div>
+    <div class="side">
+      <div class="palette" id="palette" role="group" aria-label="Pieces"></div>
+      <div class="row">
+        <button class="act" id="rotate" type="button">Rotate</button>
+        <button class="quiet" id="clear" type="button">Clear grid</button>
+      </div>
+      <p class="muted">Keys: R rotates, 1 to 7 pick a piece. Tap a placed piece to pick it up.</p>
+      <p id="status" role="status" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <h2>Checklist</h2>
+  <p id="total"></p>
+  <fieldset>
+    <legend class="muted">Show</legend>
+    <label><input type="radio" name="filter" value="all" checked> All</label>
+    <label><input type="radio" name="filter" value="done"> Made</label>
+    <label><input type="radio" name="filter" value="todo"> Not yet made</label>
+  </fieldset>
+  <div id="checklist"></div>
+
+  <h2>Moves</h2>
+  <p id="log-count" class="muted"></p>
+  <p id="log-empty">No moves yet. Pick a piece and tap the grid.</p>
+  <ol id="log"></ol>
+  <button class="quiet" id="log-more" type="button" hidden></button>
+
+  <h2>Backup</h2>
+  <p>Moves and the checklist stay on this device.</p>
+  <div class="row">
+    <button class="act" id="export" type="button">Export</button>
+    <label class="quiet" style="cursor:pointer">Import <input type="file" id="import-file" accept="application/json,.json" hidden></label>
+  </div>
+  <p id="last-backup" class="muted"></p>
+  <div class="row">
+    <label>This device <input id="device-label" maxlength="40" autocomplete="off"></label>
+    <span class="muted">code <span id="device-code"></span></span>
+  </div>
+
+  <dialog id="import-dialog">
+    <form method="dialog">
+      <p id="import-text"></p>
+      <p>Merge adds new moves and keeps what you have. Replace deletes the moves on this device first.</p>
+      <div class="row">
+        <button class="act" id="import-merge" value="merge">Merge</button>
+        <button class="quiet" id="import-replace" value="replace">Replace</button>
+        <button class="quiet" id="import-cancel" value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <small id="version">2026-12-18T22:02:08Z</small>
+  <script type="module" src="/square-tetromino-fidget/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/square-tetromino-fidget/sw.js', { scope: '/square-tetromino-fidget/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
