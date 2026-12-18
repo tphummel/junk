@@ -302,6 +302,22 @@ export function endCurrent(sessions, hands, now) {
   return cur ? closeSession(cur, lastActivity(cur, hands), now) : null;
 }
 
+/** True when both times fall on the same calendar day on this device. */
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+
+/**
+ * The open session ended at its last hand, if the player has come back on a new calendar day and
+ * at least SESSION_GAP has passed since then. Returns null when there is nothing to end.
+ * Meant for when the page returns to the foreground; the caller skips it while a hand is in play.
+ */
+export function endIfStale(sessions, hands, now) {
+  const cur = activeSession(sessions);
+  if (!cur) return null;
+  const lastAt = lastActivity(cur, hands);
+  if (now - lastAt < SESSION_GAP || sameDay(lastAt, now)) return null;
+  return closeSession(cur, lastAt, now);
+}
+
 /** The session the stats show: the one picked, else the open one, else the latest, else none. */
 export function shownSession(sessions, pickedId) {
   return sessions.find((x) => x.id === pickedId) || activeSession(sessions)
