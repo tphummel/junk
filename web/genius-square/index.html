@@ -15,10 +15,11 @@
       --accent:  #6E7E1B;
       --bg: #FFFFFF;
       --surface: #F6EFF8;
-      --line: #D9C8DE;
+      --line: #8E7D94;
       --text: #1A121C;
       --muted: #6A5870;
       --block: #1A121C;
+      --on-primary: #FFFFFF;
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -27,10 +28,11 @@
         --accent:  #B8D22D;
         --bg: #111111;
         --surface: #1D161F;
-        --line: #3C2F40;
+        --line: #7A6A80;
         --text: #F3EEF4;
         --muted: #B6A5BB;
-        --block: #5E4D63;
+        --block: #7C6A82;
+        --on-primary: #000000;
       }
     }
     * { box-sizing: border-box; }
@@ -80,7 +82,7 @@
 
     .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
     .actions button { font: inherit; min-height: 2.75rem; padding: 0.5rem 0.7rem; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
-    .actions button.main { background: var(--primary); border-color: var(--primary); color: #000; }
+    .actions button.main { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
     .actions button:disabled { opacity: 0.4; cursor: default; }
     small#version { display: block; margin-top: 2rem; color: var(--muted); }
   </style>
@@ -117,7 +119,7 @@
       <button type="button" id="reveal">Show solution</button>
     </div>
 
-    <small id="version">2026-12-18T21:30:19Z</small>
+    <small id="version">2026-12-18T21:53:59Z</small>
   </div>
   <script type="module" src="/genius-square/app.js"></script>
   <script>
