@@ -385,14 +385,17 @@ function logLine(label, hand, mask, play) {
   return row;
 }
 
-/** Every hand the coach marked wrong in this view, newest first: what you were dealt, what you held, what to hold. */
+/** The latest hands the coach marked wrong in this view: what you were dealt, what you held, what to hold. Capped because every change redraws the page. */
+const MISSED_SHOWN = 25;
 function renderMissedLog() {
   const { missed } = derived();
   $('missedLogBox').hidden = missed.length === 0;
-  $('missedLogCount').textContent = `Missed hands, ${missed.length.toLocaleString()}`;
+  $('missedLogCount').textContent = missed.length > MISSED_SHOWN
+    ? `Missed hands, latest ${MISSED_SHOWN} of ${missed.length.toLocaleString()}`
+    : `Missed hands, ${missed.length.toLocaleString()}`;
   const ol = $('missedLog');
   ol.replaceChildren();
-  for (const m of missed) {
+  for (const m of missed.slice(0, MISSED_SHOWN)) {
     const li = document.createElement('li');
     const t = document.createElement('div');
     t.className = 'when';
