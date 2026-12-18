@@ -7,6 +7,7 @@ const PRECACHE = [
   '/genius-square/',
   '/genius-square/app.js',
   '/genius-square/game.js',
+  '/genius-square/puzzles.js',
   '/genius-square/manifest.webmanifest',
   '/genius-square/icon.svg',
   '/genius-square/icon-192.png',

@@ -1,4 +1,5 @@
-import { PIECES, SIZE, cellName, daySeed, flip, mulberry32, parseCell, roll, rotate, solve } from "./game.js";
+import { PIECES, SIZE, cellName, orientations, parseCell, roll, solve } from "./game.js";
+import { blockedFor, puzzleNumber } from "./puzzles.js";
 
 /** @typedef {[number, number]} Cell */
 
@@ -7,23 +8,85 @@ const boardEl = $("board");
 const trayEl = $("tray");
 const statusEl = $("status");
 const timerEl = $("timer");
-const rollEl = $("roll");
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const GAP = 3;
+const LIFT = 72; // a finger hides the piece it drags, so the piece rides above it
+const DRAG_START = 8;
+const DOUBLE_TAP_MS = 350;
+
+/** Each piece cycles through every distinct rotation and mirror image as it is tapped. */
+const spins = new Map(PIECES.map((p) => [p.id, orientations(/** @type {Cell[]} */ (p.cells))]));
+const spinAt = new Map(PIECES.map((p) => [p.id, 0]));
+/** @type {Map<string, Cell[]>} piece id to the squares it covers on the board */
+let placed = new Map();
 /** @type {string[]} */ let blocked = [];
-/** @type {Map<string, Cell[]>} */ let placed = new Map();
-/** @type {Map<string, Cell[]>} */ const shapes = new Map(PIECES.map((p) => [p.id, /** @type {Cell[]} */ (p.cells)]));
-/** @type {string | null} */ let selected = null;
-/** @type {Cell | null} */ let hover = null;
+/** @type {Date} */ let when = new Date();
 let startedAt = 0;
 let elapsed = 0;
 /** @type {ReturnType<typeof setInterval> | null} */ let ticker = null;
 let finished = false;
-let label = "";
 
+const shapeOf = (id) => /** @type {Cell[]} */ (spins.get(id))[/** @type {number} */ (spinAt.get(id))];
 const fmt = (ms) => {
   const s = Math.floor(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
+const say = (text) => (statusEl.textContent = text);
+const inside = ([r, c]) => r >= 0 && c >= 0 && r < SIZE && c < SIZE;
+
+// Board and tray are built once so a drag never loses the element under the finger.
+const cellEls = new Map();
+boardEl.innerHTML = "<span></span>" + Array.from({ length: SIZE }, (_, c) => `<span class="axis">${c + 1}</span>`).join("");
+for (let r = 0; r < SIZE; r++) {
+  boardEl.insertAdjacentHTML("beforeend", `<span class="axis">${String.fromCharCode(65 + r)}</span>`);
+  for (let c = 0; c < SIZE; c++) {
+    const el = document.createElement("div");
+    el.className = "cell";
+    el.dataset.cell = cellName([r, c]);
+    boardEl.append(el);
+    cellEls.set(el.dataset.cell, el);
+  }
+}
+const tileEls = new Map();
+for (const p of PIECES) {
+  const el = document.createElement("div");
+  el.className = "piece";
+  el.dataset.id = p.id;
+  el.dataset.piece = p.id;
+  el.setAttribute("aria-label", p.name);
+  trayEl.append(el);
+  tileEls.set(p.id, el);
+  drawTile(p.id);
+}
+
+/** Draw a piece's current orientation in its tray tile. */
+function drawTile(id) {
+  const shape = shapeOf(id);
+  const rows = Math.max(...shape.map((c) => c[0])) + 1;
+  const cols = Math.max(...shape.map((c) => c[1])) + 1;
+  const on = new Set(shape.map(([r, c]) => `${r},${c}`));
+  let html = `<span class="mini" style="grid-template-columns:repeat(${cols},1fr)">`;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) html += `<i${on.has(`${r},${c}`) ? "" : ' class="gap"'}></i>`;
+  /** @type {HTMLElement} */ (tileEls.get(id)).innerHTML = html + "</span>";
+}
+
+/** Colour the squares: blocked, placed pieces, and the preview of a drag in progress. @param {{ cells: Cell[], ok: boolean } | null} [preview] */
+function paint(preview = null) {
+  const owner = new Map();
+  for (const name of blocked) owner.set(name, "blocked");
+  for (const [id, cells] of placed) for (const c of cells) owner.set(cellName(c), id);
+  const ghost = new Set(preview ? preview.cells.filter(inside).map(cellName) : []);
+  for (const [name, el] of cellEls) {
+    const o = owner.get(name);
+    el.className = "cell" + (o === "blocked" ? " blocked" : o ? " filled" : ghost.has(name) ? (preview?.ok ? " ghost" : " nofit") : "");
+    if (o && o !== "blocked") el.dataset.piece = o;
+    else delete el.dataset.piece;
+    el.dataset.owner = o && o !== "blocked" ? o : "";
+  }
+  for (const [id, el] of tileEls) el.classList.toggle("down", placed.has(id));
+  $("count").textContent = `${placed.size} of ${PIECES.length} placed`;
+}
 
 function stopTimer() {
   if (ticker) clearInterval(ticker);
@@ -39,194 +102,179 @@ function startTimer() {
   }, 500);
 }
 
-function newGame(squares, name) {
-  blocked = squares;
-  label = name;
-  clearBoard();
-  rollEl.textContent = `${name}: blocked ${squares.join(", ")}`;
-  say(`${name}. Pick a piece, then tap a square.`);
-}
-
-function clearBoard() {
+function reset() {
   stopTimer();
   placed = new Map();
-  for (const p of PIECES) shapes.set(p.id, /** @type {Cell[]} */ (p.cells));
-  selected = null;
-  hover = null;
   elapsed = 0;
   finished = false;
   timerEl.textContent = "0:00";
-  render();
+  paint();
 }
 
-function say(text) {
-  statusEl.textContent = text;
+/** Load the puzzle for a calendar day. @param {Date} date */
+function showDay(date) {
+  when = date;
+  const n = puzzleNumber(date.getMonth() + 1, date.getDate());
+  blocked = blockedFor(n);
+  $("day").textContent = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+  $("num").textContent = `Puzzle ${n} of 366`;
+  reset();
+  say("Drag the pieces onto the board.");
 }
 
-/** Where the selected piece would land with its first cell on the given square. */
-function footprint(id, at) {
-  const shape = /** @type {Cell[]} */ (shapes.get(id));
-  const dr = at[0] - shape[0][0];
-  const dc = at[1] - shape[0][1];
-  return shape.map(([r, c]) => /** @type {Cell} */ ([r + dr, c + dc]));
+function showRandom() {
+  blocked = roll();
+  $("day").textContent = "Random roll";
+  $("num").textContent = `Blocked ${blocked.join(" ")}`;
+  reset();
+  say("Drag the pieces onto the board.");
 }
 
-function occupied() {
-  const map = new Map();
-  for (const name of blocked) map.set(name, "blocked");
-  for (const [id, cells] of placed) for (const c of cells) map.set(cellName(c), id);
-  return map;
+/** Step to the neighbouring day. Years are leap years here so Feb 29 is part of the loop. @param {number} by */
+function step(by) {
+  const next = new Date(2024, when.getMonth(), when.getDate() + by);
+  showDay(next);
 }
 
-function fits(cells, map) {
-  return cells.every(([r, c]) => r >= 0 && c >= 0 && r < SIZE && c < SIZE && !map.has(cellName([r, c])));
-}
+// Dragging. Tap a tray piece to turn it; drag a piece to the board; double-tap a placed piece to send it back.
+/** @type {{ id: string, from: "tray" | "board", old: Cell[] | null, x: number, y: number, moved: boolean, ghost: HTMLElement | null, pitch: number, spot: { cells: Cell[], ok: boolean } | null } | null} */
+let drag = null;
+let lastTap = { id: "", at: 0 };
 
-function render() {
-  const map = occupied();
-  const ghost = selected && hover && !placed.has(selected) ? footprint(selected, hover) : null;
-  const ghostOk = ghost ? fits(ghost, map) : false;
-  const ghostNames = new Set(ghost ? ghost.filter(([r, c]) => r >= 0 && c >= 0 && r < SIZE && c < SIZE).map(cellName) : []);
+addEventListener("pointerdown", (e) => {
+  if (drag || !(e.target instanceof Element)) return;
+  const tile = e.target.closest(".piece");
+  const cell = e.target.closest(".cell.filled");
+  const id = tile instanceof HTMLElement && !tile.classList.contains("down") ? tile.dataset.id : cell instanceof HTMLElement ? cell.dataset.owner : "";
+  if (!id) return;
+  e.preventDefault();
+  drag = { id, from: tile ? "tray" : "board", old: placed.get(id) ?? null, x: e.clientX, y: e.clientY, moved: false, ghost: null, pitch: 0, spot: null };
+});
 
-  const parts = ['<span></span>'];
-  for (let c = 0; c < SIZE; c++) parts.push(`<span class="axis">${c + 1}</span>`);
-  for (let r = 0; r < SIZE; r++) {
-    parts.push(`<span class="axis">${String.fromCharCode(65 + r)}</span>`);
-    for (let c = 0; c < SIZE; c++) {
-      const name = cellName([r, c]);
-      const owner = map.get(name);
-      const cls = ["cell"];
-      let text = "empty";
-      if (owner === "blocked") {
-        cls.push("blocked");
-        text = "blocked";
-      } else if (owner) {
-        cls.push("filled");
-        text = PIECES.find((p) => p.id === owner)?.name ?? "piece";
-      } else if (ghostNames.has(name)) {
-        cls.push(ghostOk ? "ghost" : "nofit");
-      }
-      const style = owner && owner !== "blocked" ? ` data-piece="${owner}"` : "";
-      parts.push(`<button type="button" class="${cls.join(" ")}"${style} data-cell="${name}" aria-label="${name}, ${text}"></button>`);
+addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  if (!drag.moved) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < DRAG_START) return;
+    liftPiece(drag);
+  }
+  moveGhost(drag, e);
+});
+
+addEventListener("pointerup", (e) => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  if (!d.moved) return tap(d);
+  d.ghost?.remove();
+  trayEl.classList.remove("dragging");
+  if (d.spot?.ok) {
+    placed.set(d.id, d.spot.cells);
+    startTimer();
+    if (placed.size === PIECES.length) {
+      stopTimer();
+      finished = true;
+      elapsed = Date.now() - startedAt;
+      timerEl.textContent = fmt(elapsed);
+      say(`Solved in ${fmt(elapsed)}.`);
+    } else {
+      say(`${PIECES.length - placed.size} left.`);
     }
-  }
-  boardEl.innerHTML = parts.join("");
-
-  trayEl.innerHTML = PIECES.map((p) => {
-    const shape = /** @type {Cell[]} */ (shapes.get(p.id));
-    const rows = Math.max(...shape.map((c) => c[0])) + 1;
-    const cols = Math.max(...shape.map((c) => c[1])) + 1;
-    const on = new Set(shape.map(([r, c]) => `${r},${c}`));
-    let cells = "";
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cells += `<i${on.has(`${r},${c}`) ? "" : ' class="gap"'}></i>`;
-    const cls = ["piece"];
-    if (selected === p.id) cls.push("selected");
-    if (placed.has(p.id)) cls.push("down");
-    return `<button type="button" class="${cls.join(" ")}" data-piece="${p.id}" data-id="${p.id}" aria-pressed="${selected === p.id}" aria-label="${p.name}${placed.has(p.id) ? ", on the board" : ""}"><span class="mini" style="grid-template-columns:repeat(${cols},1fr)">${cells}</span></button>`;
-  }).join("");
-
-  const n = placed.size;
-  $("count").textContent = `${n} of ${PIECES.length} pieces placed`;
-  $("rotate").toggleAttribute("disabled", !selected);
-  $("flip").toggleAttribute("disabled", !selected);
-}
-
-function select(id) {
-  if (placed.has(id)) {
-    placed.delete(id);
-    finished = false;
-  }
-  selected = id;
-  say(`${PIECES.find((p) => p.id === id)?.name} selected. Tap a square to put its first square there.`);
-  render();
-}
-
-function tryPlace(name) {
-  const at = parseCell(name);
-  if (!selected) {
-    // Tapping a placed piece picks it back up.
-    const owner = occupied().get(name);
-    if (owner && owner !== "blocked") select(owner);
-    else say("Pick a piece first.");
-    return;
-  }
-  const cells = footprint(selected, at);
-  if (!fits(cells, occupied())) {
-    say("That piece doesn't fit there.");
-    return;
-  }
-  placed.set(selected, cells);
-  selected = null;
-  startTimer();
-  if (placed.size === PIECES.length) {
-    stopTimer();
-    finished = true;
-    elapsed = Date.now() - startedAt;
-    timerEl.textContent = fmt(elapsed);
-    say(`Solved in ${fmt(elapsed)}.`);
+  } else if (d.old) {
+    placed.set(d.id, d.old); // dropped nowhere useful: back where it was
   } else {
-    say(`${PIECES.length - placed.size} pieces left.`);
+    say("That piece doesn't fit there.");
   }
-  render();
+  paint();
+});
+
+addEventListener("pointercancel", () => {
+  if (!drag) return;
+  drag.ghost?.remove();
+  if (drag.moved && drag.old) placed.set(drag.id, drag.old);
+  drag = null;
+  trayEl.classList.remove("dragging");
+  paint();
+});
+
+/** @param {NonNullable<typeof drag>} d */
+function liftPiece(d) {
+  d.moved = true;
+  finished = false;
+  const first = /** @type {HTMLElement} */ (cellEls.get("A1"));
+  d.pitch = first.getBoundingClientRect().width + GAP;
+  if (d.from === "board") placed.delete(d.id);
+  paint();
+  trayEl.classList.add("dragging");
+  const shape = shapeOf(d.id);
+  const rows = Math.max(...shape.map((c) => c[0])) + 1;
+  const cols = Math.max(...shape.map((c) => c[1])) + 1;
+  const g = document.createElement("div");
+  g.className = "flying";
+  g.dataset.piece = d.id;
+  g.style.cssText = `width:${cols * d.pitch - GAP}px;height:${rows * d.pitch - GAP}px;grid-template-columns:repeat(${cols},1fr);grid-template-rows:repeat(${rows},1fr)`;
+  const on = new Set(shape.map(([r, c]) => `${r},${c}`));
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) g.insertAdjacentHTML("beforeend", `<i${on.has(`${r},${c}`) ? "" : ' class="gap"'}></i>`);
+  document.body.append(g);
+  d.ghost = g;
 }
 
-function turn(kind) {
-  if (!selected) return;
-  const cur = /** @type {Cell[]} */ (shapes.get(selected));
-  shapes.set(selected, kind === "rotate" ? rotate(cur) : flip(cur));
-  render();
+/** @param {NonNullable<typeof drag>} d @param {PointerEvent} e */
+function moveGhost(d, e) {
+  const g = /** @type {HTMLElement} */ (d.ghost);
+  const w = g.offsetWidth;
+  const h = g.offsetHeight;
+  const lift = e.pointerType === "mouse" ? 0 : LIFT;
+  const left = e.clientX - w / 2;
+  const top = e.clientY - h / 2 - lift;
+  g.style.transform = `translate(${left}px, ${top}px)`;
+  // The square under the piece's top-left corner is where it will land.
+  const a1 = /** @type {HTMLElement} */ (cellEls.get("A1")).getBoundingClientRect();
+  const col = Math.round((left - a1.left) / d.pitch);
+  const row = Math.round((top - a1.top) / d.pitch);
+  const cells = shapeOf(d.id).map(([r, c]) => /** @type {Cell} */ ([r + row, c + col]));
+  const taken = new Set(blocked);
+  for (const [id, cs] of placed) if (id !== d.id) for (const c of cs) taken.add(cellName(c));
+  const ok = cells.every((c) => inside(c) && !taken.has(cellName(c)));
+  d.spot = { cells, ok };
+  paint(d.spot);
 }
 
-boardEl.addEventListener("click", (e) => {
-  const el = /** @type {HTMLElement} */ (e.target).closest("[data-cell]");
-  if (el instanceof HTMLElement) tryPlace(/** @type {string} */ (el.dataset.cell));
-});
-boardEl.addEventListener("pointerover", (e) => {
-  const el = /** @type {HTMLElement} */ (e.target).closest("[data-cell]");
-  if (!(el instanceof HTMLElement) || !selected || e.pointerType === "touch") return;
-  const at = parseCell(/** @type {string} */ (el.dataset.cell));
-  if (hover && hover[0] === at[0] && hover[1] === at[1]) return;
-  hover = at;
-  render();
-});
-boardEl.addEventListener("pointerleave", () => {
-  if (!hover) return;
-  hover = null;
-  render();
-});
-trayEl.addEventListener("click", (e) => {
-  const el = /** @type {HTMLElement} */ (e.target).closest("[data-id]");
-  if (el instanceof HTMLElement) select(/** @type {string} */ (el.dataset.id));
-});
-$("rotate").addEventListener("click", () => turn("rotate"));
-$("flip").addEventListener("click", () => turn("flip"));
-$("new").addEventListener("click", () => newGame(roll(), "New roll"));
-$("daily").addEventListener("click", () => {
-  const day = new Date().toLocaleDateString("sv");
-  newGame(roll(mulberry32(daySeed(day))), `Today's roll`);
-});
+/** A press that did not move. @param {NonNullable<typeof drag>} d */
+function tap(d) {
+  if (d.from === "tray") {
+    const list = /** @type {Cell[][]} */ (spins.get(d.id));
+    spinAt.set(d.id, ((spinAt.get(d.id) ?? 0) + 1) % list.length);
+    drawTile(d.id);
+    return;
+  }
+  const now = Date.now();
+  if (lastTap.id === d.id && now - lastTap.at < DOUBLE_TAP_MS) {
+    placed.delete(d.id);
+    finished = false;
+    lastTap = { id: "", at: 0 };
+    paint();
+    say("Back in the tray.");
+  } else {
+    lastTap = { id: d.id, at: now };
+  }
+}
+
+$("prev").addEventListener("click", () => step(-1));
+$("next").addEventListener("click", () => step(1));
+$("today").addEventListener("click", () => showDay(new Date()));
+$("random").addEventListener("click", showRandom);
 $("clear").addEventListener("click", () => {
-  clearBoard();
-  say("Board cleared.");
+  reset();
+  say("All pieces are back in the tray.");
 });
 $("reveal").addEventListener("click", () => {
   const answer = solve(blocked);
   if (!answer) return;
   stopTimer();
   placed = new Map(answer.map((p) => [p.id, p.cells]));
-  selected = null;
   finished = true;
+  paint();
   say("Solution shown. Clear the board to try again.");
-  render();
-});
-addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || /** @type {HTMLElement} */ (e.target).tagName === "INPUT") return;
-  if (e.key === "r" || e.key === "R") turn("rotate");
-  if (e.key === "f" || e.key === "F") turn("flip");
-  if (e.key === "Escape" && selected) {
-    selected = null;
-    render();
-  }
 });
 
-newGame(roll(), "New roll");
+showDay(new Date());
