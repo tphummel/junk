@@ -2,10 +2,12 @@
 // No DOM or storage access, so the same file is imported by the page and by api/white-noise.test.mjs.
 
 export const APP = "white-noise";
-export const SCHEMA = 1;
+export const SCHEMA = 2;
+export const MAX_VOLUME_EVENTS = 500;
 export const DAY = 86400000;
 
-/** @typedef {{ id: string, type: string, time: number, offset: number, ms: number, updatedAt: number }} Session */
+/** `vol` is the volume history: [msSinceStart, volume 0..1] pairs, the first being the volume at the start. Empty for sessions recorded before schema 2.
+ * @typedef {{ id: string, type: string, time: number, offset: number, ms: number, updatedAt: number, vol: [number, number][] }} Session */
 /** @typedef {{ type: string, volume: number, timer: number }} Settings */
 
 export const NOISES = [
@@ -89,12 +91,27 @@ export function normalizeSession(raw) {
   if (!Number.isFinite(r.ms) || r.ms < 0) return null;
   const offset = Number.isFinite(r.offset) ? Math.round(r.offset) : 0;
   const updatedAt = Number.isFinite(r.updatedAt) ? r.updatedAt : r.time + r.ms;
-  return { id: r.id, type: r.type, time: Math.round(r.time), offset, ms: Math.round(r.ms), updatedAt: Math.round(updatedAt) };
+  return { id: r.id, type: r.type, time: Math.round(r.time), offset, ms: Math.round(r.ms), updatedAt: Math.round(updatedAt), vol: normalizeVolumeEvents(r.vol) };
 }
+
+/** Clean a volume history: finite pairs, volume clamped to 0..1 and rounded to 2 places, times ascending, capped. @param {unknown} raw @returns {[number, number][]} */
+export function normalizeVolumeEvents(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  let last = 0;
+  for (const e of raw) {
+    if (!Array.isArray(e) || !Number.isFinite(e[0]) || !Number.isFinite(e[1]) || e[0] < last) continue;
+    last = Math.round(e[0]);
+    out.push([last, Math.round(Math.max(0, Math.min(1, e[1])) * 100) / 100]);
+    if (out.length >= MAX_VOLUME_EVENTS) break;
+  }
+  return out;
+}
+
 
 /** Bring an older backup up to the current schema. Add one step per schema bump, so old files always import. @param {any} data */
 export function upgrade(data) {
-  // if (data.schema === 1) data = { ...data, schema: 2, /* reshape */ };
+  if (data.schema === 1) data = { ...data, schema: 2 }; // sessions gain `vol`; normalizeSession fills it in as empty
   return data;
 }
 

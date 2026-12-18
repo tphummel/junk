@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildNoise, parseBackup, mergeSessions, buildBackup, summarize, backupDue, formatDuration, formatClock, dayOf,
+  buildNoise, parseBackup, normalizeSession, mergeSessions, buildBackup, summarize, backupDue, formatDuration, formatClock, dayOf,
 } from '../web/white-noise/logic.js';
 
-const s = (id, time, ms, extra = {}) => ({ id, type: 'brown', time, offset: 0, ms, updatedAt: time + ms, ...extra });
+const s = (id, time, ms, extra = {}) => ({ id, type: 'brown', time, offset: 0, ms, updatedAt: time + ms, vol: [], ...extra });
 
 test('buildNoise loops without a jump and matches loudness across types', () => {
   for (const type of ['white', 'pink', 'brown']) {
@@ -24,7 +24,7 @@ test('parseBackup rejects other apps, newer schemas and junk', () => {
 });
 
 test('parseBackup drops malformed sessions and normalizes the rest', () => {
-  const file = JSON.stringify({ app: 'white-noise', schema: 1, settings: { type: 'bogus', volume: 9 }, sessions: [s('a', 1000, 60000), { id: 'b' }, null] });
+  const file = JSON.stringify({ app: 'white-noise', schema: 2, settings: { type: 'bogus', volume: 9 }, sessions: [s('a', 1000, 60000), { id: 'b' }, null] });
   const r = parseBackup(file);
   assert.equal(r.sessions.length, 1);
   assert.equal(r.dropped, 2);
@@ -71,4 +71,23 @@ test('duration formats', () => {
   assert.equal(formatDuration(125 * 60000), '2h 05m');
   assert.equal(formatDuration(40000), '40s');
   assert.equal(formatClock(3723000), '1:02:03');
+});
+
+test('volume history is cleaned', () => {
+  const clean = normalizeSession(s('a', 1000, 1000, { vol: [[0, 0.5], [400, 2], ['x', 1], [200, 0.1], [600, 0.333]] }));
+  assert.deepEqual(clean.vol, [[0, 0.5], [400, 1], [600, 0.33]]);
+});
+
+test('a version 1 backup still imports, with empty volume history', () => {
+  const { vol, ...old } = s('a', 1000, 5000);
+  const r = parseBackup(JSON.stringify({ app: 'white-noise', schema: 1, settings: {}, sessions: [old] }));
+  assert.equal(r.dropped, 0);
+  assert.deepEqual(r.sessions[0].vol, []);
+});
+
+
+test('volume events survive a backup round trip', () => {
+  const list = [s('a', 1000, 9000, { vol: [[0, 0.6], [2500, 0.3], [7000, 0.45]] })];
+  const r = parseBackup(JSON.stringify(buildBackup({ type: 'brown', volume: 0.45, timer: 0 }, list)));
+  assert.deepEqual(r.sessions[0].vol, list[0].vol);
 });

@@ -1,6 +1,6 @@
 import {
   NOISES, TIMERS, DEFAULT_SETTINGS, buildNoise, normalizeSettings, normalizeSession, parseBackup,
-  mergeSessions, buildBackup, backupName, summarize, formatDuration, formatClock, backupDue, ago,
+  MAX_VOLUME_EVENTS, mergeSessions, buildBackup, backupName, summarize, formatDuration, formatClock, backupDue, ago,
 } from "/white-noise/logic.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,6 +10,7 @@ const BACKUP_KEY = "white-noise:lastBackupAt";
 const REMIND_KEY = "white-noise:remindAfter";
 const SAVE_EVERY_MS = 60000;
 const MIN_SESSION_MS = 5000;
+const VOLUME_SETTLE_MS = 500; // a volume change is recorded once the slider has been still this long
 
 const say = (text, ok = false) => { $("msg").textContent = text; $("msg").className = ok ? "ok" : ""; };
 const offsetNow = () => -new Date().getTimezoneOffset();
@@ -189,7 +190,7 @@ let saver = null;
 function openSession() {
   if (cur) return;
   const now = Date.now();
-  cur = { id: crypto.randomUUID?.() ?? `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`, type: settings.type, time: now, offset: offsetNow() };
+  cur = { id: crypto.randomUUID?.() ?? `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`, type: settings.type, time: now, offset: offsetNow(), vol: [[0, volumeStep(settings.volume)]] };
   saver = setInterval(() => (audio.paused ? closeSession() : saveSession()), SAVE_EVERY_MS);
 }
 
@@ -203,10 +204,26 @@ function saveSession(final = false) {
 }
 
 function closeSession() {
+  flushVolume();
   saveSession(true);
   clearInterval(saver);
   cur = null;
 }
+
+const volumeStep = (v) => Math.round(v * 100) / 100;
+let volumeTimer = null;
+
+/** Record the current volume in the open session, unless it matches the last entry. */
+function recordVolume() {
+  clearTimeout(volumeTimer);
+  volumeTimer = null;
+  if (!cur || cur.vol.length >= MAX_VOLUME_EVENTS) return;
+  const v = volumeStep(settings.volume);
+  if (cur.vol[cur.vol.length - 1][1] === v) return;
+  cur.vol.push([Date.now() - cur.time, v]);
+  saveSession();
+}
+const flushVolume = () => { if (volumeTimer) recordVolume(); };
 
 let persisted = false;
 function persistOnce() {
@@ -215,8 +232,8 @@ function persistOnce() {
   try { navigator.storage?.persist?.(); } catch { /* a refusal is fine */ }
 }
 
-document.addEventListener("visibilitychange", () => { if (document.hidden) saveSession(); });
-addEventListener("pagehide", () => saveSession());
+document.addEventListener("visibilitychange", () => { if (document.hidden) { flushVolume(); saveSession(); } });
+addEventListener("pagehide", () => { flushVolume(); saveSession(); });
 
 // ---- play state, page and lock screen ----
 
@@ -285,6 +302,7 @@ $("volume").addEventListener("input", (e) => {
   settings = { ...settings, volume: Number(e.target.value) };
   applyVolume();
   saveSettings();
+  if (cur) { clearTimeout(volumeTimer); volumeTimer = setTimeout(recordVolume, VOLUME_SETTLE_MS); }
 });
 
 function syncControls() {
