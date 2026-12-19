@@ -313,7 +313,7 @@ async function saveBackupFile(name, text, opts = {}) {
   const GLYPH = { rock: '✊', paper: '✋', scissors: '✌️' }
   const BEATS = { rock: 'scissors', paper: 'rock', scissors: 'paper' }
   // Bots are served by the Worker API (api/rps-bot.ts). Each answers GET with { throw }.
-  const BOTS = [{ id: 'calvin', name: 'Calvin (bot)', path: '/api/rps-bot/calvin' }]
+  const BOTS = ['Calvin', 'Hobbes', 'Susie', 'Moe', 'Rosalyn'].map(n => ({ id: n.toLowerCase(), name: `${n} (bot)`, path: `/api/rps-bot/${n.toLowerCase()}` }))
   const botById = id => BOTS.find(b => b.id === id) || BOTS[0]
   const TABS = [['play', 'Play'], ['board', 'Leaderboard'], ['sessions', 'Sessions'], ['data', 'Data']]
 
