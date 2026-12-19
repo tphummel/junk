@@ -177,7 +177,6 @@ function renderCards() {
       slot.className = 'slot' + (isHeld ? ' held' : '');
       b.setAttribute('aria-label', `${cardLabel(c)}${isHeld ? ', held' : ''}`);
       b.setAttribute('aria-pressed', String(isHeld));
-      b.setAttribute('aria-keyshortcuts', String(i + 1));
       b.disabled = !round;
       if (round) b.addEventListener('click', () => toggle(i));
       tag.textContent = isHeld ? 'Held' : '';
@@ -244,7 +243,6 @@ function renderControls() {
   $('balance').textContent = money(bal);
   const broke = !round && bal < MIN_BET;
   $('main').textContent = round ? 'Draw' : 'Deal';
-  $('main').title = round ? 'Draw (D)' : 'Deal (D)';
   $('main').disabled = broke;
   $('max').hidden = !!round;
   $('flagBox').hidden = !round;
@@ -625,14 +623,6 @@ $('buyin').addEventListener('click', () => {
   const rec = { id: uid(), at: Date.now(), offset: offset(), sessionId: cur.id, amount: openStart };
   return commit(() => { buyIns = buyIns.concat(rec); }, { records: { buyIns: [rec] } });
 });
-document.addEventListener('keydown', (e) => {
-  // Typing in a field is not a shortcut; a focused checkbox (the flag) should not stop them.
-  if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox')) return;
-  if (round && /^[1-5]$/.test(e.key)) { toggle(Number(e.key) - 1); e.preventDefault(); }
-  else if (round && e.key.toLowerCase() === 'f') { $('flag').click(); e.preventDefault(); }
-  else if (e.key.toLowerCase() === 'd' && !$('main').disabled) { $('main').click(); e.preventDefault(); }
-});
-
 /**
  * Coming back to the page on a new day, six or more hours after the last hand, ends that session.
  * Skipped while a hand is in play.
