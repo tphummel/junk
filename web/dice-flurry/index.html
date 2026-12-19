@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>dice flurry</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #D22D93 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #D22D93;
+      --support: #A15F87;
+      --accent:  #3F861D;
+      --bg: #FFFFFF;
+      --text: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #D63E9B;
+        --support: #A7688E;
+        --accent:  #63D22D;
+        --bg: #111111;
+        --text: #EEEEEE;
+      }
+    }
+    body { background: var(--bg); color: var(--text); font: 1rem/1.4 system-ui, sans-serif; max-width: 48rem; margin: 0 auto; padding: 1rem; }
+    h1, h2 { color: var(--primary); }
+    h1 { margin-top: 0; }
+    section { border: 1px solid var(--support); border-radius: .5rem; padding: 1rem; margin-bottom: 1.5rem; }
+    label { margin-right: 1rem; white-space: nowrap; }
+    select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .25rem; padding: .2rem; }
+    button { font: inherit; background: var(--primary); color: #000; border: 0; border-radius: .25rem; padding: .5rem 1rem; cursor: pointer; }
+    button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: .75rem; }
+    .muted { color: var(--support); }
+    .chart { display: flex; align-items: flex-end; gap: 2px; height: 12rem; margin-top: 1rem; border-bottom: 1px solid var(--support); }
+    .col { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+    .bar { width: 100%; background: var(--primary); min-height: 1px; }
+    .expect { position: absolute; left: 0; right: 0; border-top: 2px dotted var(--accent); pointer-events: none; }
+    .key { margin: .5rem 0 0; font-size: .85rem; }
+    .key::before { content: ''; display: inline-block; width: 1.5rem; border-top: 2px dotted var(--accent); vertical-align: middle; margin-right: .4rem; }
+    .count { font-size: .7rem; line-height: 1; margin-bottom: 2px; }
+    .labels { display: flex; gap: 2px; }
+    .labels span { flex: 1; text-align: center; font-size: .75rem; min-width: 0; }
+    .many .count { display: none; }
+    .stats { margin-top: .5rem; }
+    fieldset { border: 0; padding: 0; margin: 0 0 1.5rem; }
+    .pad { display: grid; grid-template-columns: repeat(auto-fill, minmax(4rem, 1fr)); gap: .5rem; margin-bottom: .75rem; }
+    .pad button { font-size: 1.4rem; padding: .75rem 0; }
+    button.secondary { background: var(--bg); color: var(--text); border: 1px solid var(--support); }
+    .banner { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; border: 1px solid var(--accent); border-radius: .25rem; padding: .5rem; margin-bottom: .75rem; }
+    .drop { border: 1px dashed var(--support); border-radius: .25rem; padding: .75rem; margin-bottom: .75rem; }
+    .drop.over { border-color: var(--accent); }
+    table.fair { border-collapse: collapse; width: 100%; margin-top: 1rem; font-variant-numeric: tabular-nums; }
+    table.fair th, table.fair td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--support); vertical-align: top; }
+    table.fair th { font-weight: 600; }
+    .session-line { margin: 0 0 .75rem; }
+    button.small { padding: .1rem .5rem; font-size: .85rem; }
+    input[type=text] { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .25rem; padding: .3rem; }
+    .item { border-top: 1px solid var(--support); padding: .6rem 0; }
+    .item .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+    .badge { margin-left: .5rem; padding: 0 .4rem; border: 1px solid var(--accent); border-radius: .25rem; font-size: .75rem; color: var(--accent); }
+    .error { color: var(--primary); }
+    button:disabled { opacity: .5; cursor: default; }
+    [hidden] { display: none !important; }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/dice-flurry/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/dice-flurry/apple-touch-icon.png">
+  <link rel="manifest" href="/dice-flurry/manifest.webmanifest">
+</head>
+<body>
+  <h1>dice flurry</h1>
+
+  <fieldset>
+    <legend class="muted">mode</legend>
+    <label><input type="radio" name="mode" value="simulate" checked> simulate rolls</label>
+    <label><input type="radio" name="mode" value="manual"> record physical 2d6</label>
+  </fieldset>
+
+  <div id="mode-simulate">
+  <section>
+    <h2>100 dice</h2>
+    <p class="muted">Roll 100 d6 and count how often each face comes up.</p>
+    <div class="controls"><button id="roll-dice" type="button">roll 100 d6</button></div>
+    <div id="dice-out" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>sum of dice, repeated</h2>
+    <p class="muted">Roll a group of d6, add them up, repeat, and count each total.</p>
+    <div class="controls">
+      <label>dice per roll <select id="dice-count"></select></label>
+      <label>rolls <select id="roll-count"></select></label>
+      <button id="roll-sums" type="button">roll</button>
+    </div>
+    <div id="sums-out" aria-live="polite"></div>
+  </section>
+  </div>
+
+  <div id="mode-manual" hidden>
+  <section>
+    <h2>physical 2d6</h2>
+    <p class="muted">Roll two real d6 and press the total. Only the sum is kept.</p>
+    <p class="session-line">session: <strong id="cur-name"></strong> <button id="rename" type="button" class="secondary small" hidden>rename</button><br><span id="cur-meta" class="muted"></span></p>
+    <div class="pad" id="pad"></div>
+    <div class="controls">
+      <button id="undo" type="button" class="secondary">undo last</button>
+      <button id="clear" type="button" class="secondary">clear session rolls</button>
+      <label id="scope" hidden>show <select><option value="session">this session</option><option value="all">all sessions</option></select></label>
+    </div>
+    <div id="manual-out" aria-live="polite"></div>
+    <div id="manual-stats"></div>
+  </section>
+
+  <section>
+    <h2>sessions</h2>
+    <form id="new-session" class="controls">
+      <label>name <input id="new-name" type="text" placeholder="today's date" autocomplete="off"></label>
+      <button type="submit">start new session</button>
+    </form>
+    <p class="muted">Starting a session makes it the current one. Earlier sessions are kept and can be resumed.</p>
+    <div id="session-list"></div>
+  </section>
+
+  <section>
+    <h2>backup</h2>
+    <p class="muted">Rolls live only in this browser. Location is not recorded. Export saves a JSON file; import reads one locally and uploads nothing.</p>
+    <div id="backup-banner" class="banner" role="status" hidden>
+      <span id="banner-text"></span>
+      <button id="banner-export" type="button">Export</button>
+      <button id="banner-later" type="button" class="secondary">Remind me tomorrow</button>
+    </div>
+    <div class="controls">
+      <button id="export" type="button">export JSON</button>
+      <span id="last-backup" class="muted"></span>
+    </div>
+    <div id="drop" class="drop">
+      <label>import JSON <input type="file" id="import-file" accept=".json,application/json"></label>
+      <span class="muted">or drop a backup file here</span>
+    </div>
+    <div id="import-choice" class="controls" hidden>
+      <button id="import-merge" type="button">merge (keeps both)</button>
+      <button id="import-replace" type="button" class="secondary">replace</button>
+      <button id="import-cancel" type="button" class="secondary">cancel</button>
+    </div>
+    <p id="import-msg" class="muted" role="status"></p>
+  </section>
+  </div>
+
+  <script type="module">
+    import { rollFaces, rollSums, sumProbability, tallySums, makeRoll, makeSession, normalizeData, analyze, buildBackup, parseBackup, mergeData, describeAgo, needsBackup } from './dice.js';
+
+    function fill(sel, values, selected) {
+      for (const v of values) sel.add(new Option(v, v, false, v === selected));
+    }
+    const diceSel = document.getElementById('dice-count');
+    const rollsSel = document.getElementById('roll-count');
+    fill(diceSel, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 2);
+    fill(rollsSel, [10, 100, 1000], 100);
+
+    /** Render a histogram of `counts` over values lo..hi, with a dotted guide at each value's expected count. */
+    function render(el, lo, hi, counts, total, summary, prob) {
+      const expected = (v) => total * prob(v);
+      let max = 1;
+      for (let v = lo; v <= hi; v++) max = Math.max(max, counts.get(v) || 0, expected(v));
+      const n = hi - lo + 1;
+      const cols = [], labels = [];
+      for (let v = lo; v <= hi; v++) {
+        const c = counts.get(v) || 0;
+        const e = expected(v);
+        cols.push(`<div class="col" title="${v}: ${c} rolled, ${e.toFixed(1)} expected (${(prob(v) * 100).toFixed(1)}%)"><span class="count">${c}</span><div class="bar" style="height:${c / max * 85}%"></div><div class="expect" style="bottom:${e / max * 85}%"></div></div>`);
+        labels.push(`<span>${v}</span>`);
+      }
+      el.innerHTML = `<div class="chart${n > 20 ? ' many' : ''}" role="img" aria-label="histogram with dotted expected counts">${cols.join('')}</div>` +
+        `<div class="labels">${labels.join('')}</div><p class="stats">${summary}</p><p class="key">expected count</p>`;
+    }
+
+    document.getElementById('roll-dice').addEventListener('click', () => {
+      const { counts, sum } = rollFaces(100);
+      render(document.getElementById('dice-out'), 1, 6, counts, 100, `100 dice, total ${sum}, mean ${(sum / 100).toFixed(2)} (expected 3.50)`, () => 1 / 6);
+    });
+
+    document.getElementById('roll-sums').addEventListener('click', () => {
+      const dice = Number(diceSel.value), rolls = Number(rollsSel.value);
+      const { counts, sum } = rollSums(dice, rolls);
+      render(document.getElementById('sums-out'), dice, dice * 6, counts, rolls,
+        `${rolls} rolls of ${dice}d6, mean ${(sum / rolls).toFixed(2)} (expected ${(dice * 3.5).toFixed(2)})`, (v) => sumProbability(dice, v));
+    });
+
+    // Mode switch: simulate (default) or record physical 2d6 rolls by button.
+    // Data: sessions {id, name, createdAt, offset, updatedAt} and rolls {id, sessionId, t, offset, sum}.
+    // A few thousand rolls fit comfortably in localStorage. Location is not recorded: where you
+    // rolled is not part of this page's purpose.
+    const K = {
+      rolls: 'dice-flurry:rolls', sessions: 'dice-flurry:sessions', current: 'dice-flurry:currentSession',
+      legacy: 'dice-flurry:manual-2d6', last: 'dice-flurry:lastBackupAt', remind: 'dice-flurry:remindAfter',
+    };
+    const store = {
+      get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+      set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+      del(k) { try { localStorage.removeItem(k); } catch {} },
+    };
+    const $ = (id) => document.getElementById(id);
+    const parse = (k) => { try { return JSON.parse(store.get(k)); } catch { return null; } };
+
+    let rawRolls = parse(K.rolls);
+    // One-time move from the first version, which stored bare totals with no times or sessions.
+    if (!Array.isArray(rawRolls) || !rawRolls.length) {
+      const old = parse(K.legacy);
+      if (Array.isArray(old)) rawRolls = old.map((sum, i) => makeRoll(sum, '', new Date(Date.now() + i)));
+    }
+    store.del(K.legacy);
+    let { sessions, rolls } = normalizeData(parse(K.sessions), rawRolls);
+    let currentId = store.get(K.current);
+    if (!sessions.some((s) => s.id === currentId)) currentId = sessions.length ? sessions[sessions.length - 1].id : null;
+    let scope = 'session'; // histogram and stats: this session, or all of them
+
+    let persisted = false;
+    function save() {
+      store.set(K.sessions, JSON.stringify(sessions));
+      store.set(K.rolls, JSON.stringify(rolls));
+      if (currentId) store.set(K.current, currentId); else store.del(K.current);
+      if (rolls.length && !persisted) { persisted = true; navigator.storage?.persist?.().catch(() => {}); }
+    }
+    save();
+
+    const current = () => sessions.find((s) => s.id === currentId) || null;
+    const rollsOf = (id) => rolls.filter((r) => r.sessionId === id);
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const when = (t) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+    /** Tiny DOM builder: text is always set as text, never as HTML. */
+    function h(tag, props, ...kids) {
+      const e = document.createElement(tag);
+      for (const [k, v] of Object.entries(props || {})) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e[k] = v; }
+      e.append(...kids.filter((x) => x != null));
+      return e;
+    }
+
+    function startSession(name) {
+      const s = makeSession(name, sessions);
+      sessions.push(s);
+      currentId = s.id;
+      save();
+      return s;
+    }
+
+    function renderBackup() {
+      const last = store.get(K.last);
+      $('last-backup').textContent = last
+        ? `Last backup: ${new Date(last).toLocaleString()} (${describeAgo(last)})`
+        : 'Last backup: never';
+      $('backup-banner').hidden = !needsBackup(rolls.length, last, store.get(K.remind));
+      $('banner-text').textContent = `Last backup: ${describeAgo(last)}. Export now.`;
+      $('export').disabled = !rolls.length;
+    }
+
+    const pct = (x) => `${(x * 100).toFixed(1)}%`;
+    const fmtP = (p) => (p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`);
+    const verdict = (p) => (p < 0.01 ? 'very unlikely from fair dice' : p < 0.05 ? 'unlikely from fair dice' : 'consistent with fair dice');
+
+    /** Table of fairness checks against 2d6. */
+    function renderFair(sums) {
+      const a = analyze(sums);
+      if (!a.n) { $('manual-stats').innerHTML = ''; return; }
+      const chi = a.enough
+        ? `&chi;&sup2; = ${a.chi2.toFixed(1)} (${a.df} df), ${fmtP(a.chiP)}: ${verdict(a.chiP)}`
+        : `&chi;&sup2; = ${a.chi2.toFixed(1)} (${a.df} df); needs ${a.minNeeded} rolls for a p-value (${a.minNeeded - a.n} more)`;
+      const mean = a.n >= 30
+        ? `${a.mean.toFixed(2)} vs 7.00, z = ${a.z.toFixed(2)}, ${fmtP(a.zP)}: ${verdict(a.zP)}`
+        : `${a.mean.toFixed(2)} vs 7.00; needs 30 rolls for a z-score (${30 - a.n} more)`;
+      $('manual-stats').innerHTML = `<table class="fair"><tbody>
+        <tr><th scope="row">distribution</th><td>${chi}</td></tr>
+        <tr><th scope="row">mean</th><td>${mean}</td></tr>
+        <tr><th scope="row">sevens</th><td>${pct(a.seven.obs)} vs ${pct(a.seven.exp)} expected</td></tr>
+        <tr><th scope="row">6, 7 or 8</th><td>${pct(a.mid.obs)} vs ${pct(a.mid.exp)} expected</td></tr>
+      </tbody></table><p class="muted">A p-value is the chance of a result this far off from fair dice. Small p means suspicious, but over many checks an occasional small one is normal.</p>`;
+    }
+
+    function renderCurrent() {
+      const s = current();
+      $('cur-name').textContent = s ? s.name : 'none yet';
+      $('cur-meta').textContent = s ? `started ${when(s.createdAt)}, ${plural(rollsOf(s.id).length, 'roll')}` : 'Press a total to start one, or name one below.';
+      $('rename').hidden = !s;
+      $('scope').hidden = sessions.length < 2;
+    }
+
+    function renderSessions() {
+      const list = $('session-list');
+      if (!sessions.length) { list.replaceChildren(h('p', { class: 'muted', textContent: 'No sessions yet.' })); return; }
+      list.replaceChildren(...sessions.slice().reverse().map((s) => {
+        const mine = rollsOf(s.id);
+        const a = analyze(mine.map((r) => r.sum));
+        const isCur = s.id === currentId;
+        const detail = a.n
+          ? `${plural(a.n, 'roll')}, mean ${a.mean.toFixed(2)}${a.enough ? `, ${fmtP(a.chiP)} (${verdict(a.chiP)})` : ''}`
+          : 'no rolls';
+        return h('div', { class: 'item' },
+          h('div', { class: 'top' },
+            h('span', {}, h('strong', { textContent: s.name }), isCur ? h('span', { class: 'badge', textContent: 'current' }) : null),
+            h('span', { class: 'muted', textContent: when(s.createdAt) })),
+          h('div', { class: 'muted', textContent: detail }),
+          h('div', { class: 'controls' },
+            isCur ? null : h('button', { type: 'button', class: 'secondary', textContent: 'Resume', onclick: () => { currentId = s.id; save(); renderManual(); } }),
+            h('button', { type: 'button', class: 'secondary', textContent: 'Rename', onclick: () => renameSession(s) }),
+            h('button', { type: 'button', class: 'secondary', textContent: 'Export JSON', disabled: !mine.length, onclick: () => exportBackup([s], mine, `dice-flurry-session-${slug(s.name)}`, false) }),
+            h('button', { type: 'button', class: 'secondary', textContent: 'Delete', onclick: () => deleteSession(s) })));
+      }));
+    }
+
+    const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'session';
+
+    function renameSession(s) {
+      const name = prompt('Session name', s.name);
+      if (name && name.trim()) { s.name = name.trim(); s.updatedAt = Date.now(); save(); renderManual(); }
+    }
+    function deleteSession(s) {
+      const n = rollsOf(s.id).length;
+      if (!confirm(`Delete session "${s.name}" and its ${plural(n, 'roll')}? This cannot be undone.`)) return;
+      sessions = sessions.filter((x) => x.id !== s.id);
+      rolls = rolls.filter((r) => r.sessionId !== s.id);
+      if (currentId === s.id) currentId = sessions.length ? sessions[sessions.length - 1].id : null;
+      save(); renderManual();
+    }
+
+    function renderManual() {
+      renderCurrent();
+      const shown = scope === 'all' || sessions.length < 2 ? rolls : rollsOf(currentId);
+      const sums = shown.map((r) => r.sum);
+      const { counts, sum } = tallySums(sums);
+      const n = sums.length;
+      const label = scope === 'all' && sessions.length > 1 ? ` across ${plural(sessions.length, 'session')}` : '';
+      const summary = n ? `${plural(n, 'roll')}${label}, mean ${(sum / n).toFixed(2)} (expected 7.00)` : 'no rolls recorded yet';
+      render($('manual-out'), 2, 12, counts, n, summary, (v) => sumProbability(2, v));
+      renderFair(sums);
+      $('undo').disabled = !currentId || !rollsOf(currentId).length;
+      $('clear').disabled = $('undo').disabled;
+      renderSessions();
+      renderBackup();
+    }
+
+    const pad = $('pad');
+    for (let v = 2; v <= 12; v++) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = v;
+      // Pressing a total with no session open starts one named for today.
+      b.addEventListener('click', () => { if (!current()) startSession(''); rolls.push(makeRoll(v, currentId)); save(); renderManual(); });
+      pad.append(b);
+    }
+    $('undo').addEventListener('click', () => {
+      const i = rolls.findLastIndex((r) => r.sessionId === currentId);
+      if (i >= 0) { rolls.splice(i, 1); save(); renderManual(); }
+    });
+    $('clear').addEventListener('click', () => {
+      const n = rollsOf(currentId).length;
+      if (n && confirm(`Clear the ${plural(n, 'roll')} in this session? The session stays.`)) { rolls = rolls.filter((r) => r.sessionId !== currentId); save(); renderManual(); }
+    });
+    $('new-session').addEventListener('submit', (e) => {
+      e.preventDefault();
+      startSession($('new-name').value);
+      $('new-name').value = '';
+      renderManual();
+    });
+    $('rename').addEventListener('click', () => current() && renameSession(current()));
+    $('scope').addEventListener('change', (e) => { scope = e.target.value; renderManual(); });
+
+    // ---- export ----
+    // A full export (every session) counts as a backup; a single-session export does not.
+    async function exportBackup(sess = sessions, rs = rolls, base = 'dice-flurry-backup', full = true) {
+      if (!rs.length) return;
+      const now = new Date();
+      const name = `${base}-${now.toISOString().slice(0, 10)}.json`;
+      const file = new File([JSON.stringify(buildBackup(sess, rs, now), null, 2)], name, { type: 'application/json' });
+      const done = () => { if (full) { store.set(K.last, new Date().toISOString()); renderBackup(); } };
+      if (navigator.canShare?.({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: name }); done(); return; }
+        catch (e) { if (e?.name === 'AbortError') return; /* share failed: fall back to download */ }
+      }
+      const url = URL.createObjectURL(file);
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      done();
+    }
+    $('export').addEventListener('click', () => exportBackup());
+    $('banner-export').addEventListener('click', () => exportBackup());
+    $('banner-later').addEventListener('click', () => {
+      store.set(K.remind, new Date(Date.now() + 86400000).toISOString());
+      renderBackup();
+    });
+
+    // ---- import (file picker or drop; validate, then ask merge or replace) ----
+    let pending = null;
+    const msg = (text, bad) => { const m = $('import-msg'); m.textContent = text; m.className = bad ? 'error' : 'muted'; };
+    function closeImport() { pending = null; $('import-choice').hidden = true; $('import-file').value = ''; }
+
+    async function readImport(file) {
+      closeImport();
+      if (!file) return;
+      const r = parseBackup(await file.text());
+      if (!r.ok) { msg(r.error, true); return; }
+      pending = r;
+      const have = new Set(rolls.map((x) => x.id));
+      const fresh = r.rolls.filter((x) => !have.has(x.id)).length;
+      msg(`${plural(r.rolls.length, 'roll')} in ${plural(r.sessions.length, 'session')} in the file, ${fresh} new to this device${r.dropped ? `, ${r.dropped} malformed dropped` : ''}.`);
+      $('import-choice').hidden = false;
+    }
+    $('import-file').addEventListener('change', (e) => readImport(e.target.files[0]));
+    const drop = $('drop');
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); readImport(e.dataTransfer.files[0]); });
+
+    const keepCurrent = () => { if (!sessions.some((s) => s.id === currentId)) currentId = sessions.length ? sessions[sessions.length - 1].id : null; };
+    $('import-merge').addEventListener('click', () => {
+      if (!pending) return;
+      const before = rolls.length;
+      ({ sessions, rolls } = mergeData({ sessions, rolls }, pending));
+      keepCurrent(); save(); closeImport(); renderManual();
+      msg(`Merged: added ${plural(rolls.length - before, 'roll')}.`);
+    });
+    $('import-replace').addEventListener('click', async () => {
+      if (!pending) return;
+      if (rolls.length) {
+        if (confirm(`Replace deletes the ${plural(rolls.length, 'roll')} in ${plural(sessions.length, 'session')} recorded here and keeps what is in the file.\n\nExport your current rolls first?`)) await exportBackup();
+        if (!confirm('Replace now?')) return;
+      }
+      ({ sessions, rolls } = pending);
+      keepCurrent(); save(); closeImport();
+      store.set(K.last, new Date().toISOString());
+      renderManual();
+      msg(`Replaced: ${plural(rolls.length, 'roll')} in ${plural(sessions.length, 'session')} loaded.`);
+    });
+    $('import-cancel').addEventListener('click', () => { closeImport(); msg(''); });
+
+    for (const r of document.querySelectorAll('input[name=mode]')) {
+      r.addEventListener('change', () => {
+        const manual = r.value === 'manual' && r.checked;
+        if (!r.checked) return;
+        document.getElementById('mode-simulate').hidden = manual;
+        document.getElementById('mode-manual').hidden = !manual;
+      });
+    }
+    renderManual();
+  </script>
+  <small id="version">2026-12-15T07:46:19Z</small>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/dice-flurry/sw.js', { scope: '/dice-flurry/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

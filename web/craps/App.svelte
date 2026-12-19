@@ -46,12 +46,12 @@
   };
 
   const resultColors = {
-    'comeout win':  '#22c55e',
-    'point win':    '#22c55e',
-    'seven out':    '#ef4444',
-    'comeout loss': '#ef4444',
-    'point set':    '#3b82f6',
-    'neutral':      '#888'
+    'comeout win':  'var(--win)',
+    'point win':    'var(--win)',
+    'seven out':    'var(--loss)',
+    'comeout loss': 'var(--loss)',
+    'point set':    'var(--point)',
+    'neutral':      'var(--neutral)'
   };
 
   function computeLosses(roll) {
@@ -155,35 +155,36 @@
 
 <style>
   * { box-sizing: border-box; }
-  h1 { margin: 0 0 1rem 0; font-size: 1.4rem; }
+  h1 { margin: 0 0 1rem 0; font-size: 1.4rem; color: var(--primary); }
+  a { color: var(--primary); }
   h2 { font-size: 1.1rem; margin: 1.2rem 0 0.5rem 0; }
   .controls { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 0.75rem; align-items: flex-end; }
-  .strategy-desc { font-size: 0.85rem; color: #555; margin-bottom: 1rem; max-width: 520px; }
+  .strategy-desc { font-size: 0.85rem; color: var(--muted); margin-bottom: 1rem; max-width: 520px; }
   .field { display: flex; flex-direction: column; gap: 0.25rem; }
   label { font-size: 0.85rem; font-weight: bold; }
-  select, input { padding: 0.4rem 0.6rem; border: 1px solid #ccc; border-radius: 4px; font-size: 0.95rem; }
-  button { padding: 0.5rem 1.2rem; background: #333; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-size: 1rem; }
-  button:hover { background: #555; }
+  select, input { padding: 0.4rem 0.6rem; border: 1px solid var(--support); border-radius: 4px; font-size: 0.95rem; background: var(--bg); color: var(--text); }
+  button { padding: 0.5rem 1.2rem; background: var(--primary); color: var(--bg); border: none; border-radius: 4px; cursor: pointer; font-size: 1rem; }
+  button:hover { background: var(--accent); }
   button:disabled { opacity: 0.4; cursor: not-allowed; }
   .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.75rem; margin: 1rem 0; }
-  .stat { border: 1px solid #ddd; border-radius: 6px; padding: 0.75rem; }
-  .stat-label { font-size: 0.75rem; color: #666; margin-bottom: 0.2rem; }
+  .stat { border: 1px solid var(--support); border-radius: 6px; padding: 0.75rem; }
+  .stat-label { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.2rem; }
   .stat-value { font-size: 1.3rem; font-weight: bold; }
-  .positive { color: #16a34a; }
-  .negative { color: #dc2626; }
-  .neutral-color { color: #555; }
+  .positive { color: var(--win); }
+  .negative { color: var(--loss); }
+  .neutral-color { color: var(--muted); }
   table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
-  th, td { border: 1px solid #ddd; padding: 5px 8px; text-align: left; }
-  th { background: #f5f5f5; font-size: 0.8rem; }
+  th, td { border: 1px solid var(--support); padding: 5px 8px; text-align: left; }
+  th { background: var(--surface); font-size: 0.8rem; }
   .roll-result { font-weight: bold; }
-  .tag { display: inline-block; font-size: 0.75rem; padding: 1px 6px; border-radius: 3px; color: #fff; margin-right: 3px; }
+  .tag { display: inline-block; font-size: 0.75rem; padding: 1px 6px; border-radius: 3px; color: var(--bg); margin-right: 3px; }
   .hand-chart { display: flex; flex-wrap: wrap; gap: 4px; margin: 0.5rem 0; }
-  details { border: 1px solid #ddd; border-radius: 4px; margin-bottom: 0.5rem; }
+  details { border: 1px solid var(--support); border-radius: 4px; margin-bottom: 0.5rem; }
   details summary { padding: 0.5rem 0.75rem; cursor: pointer; font-size: 0.9rem; }
-  details[open] summary { border-bottom: 1px solid #ddd; }
+  details[open] summary { border-bottom: 1px solid var(--support); }
   .hand-dot { width: 14px; height: 14px; border-radius: 2px; }
   .hist-wrap { overflow-x: auto; }
-  .error { color: #dc2626; font-family: monospace; }
+  .error { color: var(--loss); font-family: monospace; }
 </style>
 
 <h1>Craps Simulator</h1>
@@ -253,7 +254,7 @@
       {#each results.handResults as s, i}
         <div
           class="hand-dot"
-          style="background:{s.balance >= 0 ? '#22c55e' : '#ef4444'}"
+          style="background:{s.balance >= 0 ? 'var(--win)' : 'var(--loss)'}"
           title="Hand {i+1}: {fmt(s.balance)} ({s.rolls} rolls)"
         ></div>
       {/each}
@@ -275,7 +276,7 @@
                   <td>{roll.die1}{roll.die2}</td>
                   <td>{roll.diceSum}</td>
                   <td>
-                    <span class="roll-result" style="color:{resultColors[roll.result] || '#333'}">
+                    <span class="roll-result" style="color:{resultColors[roll.result] || 'var(--text)'}">
                       {resultLabels[roll.result] || roll.result}
                     </span>
                   </td>
@@ -283,12 +284,12 @@
                   <td>
                     {#if roll.payouts?.length || roll.losses?.length}
                       {#each roll.payouts ?? [] as p}
-                        <span class="tag" style="background:{resultColors[roll.result] || '#888'}">
+                        <span class="tag" style="background:{resultColors[roll.result] || 'var(--neutral)'}">
                           {p.type}: +${(p.principal + p.profit).toFixed(0)}
                         </span>
                       {/each}
                       {#each roll.losses ?? [] as l}
-                        <span class="tag" style="background:#ef4444">
+                        <span class="tag" style="background:var(--loss)">
                           {l.type}: -${l.amount.toFixed(0)}
                         </span>
                       {/each}

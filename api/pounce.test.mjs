@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   cumulative, formatDuration, gameTotals, gameWinners, headToHead, headToHeadAll, isValidScore, paceStats, pounceStats,
-  standings, validateResults, venueStats,
+  endTimeLabel, sessionExport, sessionReportHtml, standings, validateResults, venueStats,
 } from "../web/pounce/engine.js";
 
 const g = (id, results, extra = {}) => ({ id, sessionId: "s", venue: "Home", startedAt: Number(id), durationMs: 60000, bonus: 5, results, ...extra });
@@ -95,4 +95,49 @@ test("service worker precaches files that exist", () => {
   const paths = [...sw.matchAll(/'\/pounce\/([^']*)'/g)].map((m) => m[1]).filter(Boolean);
   assert.ok(paths.length > 3);
   for (const p of paths) assert.ok(existsSync(`web/pounce/${p}`), p);
+});
+
+test("session export carries games and only the players involved", () => {
+  const session = { id: "s", venue: "Home", bonus: 5, createdAt: 0, present: ["a", "b"], games: games.slice(0, 2), current: { startedAt: 1 } };
+  const players = [{ id: "a", name: "Ann" }, { id: "b", name: "Bo" }, { id: "z", name: "Zed" }];
+  const exp = sessionExport(session, players);
+  assert.equal(exp.format, "pounce-session");
+  assert.deepEqual(exp.players.map((p) => p.id), ["a", "b"]);
+  assert.equal(exp.session.games.length, 2);
+  assert.ok(!("current" in exp.session));
+});
+
+test("session html report is standalone and escapes names", () => {
+  const session = { id: "s", venue: "<Cafe>", bonus: 5, createdAt: 0, present: ["a", "b"], games: [{ ...games[1], notes: "<b>x</b>" }] };
+  const html = sessionReportHtml(sessionExport(session, [{ id: "a", name: "A&B" }, { id: "b", name: "Bo" }]));
+  assert.ok(html.startsWith("<!doctype html>"));
+  assert.ok(!html.includes("<script"));
+  assert.ok(!html.includes("Edits"));
+  const edited = sessionReportHtml(sessionExport({ ...session, games: [{ ...session.games[0], updatedAt: 86400000 }] }, [{ id: "a", name: "A" }, { id: "b", name: "B" }]));
+  assert.ok(edited.includes("Game 1 edited 1970-01-02T00:00:00.000Z"));
+  assert.ok(html.includes("Head to head") && html.includes("A&amp;B vs Bo"));
+  assert.ok(html.includes("A&amp;B") && html.includes("&lt;Cafe&gt;") && html.includes("&lt;b&gt;x"));
+});
+
+test("endTimeLabel gives the local time of day a game ended, in the zone it was played", () => {
+  const start = Date.UTC(2026, 0, 5, 3, 30); // 03:30 UTC
+  assert.equal(endTimeLabel({ startedAt: start, durationMs: 12 * 60000, offset: -420 }), "8:42 PM"); // UTC-7, previous evening
+  assert.equal(endTimeLabel({ startedAt: start, durationMs: 0, offset: 0 }), "3:30 AM");
+});
+
+test("html report grid starts with the end time, has no sequence number, and ends with the length", () => {
+  const start = Date.UTC(2026, 0, 5, 20, 0);
+  const g = { id: "g", startedAt: start, durationMs: 90000, offset: 0, bonus: 5, results: [{ playerId: "a", score: 10, pounced: false }, { playerId: "b", score: 3, pounced: true }] };
+  const html = sessionReportHtml(sessionExport({ id: "s", venue: "Home", bonus: 5, createdAt: 0, present: ["a", "b"], games: [g] }, [{ id: "a", name: "Ann" }, { id: "b", name: "Bo" }]));
+  assert.ok(html.includes("<th>Ended</th><th>Ann</th><th>Bo</th><th>Length</th>"));
+  assert.ok(html.includes("<tr><td>8:01 PM</td>") && html.includes("<td>1:30</td></tr>"));
+  assert.ok(!html.includes("<th>#</th><th>Ann"));
+});
+
+test("sessionExport records the exporting device only when given one", () => {
+  const session = { id: "s", venue: "Home", bonus: 5, createdAt: 1, present: [], games: [] };
+  assert.equal("device" in sessionExport(session, []), false, "older files have none");
+  const out = sessionExport(session, [], { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "Kitchen iPad" });
+  assert.deepEqual(out.device, { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "Kitchen iPad" });
+  assert.match(out.exportedAt, /^\d{4}-\d{2}-\d{2}T/);
 });

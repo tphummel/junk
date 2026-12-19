@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>trail-signs style sheet</title>
+  <link rel="stylesheet" href="trail-signs.css">
+  <style>
+    /* storybook chrome only; the components below come from trail-signs.css */
+    .sb { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1rem 5rem; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 2rem; }
+    .theme { display: flex; gap: 0.4rem; }
+    .theme button[aria-pressed="true"] { background: var(--trs-sign); color: var(--trs-white); box-shadow: inset 0 0 0 3px var(--trs-sign), inset 0 0 0 5px var(--trs-white); }
+    main section { padding-top: 2.5rem; }
+    main section > p { max-width: 42rem; }
+    .demo { padding: clamp(1rem, 3vw, 1.75rem); background: var(--trs-surface); border: 1px dashed var(--trs-line); border-radius: 0.4rem; }
+    .demo + details { margin-top: 0.5rem; }
+    .stack { display: grid; gap: 1.25rem; }
+    .row { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
+    details summary { cursor: pointer; font-weight: 600; color: var(--trs-muted); padding: 0.4rem 0; }
+    pre { margin: 0; overflow-x: auto; padding: 1rem; background: var(--trs-surface); border: 1px solid var(--trs-line); border-radius: 0.4rem; font: 0.8rem/1.5 var(--trs-font-mono); color: var(--trs-text); tab-size: 2; }
+    .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.75rem; }
+    .sw { border: 1px solid var(--trs-line); border-radius: 0.4rem; overflow: hidden; background: var(--trs-surface); }
+    .sw i { display: block; height: 3rem; border-bottom: 1px solid var(--trs-line); }
+    .sw div { padding: 0.5rem 0.65rem; font-size: 0.8rem; line-height: 1.4; }
+    .sw code { display: block; word-break: break-all; }
+    .note { color: var(--trs-muted); font-size: 0.9rem; margin: 0; max-width: 16rem; }
+    .item { display: grid; gap: 0.5rem; align-content: start; }
+    footer { margin-top: 3rem; font-size: 0.85rem; color: var(--trs-muted); }
+  </style>
+  <meta name="theme-color" content="#693E21">
+  <link rel="icon" href="/styles/trail-signs/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/styles/trail-signs/apple-touch-icon.png">
+  <link rel="manifest" href="/styles/trail-signs/manifest.webmanifest">
+</head>
+<body class="trs">
+<div class="sb">
+  <header>
+    <div class="top">
+      <span><a href="/">junk</a> / style sheets / trail-signs</span>
+      <div class="theme" id="theme" role="group" aria-label="Preview theme"></div>
+    </div>
+    <div class="trs-site">
+      <div class="trs-sign"><h1 class="trs-site-title">Trail Signs</h1><p class="trs-site-sub">Style Sheet</p></div>
+      <div class="trs-sign trs-site-band"><span class="trs-arrowhead"></span><p>Brown panels, white legend, gold arrowhead, after the National Historic Trails road signs.</p></div>
+    </div>
+  </header>
+
+  <main>
+    <section id="use">
+      <h2>Use it</h2>
+      <p>Link the sheet, then add <code>class="trs"</code> to <code>&lt;body&gt;</code> for the page defaults. Nothing changes until you do: every class is prefixed <code>trs-</code> and every custom property <code>--trs-</code>.</p>
+      <pre>&lt;link rel="stylesheet" href="/styles/trail-signs/trail-signs.css"&gt;
+&lt;body class="trs"&gt;
+  &lt;div class="trs-sign"&gt;&lt;p class="trs-name"&gt;Hello&lt;/p&gt;&lt;/div&gt;
+&lt;/body&gt;</pre>
+      <p>Inside a <code>.trs-sign</code> the context variables (<code>--trs-fg</code>, <code>--trs-rule</code>, <code>--trs-accent</code>, <code>--trs-heading</code>, <code>--trs-field</code>) flip to white and gold on brown. Force a theme with <code>data-theme="light"</code> or <code>"dark"</code> on <code>&lt;html&gt;</code>. Signs keep their colors in both themes, as they do on the road.</p>
+    </section>
+
+    <section id="palette">
+      <h2>Palette</h2>
+      <p>Values are read from the live sheet and follow the theme switch. Ratios are WCAG contrast; text needs 4.5, lines and controls 3.</p>
+      <div class="swatches" id="swatches"></div>
+    </section>
+
+    <section id="sign">
+      <h2>Sign</h2>
+      <p>The brown panel with a white inset border. Content is centered; <code>trs-sign--left</code> aligns it left.</p>
+      <div class="demo">
+        <div class="row">
+          <div class="item"><div class="trs-sign" style="width:14rem;height:7rem"><span class="trs-name">Trail Name</span></div><p class="note">The plain panel, for any short legend.</p></div>
+          <div class="item"><div class="trs-sign trs-sign--left" style="width:14rem;height:7rem"><span class="trs-name">Left</span><span>Aligned to the start</span></div><p class="note">Left-aligned, for a name with detail.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="marker">
+      <h2>Marker</h2>
+      <p>The two-panel route sign, 24 by 36 inches. <code>trs-stack</code> sets the width (12rem) and scales the arrowhead, name and legend to it. Put a <code>trs-legend</code> panel below.</p>
+      <div class="demo">
+        <div class="row">
+          <div class="item">
+            <div class="trs-stack">
+              <div class="trs-sign"><span class="trs-arrowhead"></span><span class="trs-name">Trail Name</span></div>
+              <div class="trs-sign"><span class="trs-legend">Historic Route</span></div>
+            </div>
+            <p class="note">Marks the route itself.</p>
+          </div>
+          <div class="item">
+            <div class="trs-stack">
+              <div class="trs-sign"><span class="trs-arrowhead"></span><span class="trs-name">Trail Name</span></div>
+              <div class="trs-sign"><span class="trs-legend">Crossing</span></div>
+            </div>
+            <p class="note">Marks where the route crosses a road.</p>
+          </div>
+          <div class="item">
+            <div class="trs-stack">
+              <div class="trs-sign"><span class="trs-arrowhead"></span><span class="trs-name">Trail Name</span></div>
+              <div class="trs-sign"><span class="trs-legend">Next 12 Miles</span></div>
+            </div>
+            <p class="note">The lower panel carries a distance.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="arrowhead">
+      <h2>Arrowhead and arrow</h2>
+      <p>The arrowhead is a white shield with a gold field, in three sizes. The arrow takes the legend color of the sign it sits on, points right by default, and flips with <code>trs-arrow--left</code>. <code>trs-plate</code> makes the small arrow panel.</p>
+      <div class="demo">
+        <div class="row" style="align-items:center">
+          <span class="trs-arrowhead trs-arrowhead--sm" style="background:var(--trs-sign)"></span>
+          <div class="trs-sign" style="padding:1rem"><span class="trs-arrowhead trs-arrowhead--lg"></span></div>
+          <div class="trs-sign trs-plate"><span class="trs-arrow"></span></div>
+          <div class="trs-sign trs-plate"><span class="trs-arrow trs-arrow--left"></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="direction">
+      <h2>Direction</h2>
+      <p>The long sign that points to a site. The arrow goes on the side the site is on.</p>
+      <div class="demo stack">
+        <div class="trs-sign trs-direction"><span>Fort Laramie</span><span class="trs-arrow"></span></div>
+        <div class="trs-sign trs-direction trs-direction--left"><span>Independence Rock</span><span class="trs-arrow trs-arrow--left"></span></div>
+      </div>
+    </section>
+
+    <section id="site">
+      <h2>Site</h2>
+      <p>The entrance sign, 72 by 42 inches: a title panel over a band with the arrowhead and the trail's name in serif.</p>
+      <div class="demo">
+        <div class="trs-site">
+          <div class="trs-sign"><h3 class="trs-site-title">Site Identification</h3><p class="trs-site-sub">Entrance Sign</p></div>
+          <div class="trs-sign trs-site-band"><span class="trs-arrowhead"></span><p>Trail Name<br>National Historic Trail</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="type">
+      <h2>Type</h2>
+      <p>Signs use a highway gothic where the device has one (Highway Gothic, Roboto Condensed, Arial Narrow, then Helvetica) and a classic serif for site names. Body copy is the system sans.</p>
+      <div class="demo stack">
+        <h3 class="trs-title trs-title--lg">Oregon Trail</h3>
+        <p class="trs-copy">About 2,000 miles from Missouri to Oregon, used by emigrants from the 1840s. Ruts are still visible at several sites.</p>
+        <p class="trs-copy trs-muted">Secondary text uses <code>trs-muted</code>.</p>
+      </div>
+    </section>
+
+    <section id="table">
+      <h2>Table</h2>
+      <p>A brown header row and plain rules. Wrap it in <code>trs-table-wrap</code> if it can overflow a phone. Numbers right-align with <code>trs-num</code>.</p>
+      <div class="demo">
+        <div class="trs-table-wrap">
+          <table class="trs-table">
+            <caption>Trail lengths</caption>
+            <thead><tr><th scope="col">Trail</th><th scope="col" class="trs-num">Miles</th><th scope="col" class="trs-num">Year</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Oregon</th><td class="trs-num">2,000</td><td class="trs-num">1841</td></tr>
+              <tr><th scope="row">Santa Fe</th><td class="trs-num">1,200</td><td class="trs-num">1821</td></tr>
+              <tr><th scope="row">Pony Express</th><td class="trs-num">1,900</td><td class="trs-num">1860</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="controls">
+      <h2>Controls</h2>
+      <p>A button is a small sign: brown with a white inset line, gold on hover. The ghost button is for a second action. Inputs are 44px tall.</p>
+      <div class="demo stack">
+        <div class="row" style="align-items:center">
+          <button class="trs-button" type="button">Start trip</button>
+          <button class="trs-button trs-button--ghost" type="button">Cancel</button>
+          <button class="trs-button" type="button" disabled>Save</button>
+        </div>
+        <div class="row">
+          <div class="trs-field" style="flex:1 1 14rem"><label for="sb-name">Trail name</label><input class="trs-input" id="sb-name" placeholder="Santa Fe" autocomplete="off"></div>
+          <div class="trs-field" style="flex:1 1 14rem"><label for="sb-seg">Segment</label><select class="trs-select" id="sb-seg"><option>Whole trail</option><option>Missouri</option><option>Kansas</option></select></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="badge">
+      <h2>Badge, divider</h2>
+      <p>Badges mark an exception, such as a closure or a detour. The divider is a dashed trail line.</p>
+      <div class="demo">
+        <div class="row" style="align-items:center"><span class="trs-badge">Closed</span><span class="trs-badge trs-badge--route">Detour</span></div>
+        <hr class="trs-divider">
+        <p class="trs-copy">Content continues past the divider.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>Source: <code>web/styles/trail-signs/trail-signs.css</code> in <a href="https://github.com/tphummel/junk">tphummel/junk</a>. Decision record: ADR 0003.</footer>
+</div>
+<script>
+(() => {
+  // Show each demo's markup under it, taken from the DOM so it cannot drift.
+  for (const demo of document.querySelectorAll('.demo')) {
+    const lines = demo.innerHTML.replace(/^\n+|\s+$/g, '').split('\n');
+    const indent = Math.min(...lines.filter(l => l.trim()).map(l => l.match(/^ */)[0].length));
+    const d = document.createElement('details');
+    const s = document.createElement('summary'); s.textContent = 'Markup';
+    const pre = document.createElement('pre'); pre.textContent = lines.map(l => l.slice(indent)).join('\n');
+    d.append(s, pre); demo.after(d);
+  }
+
+  // Theme switch: auto follows the OS, light and dark set data-theme on <html>.
+  const root = document.documentElement, box = document.getElementById('theme');
+  const get = () => { try { return localStorage.getItem('trs-theme') || 'auto'; } catch { return 'auto'; } };
+  const set = v => { try { v === 'auto' ? localStorage.removeItem('trs-theme') : localStorage.setItem('trs-theme', v); } catch {} };
+  function apply(v) {
+    v === 'auto' ? root.removeAttribute('data-theme') : root.setAttribute('data-theme', v);
+    for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.v === v);
+    swatches();
+  }
+  for (const v of ['auto', 'light', 'dark']) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'trs-button trs-button--ghost'; b.dataset.v = v; b.textContent = v;
+    b.onclick = () => { set(v); apply(v); };
+    box.append(b);
+  }
+
+  // Palette swatches read from the computed sheet, with contrast against a background.
+  const lum = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const tokens = [
+    ['--trs-bg', 'page'], ['--trs-surface', 'inputs, demos'], ['--trs-text', 'text', '--trs-bg'], ['--trs-muted', 'muted text', '--trs-bg'],
+    ['--trs-ink', 'ink: links, text', '--trs-bg'], ['--trs-line', 'rules, borders', '--trs-bg'],
+    ['--trs-sign', 'the sign', '--trs-white', 'white on it'], ['--trs-sign-deep', 'pressed'],
+    ['--trs-white', 'legend', '--trs-sign', 'on sign'], ['--trs-gold', 'arrowhead, accent', '--trs-sign', 'on sign'], ['--trs-on-gold', 'text on gold', '--trs-gold'],
+  ];
+  function swatches() {
+    const cs = getComputedStyle(root), val = n => cs.getPropertyValue(n).trim().toUpperCase();
+    const out = document.getElementById('swatches'); out.replaceChildren();
+    for (const [name, use, vs, note] of tokens) {
+      const hex = val(name), el = document.createElement('div'); el.className = 'sw';
+      const chip = document.createElement('i'); chip.style.background = `var(${name})`;
+      const meta = document.createElement('div');
+      const code = document.createElement('code'); code.textContent = `${name} ${hex}`;
+      meta.append(code, use);
+      if (vs && /^#[0-9A-F]{6}$/.test(hex)) {
+        const r = ratio(hex, val(vs));
+        const p = document.createElement('div'); p.textContent = `${r.toFixed(1)}:1 ${note || 'vs ' + vs.replace('--trs-', '')}`; meta.append(p);
+      }
+      el.append(chip, meta); out.append(el);
+    }
+  }
+  apply(get());
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', swatches);
+})();
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => {
+      navigator.serviceWorker.register('/styles/trail-signs/sw.js', { scope: '/styles/trail-signs/' }).catch(() => {});
+    });
+  }
+</script>
+</body>
+</html>

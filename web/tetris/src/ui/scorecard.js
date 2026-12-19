@@ -162,10 +162,10 @@ export function scorecardJson(card) {
   return show(card, "", "") + "\n";
 }
 
-/** A file name for a round's export, like tetris-hard-20261121-143005.json. @param {Scorecard} card */
-export function scorecardFilename(card) {
+/** A file name for a round's export, like tetris-hard-20261121-143005-kitchen-ipad.json. @param {Scorecard} card @param {string} [deviceSlug] the exporting device, added when given */
+export function scorecardFilename(card, deviceSlug) {
   const d = new Date(card.startedAt);
   const pad = (/** @type {number} */ x) => String(x).padStart(2, "0");
   const stamp = `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
-  return `tetris-${card.mode}-${stamp}.json`;
+  return `tetris-${card.mode}-${stamp}${deviceSlug ? `-${deviceSlug}` : ""}.json`;
 }

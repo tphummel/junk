@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.25-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 # CGO toolchain for mattn/go-sqlite3
 RUN apk add --no-cache gcc musl-dev

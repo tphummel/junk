@@ -1,6 +1,6 @@
 import {
-  DEFAULT_SETTINGS, backupDue, GOALS, MAX_DAY_STARTS_AT, MAX_REMINDER_MONTHS, REMINDER_TYPES, STEPS, TOTAL_SECONDS, buildExport, addMonthKey, currentStreak, dayGoals, dayKey, firstMonth, firstYear, formatClock, groupByDay, longestStreak,
-  makeEvent, mergeEvents, monthGrid, monthReport, yearReport, normalizeEvents, normalizeSettings, parseDay, parseImport, rangeStats, reminderStatus, todayKey,
+  DEFAULT_SETTINGS, backupDue, GOAL_TYPES, MAX_DAY_STARTS_AT, MAX_GOAL, MAX_REMINDER_MONTHS, REMINDER_TYPES, ROUTINE_STEPS, STEPS, TOTAL_SECONDS, buildExport, addMonthKey, currentStreak, dayGoals, dayKey, firstMonth, firstYear, formatClock, groupByDay, longestStreak,
+  makeEvent, mergeEvents, normalizePlace, monthGrid, monthReport, yearReport, normalizeEvents, normalizeSettings, parseDay, parseImport, rangeStats, reminderStatus, todayKey, versionOf,
 } from "./logic.js";
 import { CHART_CSS, annualReportHtml, esc, heatmapSvg, hoursMinutes, monthBarsSvg, shortDate, weekdayBarsSvg } from "./report.js";
 import { readHealthExport } from "./health.js";
@@ -19,6 +19,27 @@ try {
     state.lastBackup = /^\d{4}-\d{2}-\d{2}$/.test(saved.lastBackup) ? saved.lastBackup : null;
   }
 } catch {}
+
+/** Where you are now as { lat, lon, acc }, or all null if location is off, denied or slow. */
+function locate() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(normalizePlace(null));
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve(normalizePlace({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy })),
+      () => resolve(normalizePlace(null)),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  });
+}
+/** Fill in an event's location once it is known; no-op if the event was deleted meanwhile. */
+function setPlace(id, placePromise) {
+  placePromise.then((place) => {
+    const i = state.events.findIndex((e) => e.id === id);
+    if (i < 0 || place.lat === null) return;
+    state.events[i] = { ...state.events[i], ...place };
+    save();
+  });
+}
 
 function save() {
   renderToday();
@@ -52,7 +73,7 @@ for (const t of tabs) $(`tab-${t}`).addEventListener("click", () => showTab(t));
 
 // ---------- timer ----------
 /** idle | running | paused | done */
-const run = { phase: "idle", step: 0, endAt: 0, left: 0, begun: 0, elapsed: 0, timer: 0, wake: null };
+const run = { phase: "idle", step: 0, endAt: 0, left: 0, begun: 0, elapsed: 0, timer: 0, wake: null, place: null };
 
 function audio() {
   try {
@@ -98,6 +119,7 @@ function begin() {
   if (run.phase === "idle" || run.phase === "done") {
     if (run.phase === "done") clearLogged();
     run.begun = Date.now();
+    run.place = locate(); // where the routine started
     run.elapsed = 0;
         startStep(0);
   } else {
@@ -119,7 +141,7 @@ function tick() {
     if (run.step + 1 < STEPS.length) {
       startStep(run.step + 1);
       cue(false);
-    } else return finish(STEPS.length);
+    } else return finish(ROUTINE_STEPS);
   }
   renderBrush();
 }
@@ -133,42 +155,17 @@ function pause() {
   renderBrush();
 }
 
-function skip() {
-  if (run.phase === "idle" || run.phase === "done") return;
-  run.elapsed += STEPS[run.step].seconds - Math.ceil(run.left);
-  if (run.step + 1 < STEPS.length) {
-    startStep(run.step + 1);
-    cue(false);
-    renderBrush();
-  } else finish(STEPS.length);
-}
-
 function finish(steps) {
   clearInterval(run.timer);
   keepAwake(false);
-  if (steps < STEPS.length) run.elapsed += STEPS[run.step].seconds - Math.ceil(run.left);
+  if (steps < ROUTINE_STEPS) run.elapsed += STEPS[run.step].seconds - Math.ceil(run.left);
   run.phase = "done";
   run.left = 0;
   const s = makeEvent(state.events, "brush", run.begun, { seconds: run.elapsed, steps });
   state.events = mergeEvents(state.events, [s]).events;
   save();
+  setPlace(s.id, run.place ?? locate());
   cue(true);
-  renderBrush();
-}
-
-function stopEarly() {
-  if (run.phase === "running" || run.phase === "paused") {
-    const done = run.step;
-    finish(done);
-  }
-}
-
-function reset() {
-  clearInterval(run.timer);
-  keepAwake(false);
-  run.phase = "idle";
-  run.step = 0;
-  run.left = STEPS[0].seconds;
   renderBrush();
 }
 
@@ -200,7 +197,12 @@ function buildMouth() {
           const a = (k / 16) * SPAN;
           pts.push(`${(100 + side * (82 + d) * Math.sin(a)).toFixed(1)},${(cy + (up ? -1 : 1) * (ry + d) * Math.cos(a)).toFixed(1)}`);
         }
-        mk("polyline", { points: pts.join(" "), class: "guide", "data-q": q, "data-surface": surface, fill: "none" });
+        const attrs = { "data-q": q, "data-surface": surface, fill: "none" };
+        mk("polyline", { ...attrs, points: pts.join(" "), class: "guide" });
+        // The heavy line drawn along the curve as the step runs down. Points run front to back; steps 1, 4, 6 and 8 (the upper
+        // right outer, then the inner surface of the other three quadrants) are brushed back to front, so the line is traced in reverse.
+        const backToFront = surface === (q === 0 ? "facial" : "lingual");
+        mk("polyline", { ...attrs, points: (backToFront ? [...pts].reverse() : pts).join(" "), class: "trace", pathLength: 1 });
       }
     }
   };
@@ -235,12 +237,19 @@ function renderBrush() {
   const idx = (q, surface) => q * 2 + (surface === "lingual" ? 1 : 0);
   mouth.querySelectorAll("g[data-q]").forEach((el) => {
     const q = Number(el.dataset.q);
-    el.classList.toggle("active", live && STEPS[cur]?.quadrant === q);
+    const active = live && STEPS[cur]?.quadrant === q;
+    el.classList.toggle("active", active);
+    // Progress through this quadrant's two steps (facial then lingual), 0 to 1.
+    const frac = live ? 1 - run.left / STEPS[cur].seconds : 0;
+    if (active) el.style.setProperty("--p", String(Math.min(1, Math.max(0, (cur - q * 2 + frac) / 2))));
+    else el.style.removeProperty("--p");
     el.classList.toggle("done", live && cur >= idx(q, "lingual") + 1);
   });
-  mouth.querySelectorAll(".guide").forEach((el) => {
+  mouth.querySelectorAll(".guide, .trace").forEach((el) => {
     const i = idx(Number(el.dataset.q), el.dataset.surface);
     el.classList.toggle("active", live && i === cur);
+    if (live && i === cur) el.style.setProperty("--p", String(Math.min(1, Math.max(0, 1 - run.left / STEPS[cur].seconds))));
+    else el.style.removeProperty("--p");
     el.classList.toggle("done", done || (live && i < cur));
   });
   const arc = document.querySelector("#go .arc");
@@ -250,34 +259,19 @@ function renderBrush() {
   $("go").setAttribute("aria-label", label);
   document.querySelector("#go .glyph").textContent = run.phase === "running" ? "❚❚" : "▶";
   $("go").onclick = run.phase === "running" ? pause : begin;
-  $("skip").hidden = !live;
-  $("stop").hidden = !live;
-  $("reset").hidden = idle;
 }
-$("skip").onclick = skip;
-$("stop").onclick = stopEarly;
-$("reset").onclick = reset;
-// Floss and mouthwash are separate events stamped when tapped. Tapping again undoes that tap.
-/** Ids logged from this screen for the current routine. @type {{ floss: string | null, mouthwash: string | null }} */
-const logged = { floss: null, mouthwash: null };
+// Floss and mouthwash are separate events stamped when tapped. Every tap adds one; deleting is done in the calendar.
+// The button fills in after its first tap this routine, as a cue only.
 function clearLogged() {
-  for (const type of ["floss", "mouthwash"]) {
-    logged[type] = null;
-    $(type).setAttribute("aria-pressed", "false");
-  }
+  for (const type of ["floss", "mouthwash"]) $(type).setAttribute("aria-pressed", "false");
 }
 for (const type of ["floss", "mouthwash"]) {
   $(type).addEventListener("click", () => {
-    if (logged[type]) {
-      state.events = state.events.filter((e) => e.id !== logged[type]);
-      logged[type] = null;
-    } else {
-      const e = makeEvent(state.events, type, Date.now());
-      state.events = mergeEvents(state.events, [e]).events;
-      logged[type] = e.id;
-      cue(false);
-    }
-    $(type).setAttribute("aria-pressed", String(!!logged[type]));
+    const e = makeEvent(state.events, type, Date.now());
+    state.events = mergeEvents(state.events, [e]).events;
+    setPlace(e.id, locate());
+    cue(false);
+    $(type).setAttribute("aria-pressed", "true");
     save();
   });
 }
@@ -304,7 +298,8 @@ for (const type of ["floss", "mouthwash"]) $(type).innerHTML = `<span class="b-i
 
 /** ["🪥 1/2", "🧵 1/1", "🌊 0/2", "+1 extra"] for one day's goals. */
 function goalsParts(g) {
-  const parts = Object.keys(GOALS).map((type) => `${ICON[type]} ${g.done[type]}/${GOALS[type]}`);
+  const goals = state.settings.goals;
+  const parts = ["brush", "mouthwash", "floss"].map((type) => `${ICON[type]} ${g.done[type]}/${goals[type]}`);
   if (g.extras) parts.push(`+${g.extras} extra`);
   return parts;
 }
@@ -315,8 +310,11 @@ const eventsOn = (day) => groupByDay(state.events, state.settings).get(day) || [
 
 function renderToday() {
   // One line per goal, stacked above the total time.
-  $("today").replaceChildren(...goalsParts(dayGoals(eventsOn(today()))).map((text) => Object.assign(document.createElement("div"), { textContent: text })));
+  $("today").replaceChildren(...goalsParts(dayGoals(eventsOn(today()), state.settings.goals)).map((text) => Object.assign(document.createElement("div"), { textContent: text })));
 }
+
+/** The brush goal in words: "both brushes" for two, otherwise "3 brushes". */
+const brushGoalText = () => (state.settings.goals.brush === 2 ? "both brushes" : `${state.settings.goals.brush} brush${state.settings.goals.brush === 1 ? "" : "es"}`);
 
 function renderStats() {
   const t = today();
@@ -324,8 +322,8 @@ function renderStats() {
   const w30 = rangeStats(state.events, t, 30, state.settings);
   const pct = (r) => (r.brushPct === null ? "–" : `${r.brushPct}%`);
   const tiles = [
-    ["Streak", currentStreak(state.events, t, state.settings), "days, both brushes"],
-    ["Best streak", longestStreak(state.events, state.settings), "days, both brushes"],
+    ["Streak", currentStreak(state.events, t, state.settings), `days, ${brushGoalText()}`],
+    ["Best streak", longestStreak(state.events, state.settings), `days, ${brushGoalText()}`],
     ["Brushing", pct(w7), "last 7 days"],
     ["Brushing", pct(w30), "last 30 days"],
     ["Full days", w30.fullDays, `of ${w30.days}, last 30`],
@@ -350,7 +348,7 @@ function renderCalendar() {
   $("cal-body").innerHTML = monthGrid(view.y, view.m)
     .map((week) => `<tr>${week.map((k) => {
       if (!k) return "<td></td>";
-      const g = dayGoals(byDay.get(k) || []);
+      const g = dayGoals(byDay.get(k) || [], state.settings.goals);
       const level = g.complete ? 2 : g.done.brush > 0 ? 1 : 0;
       const label = `${parseDay(k).toLocaleDateString(undefined, { dateStyle: "full" })}: ${goalsText(g)}`;
       return `<td><button class="day l${level}${k === t ? " today" : ""}${k === view.selected ? " sel" : ""}" data-day="${k}" aria-label="${label}">` +
@@ -406,8 +404,8 @@ function renderMonthReport() {
     return `<td class="${level === undefined ? "" : `l${level}`}" title="${esc(shortDate(k))}">${Number(k.slice(8))}</td>`;
   }).join("")}</tr>`).join("");
   const short = r.short.length
-    ? `<p class="muted">${r.short.length} day${r.short.length === 1 ? "" : "s"} short of two brushes: ${r.short.map((d) => Number(d.day.slice(8)) + (d.level === 1 ? "*" : "")).join(", ")}${r.short.some((d) => d.level === 1) ? "<br>* one brush" : ""}</p>`
-    : '<p class="muted">Both brushes every counted day. 🎉</p>';
+    ? `<p class="muted">${r.short.length} day${r.short.length === 1 ? "" : "s"} short of ${brushGoalText()}: ${r.short.map((d) => Number(d.day.slice(8)) + (d.level === 1 ? "*" : "")).join(", ")}${r.short.some((d) => d.level === 1) ? "<br>* some brushing" : ""}</p>`
+    : '<p class="muted">Brush goal met every counted day. 🎉</p>';
   $("m-body").innerHTML = `
     <div id="m-tiles" class="tiles">${[
       tile("Brushing", pctText(r.brushPct), vs || "of brushes"),
@@ -418,7 +416,7 @@ function renderMonthReport() {
       tile("Time brushing", hoursMinutes(r.brushSeconds), r.brushCount ? `${formatClock(r.avgSeconds)} per brush` : ""),
     ].join("")}</div>
     <div class="panel"><h3>Days</h3><table class="mini"><thead><tr><th>Su</th><th>Mo</th><th>Tu</th><th>We</th><th>Th</th><th>Fr</th><th>Sa</th></tr></thead><tbody>${grid}</tbody></table>
-    <p class="legend">Solid: both brushes · Muted: one · Outline: none</p>${short}</div>
+    <p class="legend">Solid: brush goal met · Muted: some · Outline: none</p>${short}</div>
     <div class="panel"><h3>Days of the week</h3>${weekdayBarsSvg(r)}</div>`;
 }
 
@@ -472,7 +470,7 @@ const TYPE_LABEL = { brush: "Brush", floss: "Floss", mouthwash: "Mouthwash" };
 
 function renderDay() {
   const list = eventsOn(view.selected).sort((a, b) => a.start - b.start);
-  const g = dayGoals(list);
+  const g = dayGoals(list, state.settings.goals);
   $("day-title").textContent = parseDay(view.selected).toLocaleDateString(undefined, { dateStyle: "full" });
   $("day-routine").textContent = goalsText(g);
   const ul = $("day-list");
@@ -482,8 +480,17 @@ function renderDay() {
     const li = document.createElement("li");
     // Show the time where you were when it happened, not in the current zone.
     const time = new Date(s.start + s.offset * 60000).toLocaleTimeString(undefined, { timeStyle: "short", timeZone: "UTC" });
-    const detail = s.type === "brush" ? ` · ${formatClock(s.seconds)} · ${s.steps}/${STEPS.length} steps` : "";
+    const detail = s.type === "brush" ? ` · ${formatClock(s.seconds)} · ${s.steps}/${ROUTINE_STEPS} steps` : "";
     li.append(`${time} · ${TYPE_LABEL[s.type]}${detail}${g.roles.get(s.id) === "extra" ? " · extra" : ""} `);
+    if (s.lat !== null) {
+      // A quiet pin that the place was captured; the coordinates stay out of sight.
+      const pin = document.createElement("span");
+      pin.className = "muted";
+      pin.textContent = "📍 ";
+      pin.setAttribute("aria-label", "Location captured");
+      pin.title = "Location captured";
+      li.append(pin);
+    }
     const del = document.createElement("button");
     del.className = "link";
     del.textContent = "delete";
@@ -524,9 +531,10 @@ document.querySelectorAll("[data-log]").forEach((btn) => {
     const noon = parseDay(view.selected);
     noon.setHours(12);
     const when = view.selected === today() ? Date.now() : noon.getTime();
-    const e = makeEvent(state.events, btn.dataset.log, when, { seconds: TOTAL_SECONDS, steps: STEPS.length });
+    const e = makeEvent(state.events, btn.dataset.log, when, { seconds: TOTAL_SECONDS, steps: ROUTINE_STEPS });
     state.events = mergeEvents(state.events, [e]).events;
     save();
+    if (view.selected === today()) setPlace(e.id, locate()); // a backdated entry has no known place
     renderStats();
   };
 });
@@ -580,6 +588,27 @@ $("day-starts-at").onchange = () => {
   renderStats();
 };
 
+// Daily goals: one number input per thing, each saved on change.
+const GOAL_LABEL = { brush: "Brushes", floss: "Flosses", mouthwash: "Mouthwashes" };
+$("goal-settings").innerHTML = GOAL_TYPES.map((type) => `
+  <div class="row goal-row">
+    <label for="goal-${type}">${ICON[type]} ${GOAL_LABEL[type]} per day</label>
+    <input id="goal-${type}" type="number" min="1" max="${MAX_GOAL}" inputmode="numeric" style="width:4.5rem">
+  </div>`).join("");
+for (const type of GOAL_TYPES) {
+  $(`goal-${type}`).onchange = (e) => {
+    const n = Number(e.target.value);
+    if (Number.isInteger(n) && n >= 1 && n <= MAX_GOAL) {
+      state.settings = { ...state.settings, goals: { ...state.settings.goals, [type]: n } };
+      save();
+      renderStats();
+    } else {
+      syncSettingsForm();
+      toast(`Enter a whole number from 1 to ${MAX_GOAL}.`);
+    }
+  };
+}
+
 $("reminder-settings").innerHTML = REMINDER_TYPES.map((type) => `
   <div class="reminder-setting">
     <h3>${REMINDER_INFO[type].title}</h3>
@@ -610,6 +639,7 @@ for (const type of REMINDER_TYPES) {
 /** Show the saved settings in the form fields. */
 function syncSettingsForm() {
   $("day-starts-at").value = String(state.settings.dayStartsAt);
+  for (const type of GOAL_TYPES) $(`goal-${type}`).value = String(state.settings.goals[type]);
   for (const type of REMINDER_TYPES) {
     const r = state.settings.reminders[type];
     $(`rem-${type}-every`).value = String(r.everyMonths);
@@ -656,6 +686,20 @@ $("backup-toast-dismiss").onclick = () => {
   renderBackupReminder();
 };
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && renderBackupReminder());
+
+// An installed app keeps running its old code when you bring it to the front. Compare the deployed page's version string
+// with the one on screen, and offer a reload if they differ. Offline or failing, it stays quiet.
+async function checkForUpdate() {
+  try {
+    const res = await fetch("/toothup/", { cache: "no-store" });
+    const deployed = res.ok ? versionOf(await res.text()) : null;
+    const running = $("version").textContent.trim();
+    $("update-toast").hidden = !deployed || deployed === running;
+  } catch {}
+}
+$("update-toast").onclick = () => location.reload();
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && checkForUpdate());
+checkForUpdate();
 
 $("import-btn").onclick = () => $("import").click();
 $("import").onchange = async (e) => {

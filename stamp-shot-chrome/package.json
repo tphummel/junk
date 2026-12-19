@@ -1,0 +1,9 @@
+{
+  "name": "stamp-shot-chrome",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test tests/core.test.js",
+    "test:e2e": "node tests/e2e.cjs"
+  }
+}

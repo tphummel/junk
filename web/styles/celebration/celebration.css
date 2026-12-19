@@ -2,7 +2,7 @@
  * celebration: a style sheet inspired by the Sierra Nevada Celebration can.
  * Red field, white and gold type, and hairline gold grids around spaced-out caps.
  *
- * Use (ADR 0009):  <link rel="stylesheet" href="/styles/celebration/celebration.css">
+ * Use (ADR 0003):  <link rel="stylesheet" href="/styles/celebration/celebration.css">
  * Docs and live examples: /styles/celebration/
  *
  * Everything is prefixed: classes `cel-`, custom properties `--cel-`. The only

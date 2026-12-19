@@ -1,6 +1,6 @@
 // Offline support: cache the page's own files, never the requests the page sends.
 // Bump CACHE_NAME when a file is removed or renamed so the old entries are deleted on activate.
-const CACHE_NAME = 'tetris-v1';
+const CACHE_NAME = 'tetris-v3';
 const SCOPE_PATH = '/tetris/';
 
 const PRECACHE = [
@@ -17,6 +17,8 @@ const PRECACHE = [
   '/tetris/src/input/actions.js',
   '/tetris/src/input/gamepad.js',
   '/tetris/src/input/keyboard.js',
+  '/tetris/src/ui/backup.js',
+  '/tetris/src/ui/browser-data.js',
   '/tetris/src/ui/effects.js',
   '/tetris/src/ui/hud.js',
   '/tetris/src/ui/render.js',

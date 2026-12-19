@@ -1,0 +1,13 @@
+{
+  "app": "video-poker",
+  "schema": 1,
+  "exportedAt": "2026-12-14T05:00:00.000Z",
+  "settings": { "bet": 5 },
+  "hands": [
+    { "id": "fixture-h1", "at": 1765688400000, "offset": -300, "bet": 5,
+      "dealt": [9, 22, 3, 40, 51], "held": 3, "final": [9, 22, 14, 27, 30], "rank": "twoPair", "won": 10 }
+  ],
+  "buyins": [
+    { "id": "fixture-b1", "at": 1765688300000, "offset": -300, "amount": 100 }
+  ]
+}

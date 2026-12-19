@@ -1,0 +1,153 @@
+name: stamp-shot
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "stamp-shot/**"
+      - ".github/workflows/stamp-shot.yml"
+  pull_request:
+    paths:
+      - "stamp-shot/**"
+      - ".github/workflows/stamp-shot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: stamp-shot
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - run: ./build.sh
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: macos-26
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # Signing and notarizing need an Apple Developer account. Without the five
+      # secrets (see the README) the release is built unsigned, as before.
+      - name: Check for signing secrets
+        id: signing
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          if [ -n "$MACOS_CERT_P12" ] && [ -n "$MACOS_CERT_PASSWORD" ] && [ -n "$NOTARY_KEY" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER_ID" ]; then
+            echo "notarize=true" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets found: this release will be signed and notarized."
+          else
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No signing secrets set: this release is built unsigned."
+          fi
+
+      - name: Import signing certificate
+        if: steps.signing.outputs.notarize == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/stampshot.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)"
+          if [ -z "$identity" ]; then
+            echo "::error::No 'Developer ID Application' identity in the certificate. Export that certificate, with its private key, as a .p12."
+            exit 1
+          fi
+          echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "Signing as: $identity"
+
+      - name: Build universal app
+        working-directory: stamp-shot
+        env:
+          ARCHS: 'arm64 x86_64'
+        run: |
+          ./build.sh
+          lipo -archs build/StampShot.app/Contents/MacOS/StampShot
+
+      - name: Notarize
+        if: steps.signing.outputs.notarize == 'true'
+        working-directory: stamp-shot
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          echo "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+          ditto -c -k --keepParent build/StampShot.app build/notarize.zip
+          result="$(xcrun notarytool submit build/notarize.zip \
+            --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
+            --wait --timeout 30m --output-format json)"
+          echo "$result"
+          status="$(echo "$result" | jq -r .status)"
+          if [ "$status" != "Accepted" ]; then
+            id="$(echo "$result" | jq -r .id)"
+            xcrun notarytool log "$id" --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" || true
+            echo "::error::Notarization finished with status: $status"
+            exit 1
+          fi
+          # Attach the ticket so the app also opens offline.
+          xcrun stapler staple build/StampShot.app
+          xcrun stapler validate build/StampShot.app
+          spctl --assess --type execute --verbose=2 build/StampShot.app
+
+      - name: Package
+        working-directory: stamp-shot
+        run: |
+          mkdir dist
+          # ditto keeps the bundle intact; a plain zip can break it.
+          ditto -c -k --keepParent build/StampShot.app dist/StampShot-macos.zip
+          (cd dist && shasum -a 256 StampShot-macos.zip > SHA256SUMS)
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/cert.p12"
+          security delete-keychain "$RUNNER_TEMP/stampshot.keychain-db" 2>/dev/null || true
+
+      - name: Publish releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTARIZED: ${{ steps.signing.outputs.notarize }}
+        run: |
+          short=${GITHUB_SHA::7}
+          if [ "$NOTARIZED" = "true" ]; then
+            how="Signed with a Developer ID certificate and notarized."
+          else
+            how="Unsigned: see the README for first launch."
+          fi
+          # Immutable per-commit release: never deleted or overwritten.
+          if gh release view "stamp-shot-$short" >/dev/null 2>&1; then
+            echo "release stamp-shot-$short already exists; leaving it untouched"
+          else
+            gh release create "stamp-shot-$short" stamp-shot/dist/* \
+              --target "$GITHUB_SHA" --latest=false \
+              --title "stamp-shot $short" \
+              --notes "stamp-shot built from main at $GITHUB_SHA. $how"
+          fi
+          # Ephemeral pointer to the newest build: recreated every time.
+          gh release delete stamp-shot-latest --cleanup-tag --yes || true
+          gh release create stamp-shot-latest stamp-shot/dist/* \
+            --target "$GITHUB_SHA" --latest=false --prerelease \
+            --title "stamp-shot latest ($short)" \
+            --notes "Ephemeral build of main at $GITHUB_SHA. Pin to stamp-shot-$short for an immutable copy. $how"
