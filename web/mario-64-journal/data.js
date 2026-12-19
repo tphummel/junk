@@ -37,9 +37,10 @@ groups.push({ label: 'Castle and secret stars', items: castle.map((s) => ({ id: 
 groups.push({ label: 'Bowser fights', items: bowser.map((s) => ({ id: 'sm64-bowser-' + slug(s), name: s })) });
 
 export default {
-  storageKey: 'mario-64-journal',
+  app: 'mario-64-journal',
+  title: 'Super Mario 64 journal',
   unit: 'star',
-  clearedLabel: 'stars and fights logged',
+  clearedLabel: 'Stars and fights logged',
   coinLabel: 'Coins (or red coins) collected',
   points: false,
   systems: ['Nintendo 64', 'Wii Virtual Console', 'Wii U Virtual Console', 'Nintendo Switch Online', 'Super Mario 3D All-Stars', 'Emulator', 'Other'],
