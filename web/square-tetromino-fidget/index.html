@@ -89,13 +89,11 @@
     #log li { padding: .15rem 0; border-bottom: 1px solid var(--rule); }
     #log time { color: var(--support); font-variant-numeric: tabular-nums; margin-right: .5rem; }
     #checklist-dialog { width: min(52rem, 94vw); max-height: 90vh; }
-    .toast { position: fixed; inset: auto 1rem 1rem auto; margin: 0; max-width: min(24rem, calc(100vw - 2rem)); background: var(--bg); color: var(--text); border: 2px solid var(--support); border-radius: .25rem; padding: .75rem 1rem; }
-    .toast h2 { margin: 0 0 .5rem; padding: 0; border: 0; font-size: 1.05rem; }
-    .toast p { margin: .2rem 0; }
-    .toast ul { margin: .3rem 0 0; padding-left: 1.1rem; }
-    .toast-body { display: flex; gap: .75rem; align-items: flex-start; }
-    .toast-thumb { width: 5rem; flex: none; }
-    .toast-thumb svg { width: 100%; display: block; }
+    /* Top right, narrow, so it stays clear of the grid. */
+    .toast { position: fixed; inset: 1rem 1rem auto auto; margin: 0; width: 13rem; background: var(--bg); color: var(--text); border: 2px solid var(--support); border-radius: .25rem; padding: .5rem .75rem; }
+    .toast h2 { margin: 0 0 .25rem; padding: 0; border: 0; font-size: 1rem; }
+    .toast p { margin: .1rem 0; }
+    .toast .quiet { padding: .15rem .5rem; margin-top: .35rem; }
     .banner { border-left: 4px solid var(--accent); padding: .25rem .75rem; margin: 1rem 0; }
     dialog { background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .25rem; }
     #version { display: block; margin-top: 2rem; color: var(--support); }
@@ -180,7 +178,7 @@
     </form>
   </dialog>
 
-  <small id="version">2026-12-19T00:25:24Z</small>
+  <small id="version">2026-12-19T00:35:44Z</small>
   <script type="module" src="/square-tetromino-fidget/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

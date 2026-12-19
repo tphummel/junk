@@ -341,34 +341,15 @@ function clearSquare() {
 
 /** @param {"mono" | "multi"} kind @param {string} key @param {boolean} isNew */
 function showToast(kind, key, isNew) {
-  const item = CHECKLIST.find((s) => s.key === key);
   const done = completed().get(key);
   const have = CHECKLIST.filter((s) => completed().has(s.key)).length;
   const toast = /** @type {HTMLDialogElement} */ ($("toast"));
   $("toast-title").textContent = `${kind === "mono" ? "Mono" : "Multi"} square complete`;
   const body = $("toast-body");
   body.textContent = "";
-  if (item) {
-    const wrap = document.createElement("div");
-    wrap.className = "toast-thumb sheet";
-    wrap.append(thumb(item, true));
-    body.append(wrap);
-  }
-  const text = document.createElement("div");
-  const line = (/** @type {string} */ t) => { const p = document.createElement("p"); p.textContent = t; text.append(p); };
-  line(isNew ? "New on the checklist." : `Already on the checklist: made ${done?.times ?? 1} times.`);
-  line(`${have} of ${CHECKLIST.length} squares made, ${CHECKLIST.filter((s) => s.kind === kind && completed().has(s.key)).length} of ${CHECKLIST.filter((s) => s.kind === kind).length} ${kind}.`);
-  if (item) {
-    const ul = document.createElement("ul");
-    for (const p of item.pieces) {
-      const li = document.createElement("li");
-      const n = orientationCount(p.type);
-      li.textContent = `${p.type}${n > 1 ? `, turn ${p.rot + 1} of ${n}` : ""}, top left at row ${p.row + 1}, column ${p.col + 1}`;
-      ul.append(li);
-    }
-    text.append(ul);
-  }
-  body.append(text);
+  const line = (/** @type {string} */ t) => { const p = document.createElement("p"); p.textContent = t; body.append(p); };
+  line(isNew ? "New on the checklist." : `Made ${done?.times ?? 1} times.`);
+  line(`${have} of ${CHECKLIST.length} squares made.`);
   clearTimeout(toastTimer);
   if (!toast.open) toast.show();
   toastTimer = setTimeout(() => toast.close(), TOAST_MS);
