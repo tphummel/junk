@@ -104,6 +104,7 @@
           <select id="level"></select>
           <button id="add-custom" type="button">Add custom star</button>
         </div>
+        <p id="level-info" class="muted"></p>
         <div class="grid">
           <div><label for="coins">Coins (or red coins) collected</label><input id="coins" type="number" min="0" inputmode="numeric"></div>
           <div><label for="difficulty">Difficulty</label>
@@ -115,6 +116,7 @@
         <div class="actions">
           <button id="save" type="submit" class="act">Log entry</button>
           <button id="delete" type="button" hidden>Delete entry</button>
+          <button id="cancel-edit" type="button" hidden>Stop editing</button>
           <span id="form-status" role="status"></span>
         </div>
         <p class="muted">A new entry saves where you were, if your browser allows it.</p>
@@ -147,7 +149,7 @@
     <p class="muted">Data stays on this device until you export it. Exports include locations.</p>
   </section>
 
-  <small id="version">2026-12-19T10:39:02Z</small>
+  <small id="version">2026-12-19T10:46:47Z</small>
   <script type="module" src="/mario-64-journal/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

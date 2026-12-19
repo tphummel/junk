@@ -70,6 +70,7 @@ const state = {
   playthroughs: [], entries: [],
   current: lsGet("current"), // the playthrough being shown
   level: "",                 // the level or star in the picker
+  editId: null,              // the entry being edited; null when the form is for a new entry
   storageOK: true, importing: null,
 };
 const cur = () => state.playthroughs.find((p) => p.id === state.current) || null;
@@ -92,20 +93,20 @@ function allItems(p) {
 const flatItems = (p) => allItems(p).flatMap((g) => g.items);
 const nameOf = (p, id) => flatItems(p).find((it) => it.id === id)?.name ?? id;
 
-/** The entry for a level: if two devices each logged it, the later edit is the one shown. */
-function entryMap(pid) {
+/** The playthrough's entries by level, oldest first. A level can have several: each replay is its own entry. */
+function entriesByLevel(pid) {
   const m = new Map();
-  for (const e of state.entries) {
-    if (e.playthroughId !== pid) continue;
-    const old = m.get(e.levelId);
-    if (!old || e.updatedAt > old.updatedAt) m.set(e.levelId, e);
+  for (const e of state.entries.filter((x) => x.playthroughId === pid).sort((a, b) => a.at - b.at)) {
+    if (!m.has(e.levelId)) m.set(e.levelId, []);
+    m.get(e.levelId).push(e);
   }
   return m;
 }
+const lastEntry = (pid) => state.entries.filter((e) => e.playthroughId === pid).sort((a, b) => b.at - a.at)[0];
 /** The next level after `id` in list order with no entry yet, wrapping around; null when all are logged. */
 function suggestNext(p, id) {
   const flat = flatItems(p);
-  const logged = entryMap(p.id);
+  const logged = entriesByLevel(p.id);
   const i = flat.findIndex((it) => it.id === id);
   for (let k = 1; k <= flat.length; k++) {
     const it = flat[(i + k) % flat.length];
@@ -115,7 +116,7 @@ function suggestNext(p, id) {
 }
 /** Where the picker starts: the level after the most recent entry, else the first level. */
 function startLevel(p) {
-  const last = [...entryMap(p.id).values()].sort((a, b) => b.at - a.at)[0];
+  const last = lastEntry(p.id);
   if (!last) return flatItems(p)[0]?.id ?? "";
   return (suggestNext(p, last.levelId) ?? { id: last.levelId }).id;
 }
@@ -138,15 +139,17 @@ function renderBar() {
 function renderLevelSelect() {
   const p = cur();
   if (!p) return;
-  const logged = entryMap(p.id);
+  const logged = entriesByLevel(p.id);
   $("level").innerHTML = `<option value="">Choose a ${CONFIG.unit}</option>` + allItems(p).map((g) =>
-    `<optgroup label="${esc(g.label)}">${g.items.map((it) => `<option value="${esc(it.id)}">${esc(it.name)}${logged.has(it.id) ? " (logged)" : ""}</option>`).join("")}</optgroup>`).join("");
+    `<optgroup label="${esc(g.label)}">${g.items.map((it) => `<option value="${esc(it.id)}">${esc(it.name)}${logged.has(it.id) ? (logged.get(it.id).length > 1 ? ` (logged ${logged.get(it.id).length} times)` : " (logged)") : ""}</option>`).join("")}</optgroup>`).join("");
   $("level").value = state.level;
 }
 function fillForm() {
   const p = cur();
   if (!p) return;
-  const e = state.level ? entryMap(p.id).get(state.level) : null;
+  const e = state.editId ? state.entries.find((x) => x.id === state.editId) : null;
+  if (e) state.level = e.levelId;
+  $("level").value = state.level;
   $("coins").value = e?.coins ?? "";
   // A new entry starts from the last score logged (the score carries over between levels) and the default attempt count.
   if (CONFIG.points) $("points").value = e ? e.points ?? "" : lastPoints(p) ?? "";
@@ -155,26 +158,29 @@ function fillForm() {
   $("notes").value = e?.notes ?? "";
   $("save").textContent = e ? "Update entry" : "Log entry";
   $("delete").hidden = !e;
-  $("form-status").textContent = e ? "Last saved " + new Date(e.updatedAt).toLocaleString() : "";
+  $("cancel-edit").hidden = !e;
+  $("form-status").textContent = e ? "Editing the entry from " + new Date(e.at).toLocaleString() : "";
+  // Saving a level that already has an entry adds another completion; an earlier one is edited from the list below.
+  const n = state.level ? (entriesByLevel(p.id).get(state.level) ?? []).length : 0;
+  $("level-info").textContent = e || !n ? "" : `Logged ${n === 1 ? "once" : n + " times"} already. Saving adds another completion.`;
 }
 /** The points on the most recently logged entry that has any, or undefined. */
 function lastPoints(p) {
-  const last = [...entryMap(p.id).values()].filter((e) => e.points != null).sort((x, y) => y.at - x.at)[0];
-  return last?.points;
+  return state.entries.filter((e) => e.playthroughId === p.id && e.points != null).sort((x, y) => y.at - x.at)[0]?.points;
 }
 function renderSummary() {
   const p = cur();
   if (!p) return;
-  const logged = entryMap(p.id);
-  const ents = [...logged.values()];
+  const logged = entriesByLevel(p.id);
+  const ents = [...logged.values()].flat();
   const presetIds = new Set(CONFIG.groups.flatMap((g) => g.items.map((i) => i.id)));
-  const cleared = ents.filter((e) => presetIds.has(e.levelId)).length;
+  const cleared = [...logged.keys()].filter((id) => presetIds.has(id)).length;
   const sum = (k) => ents.reduce((a, e) => a + (e[k] || 0), 0);
   const difs = ents.map((e) => e.difficulty).filter((d) => d != null);
   const stats = [
     [CONFIG.clearedLabel, `${cleared} of ${presetIds.size}`],
     ["Coins", fmt(sum("coins"))],
-    ...(CONFIG.points ? [["Points", fmt(sum("points"))]] : []),
+    ...(CONFIG.points ? [["Latest score", lastPoints(p) == null ? "none" : fmt(lastPoints(p))]] : []),
     ["Attempts", fmt(sum("attempts"))],
     ["Average difficulty", difs.length ? (difs.reduce((a, b) => a + b, 0) / difs.length).toFixed(1) + " of 5" : "none rated"],
   ];
@@ -185,15 +191,15 @@ function renderSummary() {
     const done = g.items.filter((it) => logged.has(it.id));
     if (!done.length) continue;
     const count = g.label === "Custom" ? "" : ` <span class="muted">${done.length} of ${g.items.length}</span>`;
-    out.push(`<h3>${esc(g.label)}${count}</h3><ul class="entries">${done.map((it) => {
-      const e = logged.get(it.id);
+    out.push(`<h3>${esc(g.label)}${count}</h3><ul class="entries">${done.flatMap((it) => logged.get(it.id).map((e, k, all) => [it, e, k, all.length])).map(([it, e, k, total]) => {
       const bits = [];
+      if (total > 1) bits.push(`Completion ${k + 1} of ${total}`, new Date(e.at).toLocaleDateString());
       if (e.coins != null) bits.push(`Coins ${fmt(e.coins)}`);
       if (CONFIG.points && e.points != null) bits.push(`${fmt(e.points)} points`);
       if (e.difficulty != null) bits.push(`Difficulty ${e.difficulty} of 5`);
       if (e.attempts != null) bits.push(`${e.attempts} attempt${e.attempts === 1 ? "" : "s"}`);
       if (e.lat != null) bits.push(`Location ${e.lat.toFixed(4)}, ${e.lon.toFixed(4)}`);
-      return `<li><button type="button" class="entry" data-id="${esc(it.id)}"><span class="en">${esc(it.name)}</span><span class="eb muted">${bits.map(esc).join(" · ")}</span>${e.notes ? `<span class="enote">${esc(e.notes)}</span>` : ""}</button></li>`;
+      return `<li><button type="button" class="entry" data-id="${esc(e.id)}"><span class="en">${esc(it.name)}</span><span class="eb muted">${bits.map(esc).join(" · ")}</span>${e.notes ? `<span class="enote">${esc(e.notes)}</span>` : ""}</button></li>`;
     }).join("")}</ul>`);
   }
   $("entries").innerHTML = out.join("") || `<p class="muted">Nothing logged yet. Choose a ${CONFIG.unit} above and log it.</p>`;
@@ -234,7 +240,7 @@ async function onSave(ev) {
   const p = cur();
   const levelId = $("level").value;
   if (!p || !levelId) { $("form-status").textContent = `Choose a ${CONFIG.unit} first.`; return; }
-  const existing = entryMap(p.id).get(levelId);
+  const existing = state.editId ? state.entries.find((x) => x.id === state.editId) : null;
   const t = Date.now();
   const dif = finite($("difficulty").value);
   const att = finite($("attempts").value);
@@ -251,6 +257,7 @@ async function onSave(ev) {
   if (i >= 0) state.entries[i] = rec; else state.entries.push(rec);
   await persist([["entries", "put", rec]]);
   const next = suggestNext(p, levelId);
+  state.editId = null;
   state.level = next ? next.id : levelId; // prefilled; the picker still lets you go anywhere
   renderLevelSelect(); fillForm(); renderSummary(); renderBackup();
   $("form-status").textContent = next ? `Saved ${nameOf(p, levelId)}. Next: ${next.name}` : `Saved ${nameOf(p, levelId)}. Everything is logged.`;
@@ -276,9 +283,10 @@ async function captureLocation(id) {
 }
 async function onDelete() {
   const p = cur();
-  const e = p && state.level ? entryMap(p.id).get(state.level) : null;
-  if (!e || !confirm(`Delete the entry for ${nameOf(p, e.levelId)}?`)) return;
+  const e = state.editId ? state.entries.find((x) => x.id === state.editId) : null;
+  if (!e || !confirm(`Delete this entry for ${nameOf(p, e.levelId)}?`)) return;
   state.entries = state.entries.filter((x) => x.id !== e.id);
+  state.editId = null;
   await persist([["entries", "delete", e.id]]);
   renderLevelSelect(); fillForm(); renderSummary(); renderBackup();
 }
@@ -291,6 +299,7 @@ async function onAddCustom() {
   p.custom.push({ id, name });
   p.updatedAt = Date.now();
   state.level = id;
+  state.editId = null;
   await persist([["playthroughs", "put", p]]);
   renderLevelSelect(); fillForm(); renderSummary();
 }
@@ -301,6 +310,7 @@ function selectPlaythrough(id) {
   lsSet("current", id || "");
   const p = cur();
   state.level = p ? startLevel(p) : "";
+  state.editId = null;
   renderAll();
 }
 async function onNewPlaythrough() {
@@ -418,15 +428,16 @@ $("pt-new2").addEventListener("click", onNewPlaythrough);
 $("pt-delete").addEventListener("click", onDeletePlaythrough);
 $("pt-name").addEventListener("change", (e) => onPlaythroughField("name", e.target.value));
 $("pt-system").addEventListener("change", (e) => onPlaythroughField("system", e.target.value));
-$("level").addEventListener("change", (e) => { state.level = e.target.value; fillForm(); });
+$("level").addEventListener("change", (e) => { state.level = e.target.value; state.editId = null; fillForm(); });
+$("cancel-edit").addEventListener("click", () => { state.editId = null; fillForm(); });
 $("log-form").addEventListener("submit", onSave);
 $("delete").addEventListener("click", onDelete);
 $("add-custom").addEventListener("click", onAddCustom);
 $("entries").addEventListener("click", (e) => {
   const b = e.target.closest(".entry");
   if (!b) return;
-  state.level = b.dataset.id;
-  renderLevelSelect(); fillForm();
+  state.editId = b.dataset.id;
+  fillForm();
   $("log-form").scrollIntoView();
 });
 $("export").addEventListener("click", exportBackup);
