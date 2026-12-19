@@ -38,7 +38,7 @@
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
-    .wrap { max-width: 36rem; margin: 0 auto; padding: 0 1rem 3rem; }
+    .wrap { max-width: 36rem; margin: 0 auto; padding: 0 1rem 1rem; }
     header { padding: 0.75rem 0 0; }
     h1 { font-size: 1.6rem; margin: 0; letter-spacing: -0.03em; color: var(--primary); }
     .muted { color: var(--muted); }
@@ -48,11 +48,12 @@
     #timer { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
     #status { min-height: 1.5em; margin: 0 0 0.5rem; }
 
-    #board { display: grid; grid-template-columns: 1.5rem repeat(6, 1fr); gap: 3px; touch-action: none; user-select: none; -webkit-user-select: none; }
+    /* On short screens the board shrinks so the buttons stay in view. */
+    #board { display: grid; grid-template-columns: 1.5rem repeat(6, 1fr); gap: 3px; width: min(100%, max(16rem, calc(100dvh - 27rem))); margin: 0 auto; user-select: none; -webkit-user-select: none; }
     .axis { display: grid; place-items: center; color: var(--muted); font-weight: 600; }
     .cell { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
     .cell.blocked { background: var(--block); border-color: var(--block); }
-    .cell.filled { touch-action: none; }
+    .cell.filled { touch-action: pan-y; -webkit-touch-callout: none; }
     .cell.ghost { background: color-mix(in srgb, var(--accent) 45%, var(--bg)); border-color: var(--accent); }
     .cell.nofit { background: transparent; border: 1px dashed var(--muted); }
     button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -80,7 +81,9 @@
       [data-piece="box4"] { --c: #35A24A; }
     }
 
-    #tray { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; margin: 1rem 0 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #tray { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; margin: 1rem 0 0; user-select: none; -webkit-user-select: none; }
+    .piece:not(.down) { touch-action: pan-y; -webkit-touch-callout: none; }
+    .held { outline: 3px solid var(--accent); outline-offset: 2px; }
     .piece { aspect-ratio: 1; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; cursor: grab; }
     .piece.down { opacity: 0.3; cursor: default; }
     .mini { display: grid; gap: 2px; width: max-content; }
@@ -125,7 +128,7 @@
       <button type="button" id="reveal">Solution</button>
     </div>
 
-    <small id="version">2026-12-19T00:42:33Z</small>
+    <small id="version">2026-12-19T01:54:54Z</small>
   </div>
   <script type="module" src="/genius-square/app.js"></script>
   <script>

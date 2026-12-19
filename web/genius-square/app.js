@@ -13,6 +13,7 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 const GAP = 3;
 const LIFT = 72; // a finger hides the piece it drags, so the piece rides above it
 const DRAG_START = 8;
+const HOLD_MS = 180; // a finger must rest this long on a piece before it drags; a quick swipe scrolls the page
 const DOUBLE_TAP_MS = 350;
 
 /** Each piece cycles through every distinct rotation and mirror image as it is tapped. */
@@ -131,7 +132,7 @@ addEventListener("visibilitychange", () => !document.hidden && checkDay());
 addEventListener("focus", checkDay);
 
 // Dragging. Tap a tray piece to turn it; drag a piece to the board; double-tap a placed piece to send it back.
-/** @type {{ id: string, from: "tray" | "board", old: Cell[] | null, x: number, y: number, moved: boolean, ghost: HTMLElement | null, pitch: number, spot: { cells: Cell[], ok: boolean } | null } | null} */
+/** @type {{ id: string, from: "tray" | "board", old: Cell[] | null, x: number, y: number, moved: boolean, armed: boolean, hold: ReturnType<typeof setTimeout> | null, el: Element, ghost: HTMLElement | null, pitch: number, spot: { cells: Cell[], ok: boolean } | null } | null} */
 let drag = null;
 let lastTap = { id: "", at: 0 };
 
@@ -141,14 +142,22 @@ addEventListener("pointerdown", (e) => {
   const cell = e.target.closest(".cell.filled");
   const id = tile instanceof HTMLElement && !tile.classList.contains("down") ? tile.dataset.id : cell instanceof HTMLElement ? cell.dataset.owner : "";
   if (!id) return;
-  e.preventDefault();
-  drag = { id, from: tile ? "tray" : "board", old: placed.get(id) ?? null, x: e.clientX, y: e.clientY, moved: false, ghost: null, pitch: 0, spot: null };
+  const d = { id, from: /** @type {"tray" | "board"} */ (tile ? "tray" : "board"), old: placed.get(id) ?? null, x: e.clientX, y: e.clientY, moved: false, armed: e.pointerType === "mouse", hold: null, el: /** @type {Element} */ (tile ?? cell), ghost: null, pitch: 0, spot: null };
+  if (!d.armed) {
+    d.hold = setTimeout(() => {
+      d.armed = true;
+      d.el.classList.add("held");
+      navigator.vibrate?.(10);
+    }, HOLD_MS);
+  }
+  drag = d;
 });
 
 addEventListener("pointermove", (e) => {
   if (!drag) return;
   if (!drag.moved) {
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < DRAG_START) return;
+    if (!drag.armed) return endPress(); // moved before the hold: the page scrolls instead
     liftPiece(drag);
   }
   moveGhost(drag, e);
@@ -157,7 +166,7 @@ addEventListener("pointermove", (e) => {
 addEventListener("pointerup", (e) => {
   if (!drag) return;
   const d = drag;
-  drag = null;
+  endPress();
   if (!d.moved) return tap(d);
   d.ghost?.remove();
   trayEl.classList.remove("dragging");
@@ -181,11 +190,23 @@ addEventListener("pointerup", (e) => {
   paint();
 });
 
+/** Forget the current press. */
+function endPress() {
+  if (!drag) return;
+  if (drag.hold) clearTimeout(drag.hold);
+  drag.el.classList.remove("held");
+  drag = null;
+}
+
+// Once a piece is held, the finger belongs to the piece and the page must not scroll under it.
+addEventListener("touchmove", (e) => drag?.armed && e.cancelable && e.preventDefault(), { passive: false });
+addEventListener("contextmenu", (e) => drag && e.preventDefault());
+
 addEventListener("pointercancel", () => {
   if (!drag) return;
   drag.ghost?.remove();
   if (drag.moved && drag.old) placed.set(drag.id, drag.old);
-  drag = null;
+  endPress();
   trayEl.classList.remove("dragging");
   paint();
 });
