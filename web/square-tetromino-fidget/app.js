@@ -44,6 +44,14 @@ const rots = Object.fromEntries(PIECE_TYPES.map((t) => [t, 0]));
 let hover = null;
 let filter = "all";
 let showAllLog = false;
+/** The finished square on its way off the grid: the grid is locked until it is cleared. @type {{ kind: "mono" | "multi", phase: "morph" | "meld" | "hold" } | null} */
+let seq = null;
+/** @type {ReturnType<typeof setTimeout>[]} */
+let timers = [];
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let toastTimer;
+// How long each stage of a finished square lasts, in milliseconds.
+const MORPH_MS = 3000, MELD_MS = 3000, HOLD_MS = 3000, TOAST_MS = 12000;
 
 const CHECKLIST = allSquares();
 
@@ -167,11 +175,10 @@ function buildGrid() {
 }
 
 function renderGrid() {
-  const preview = hover && !grid[hover.row][hover.col] ? placementAt(grid, /** @type {any} */ (selected), rots[selected], hover.row, hover.col) : null;
+  const preview = hover && !seq && !grid[hover.row][hover.col] ? placementAt(grid, /** @type {any} */ (selected), rots[selected], hover.row, hover.col) : null;
   const ghost = new Set();
   if (preview) for (const [r, c] of ORIENTATIONS[preview.type][preview.rot]) ghost.add((preview.row + r) * SIZE + preview.col + c);
-  const sq = squareOn(grid);
-  $("grid").className = "grid" + (sq ? " " + sq.kind : "");
+  $("grid").className = "grid" + (seq ? ` ${seq.kind} ${seq.phase}` : "");
   cellEls.forEach((b, i) => {
     const r = Math.floor(i / SIZE), c = i % SIZE;
     const cell = grid[r][c];
@@ -186,12 +193,13 @@ function renderGrid() {
     b.setAttribute("aria-label", `Row ${r + 1}, column ${c + 1}, ${cell ? `${cell.type} piece, pick it up` : `empty, place ${selected}`}`);
   });
   const n = piecesOn(grid).length;
-  $("clear").toggleAttribute("disabled", n === 0);
+  $("clear").toggleAttribute("disabled", n === 0 || !!seq);
   $("count").textContent = `${n} of 4 pieces placed`;
 }
 
 /** @param {number} r @param {number} c */
 function tapCell(r, c) {
+  if (seq) return;
   const cell = grid[r][c];
   if (cell) {
     const p = lift(grid, r, c);
@@ -209,7 +217,10 @@ function tapCell(r, c) {
     if (sq) {
       const isNew = !completed().has(sq.key);
       record({ action: "square", square: sq.kind, key: sq.key });
-      say(isNew ? `A ${sq.kind} square, new on the checklist.` : `A ${sq.kind} square you already had.`);
+      saveGrid();
+      renderAll();
+      finishSquare(sq.kind, sq.key, isNew);
+      return;
     } else say(`Placed ${p.type}.`);
   }
   saveGrid();
@@ -271,6 +282,7 @@ function renderChecklist() {
   }
   const have = CHECKLIST.filter((s) => done.has(s.key)).length;
   $("total").textContent = `${have} of ${CHECKLIST.length} squares made`;
+  $("open-checklist").textContent = `Checklist: ${have} of ${CHECKLIST.length}`;
 }
 
 function renderLog() {
@@ -299,6 +311,67 @@ function renderAll() {
   renderChecklist();
   renderLog();
   renderBackup();
+}
+
+// ---- finished square ----
+
+/** @param {"mono" | "multi"} kind @param {string} key @param {boolean} isNew */
+function finishSquare(kind, key, isNew) {
+  seq = { kind, phase: "morph" };
+  say(`A ${kind} square.`);
+  renderGrid();
+  showToast(kind, key, isNew);
+  // The colors turn gold or silver with the pieces still showing, then the pieces merge into one block, then it clears.
+  timers.push(setTimeout(() => { if (seq) { seq.phase = "meld"; renderGrid(); } }, MORPH_MS));
+  timers.push(setTimeout(() => { if (seq) { seq.phase = "hold"; renderGrid(); } }, MORPH_MS + MELD_MS));
+  timers.push(setTimeout(clearSquare, MORPH_MS + MELD_MS + HOLD_MS));
+}
+
+function clearSquare() {
+  for (const t of timers) clearTimeout(t);
+  timers = [];
+  const n = piecesOn(grid).length;
+  grid = emptyGrid();
+  if (n) record({ action: "clear", count: n });
+  seq = null;
+  saveGrid();
+  say("Square cleared. Build the next one.");
+  renderAll();
+}
+
+/** @param {"mono" | "multi"} kind @param {string} key @param {boolean} isNew */
+function showToast(kind, key, isNew) {
+  const item = CHECKLIST.find((s) => s.key === key);
+  const done = completed().get(key);
+  const have = CHECKLIST.filter((s) => completed().has(s.key)).length;
+  const toast = /** @type {HTMLDialogElement} */ ($("toast"));
+  $("toast-title").textContent = `${kind === "mono" ? "Mono" : "Multi"} square complete`;
+  const body = $("toast-body");
+  body.textContent = "";
+  if (item) {
+    const wrap = document.createElement("div");
+    wrap.className = "toast-thumb sheet";
+    wrap.append(thumb(item, true));
+    body.append(wrap);
+  }
+  const text = document.createElement("div");
+  const line = (/** @type {string} */ t) => { const p = document.createElement("p"); p.textContent = t; text.append(p); };
+  line(isNew ? "New on the checklist." : `Already on the checklist: made ${done?.times ?? 1} times.`);
+  line(`${have} of ${CHECKLIST.length} squares made, ${CHECKLIST.filter((s) => s.kind === kind && completed().has(s.key)).length} of ${CHECKLIST.filter((s) => s.kind === kind).length} ${kind}.`);
+  if (item) {
+    const ul = document.createElement("ul");
+    for (const p of item.pieces) {
+      const li = document.createElement("li");
+      const n = orientationCount(p.type);
+      li.textContent = `${p.type}${n > 1 ? `, turn ${p.rot + 1} of ${n}` : ""}, top left at row ${p.row + 1}, column ${p.col + 1}`;
+      ul.append(li);
+    }
+    text.append(ul);
+  }
+  body.append(text);
+  clearTimeout(toastTimer);
+  if (!toast.open) toast.show();
+  toastTimer = setTimeout(() => toast.close(), TOAST_MS);
 }
 
 // ---- backup ----
@@ -361,6 +434,11 @@ function finishImport(replace) {
 // ---- wiring ----
 
 buildGrid();
+$("open-checklist").addEventListener("click", () => { renderChecklist(); /** @type {HTMLDialogElement} */ ($("checklist-dialog")).showModal(); });
+$("close-checklist").addEventListener("click", () => /** @type {HTMLDialogElement} */ ($("checklist-dialog")).close());
+$("toast-close").addEventListener("click", () => { clearTimeout(toastTimer); /** @type {HTMLDialogElement} */ ($("toast")).close(); });
+// A finished square left on the grid by an earlier visit is cleared.
+if (squareOn(grid)) { const n = piecesOn(grid).length; grid = emptyGrid(); record({ action: "clear", count: n }); saveGrid(); }
 $("rotate").addEventListener("click", () => { rots[selected] = turn(/** @type {any} */ (selected), rots[selected]); renderPalette(); renderGrid(); });
 $("clear").addEventListener("click", () => {
   const n = piecesOn(grid).length;
