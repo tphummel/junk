@@ -12,9 +12,10 @@ Status: phase 1. Only `/jigseer/status` and `/jigseer/health` exist; `/jigseer/`
 | `api/jigseer/url.ts` | `url()`: every link, redirect and form action goes through it |
 | `api/jigseer/room.ts` | `JigseerRoom`, a Durable Object per puzzle that only broadcasts "refresh" to open pages (exported from `api/index.ts`) |
 | `api/jigseer/live.ts` | Worker-side helpers: `notifyRoom`, the write limit (`writeLimited`), the same-origin WebSocket check |
+| `api/jigseer/db.ts` | All SQL for owned puzzles: create, list, owner check, delete, export and delete for the account |
 | `api/jigseer/id.ts` | Puzzle ids: `newPuzzleId()` (a random UUID), `parsePuzzleId()`, `puzzleIdFromText()` |
-| `api/db/schema.ts` | Migration `0003_jigseer` (`app_jigseer_puzzles`, `app_jigseer_hits`), applied by the Worker on first use ([ADR 0007](../../adr/0007-server-data.md)) |
-| `api/jigseer.test.mjs`, `api/jigseer-db.test.mjs`, `api/jigseer-live.test.mjs` | Tests, on the shared D1 shim in `api/auth-lib/testing.mjs` and stub room and limit bindings |
+| `api/db/schema.ts` | Migrations `0003_jigseer` (`app_jigseer_puzzles`, `app_jigseer_hits`) and `0004_jigseer_owner` (`user_id`), applied by the Worker on first use ([ADR 0007](../../adr/0007-server-data.md)) |
+| `api/jigseer.test.mjs`, `api/jigseer-db.test.mjs`, `api/jigseer-live.test.mjs`, `api/jigseer-owner.test.mjs` | Tests, on the shared D1 shim in `api/auth-lib/testing.mjs` and stub room and limit bindings |
 
 There is no `web/jigseer/` directory: `/jigseer` and `/jigseer/*` are in `run_worker_first`, so a file there would be shadowed.
 
@@ -37,7 +38,7 @@ Nothing to create by hand: the app uses the shared `DB` binding and `junk-previe
 
 ## Access
 
-A puzzle is named by a random UUID, and the link is the permission ([ADR 0007](../../adr/0007-server-data.md) item 4b). There are no accounts. Anyone holding a puzzle's link can view it, record hits, edit its settings and notes, and correct or remove individual hits. Nobody can delete a puzzle in the app, and a link cannot be revoked; the site owner removes a puzzle by hand. A wrong or malformed id gets the same 404 page. Pages are `noindex` and send `Referrer-Policy: same-origin`.
+A puzzle is named by a random UUID, and the link is the permission to use it. Anyone holding a puzzle's link, with no account, can view it, record hits, edit its settings and notes, and correct or remove individual hits. A junk account is needed to create puzzles (up to 20) and to delete them, and only the account that created a puzzle can delete it. A link cannot be revoked. A wrong or malformed id gets the same 404 page. Pages are `noindex` and send `Referrer-Policy: same-origin`. The account's puzzles are included in the account data export and removed when the account is deleted ([ADR 0007](../../adr/0007-server-data.md); this app's design is ahead of that ADR's item 4b, see `PLAN.md`).
 
 ## What it stores
 

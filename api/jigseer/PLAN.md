@@ -3,7 +3,7 @@
 Status: phase 1 built (status, health, schema), plus the realtime room and the write limit. Reconciled with `main` on 2026-12-19, after the ADRs were consolidated; section 3 lists what no longer fits and needs your decision.
 
 Scope, as decided:
-- **Hosted, no accounts.** A puzzle is named by a random UUID that replaces the old short code. Anyone holding the link can add and edit its data, but nobody can delete a puzzle through the app. No paid plans.
+- **Hosted.** A puzzle is named by a random UUID that replaces the old short code. Anyone holding the link, with no account, can read it and add and edit its data. Creating and deleting puzzles needs a junk account, and only the creator can delete. No paid plans.
 - **Hangs off junk.** It is served at `https://junk.tomhummel.com/jigseer/` by the existing `junk` Worker, not a separate Worker or hostname.
 - **No admin.** `/admin` and the SQLite download are dropped, not ported.
 - **Starts empty.** No data migration from the Fly app.
@@ -26,11 +26,12 @@ Routes to port (all under `/jigseer` in the new home):
 
 | Route | Behavior |
 | --- | --- |
-| `GET /` , `GET /?code=X` | Home form; a pasted puzzle link or UUID (`puzzleIdFromText`) redirects to `/p/<uuid>/play`; anything else re-renders with a notice |
-| `POST /puzzles` | Create a puzzle (name, optional piece count); the id is `crypto.randomUUID()` and the response redirects to its link |
+| `GET /` , `GET /?code=X` | Home: a form that takes a pasted puzzle link or UUID (`puzzleIdFromText`) and redirects to `/p/<uuid>/play` (anything else re-renders with a notice). Signed in, it also lists the account's puzzles and offers the create form |
+| `POST /puzzles` | Needs an account (signed-out goes to `/account/login`). Create a puzzle (name, optional piece count); the id is `crypto.randomUUID()`, the owner is the account, and the response redirects to its link. At most 20 per account (`429`) |
 | `GET /p/:id/{play,leaderboard,story,transcript,settings}` | Server-rendered tabs (`/p/:id` is `play`) |
 | `POST /p/:id/hits` | Record a hit (player, connection count) |
-| `POST /p/:id/settings` | Update pieces and notes. ~~`/settings/delete`~~ is dropped: no one can delete a puzzle in the app |
+| `POST /p/:id/settings` | Update pieces and notes (any link holder) |
+| `POST /p/:id/settings/delete` | Needs the owner's account and the typed word `delete`. Signed-out goes to login; a signed-in non-owner gets `403`. Deleting also tells open pages (`notifyRoom`) so they reload to a 404. The settings page shows this form only to the owner |
 | `GET /p/:id/settings/export` | ZIP of `puzzle.csv` and `hits.csv` |
 | `POST /p/:id/transcript/delete` | Delete one hit (a correction, which counts as editing data; confirm) |
 | `GET /p/:id/qr` | QR code for the share URL, cached forever. Made in the Worker: the old app sent the puzzle URL to `api.qrserver.com`, which would now leak the secret |
@@ -77,13 +78,15 @@ Reviewed on 2026-12-19 against ADRs 0001 to 0010, `skill/new-api`, and `api/part
 - Notices after redirects travel as keys mapped to fixed text (0006). Tests cover escaping, `no-store`, cross-site `403`, and every notice key.
 - ADR 0005 (browser data) applies only if the play page remembers the player's name in the browser; if it does, it needs export/import and the backup reminder. The PHP templates store nothing in the browser today.
 
-**Decided on 2026-12-19: ownerless UUID links.** ADR 0007 item 4b (edited in place, with an `Updated` line) allows a record with no owner, named by a random UUID: anyone holding the link can read it and add to or change it, never delete it, and the link cannot be revoked. Consequences, all handled in phase 2:
-- **Ids.** `api/jigseer/id.ts`: `crypto.randomUUID()` (122 random bits), `parsePuzzleId` for route params, `puzzleIdFromText` for the home form (accepts a pasted link). The table's `id TEXT` is unchanged. A malformed id and an unknown id get the same 404 page, so ids cannot be probed.
-- **Secrecy.** `noindex` and `Referrer-Policy: same-origin` are already set (not `no-referrer`, which makes browsers send `Origin: null` and breaks the same-site write check; `party-post` found the same). The id sits in the path, so it is also in Cloudflare's request logs, visible to the account owner only. No third party gets it: QR is generated in the Worker.
-- **No delete.** The settings page loses its danger zone; no route deletes a puzzle. The site owner removes one by hand with `wrangler d1 execute`. Child rows still cascade. No `registerUserData`.
-- **Abuse without accounts.** Anyone can create puzzles and write to a puzzle they have a link to. Phase 2 sets caps (answering `413`/`429`) and states them in the file comment: puzzle name 100 characters, notes 2,000, player name 40, at most 20 players and 20,000 hits per puzzle, and a limit on puzzle creation. Open: the creation limit (decision 2 below).
-- **A leaked link is permanent.** Anyone with it can add or delete hits and change settings, and there is no rotate. Rotation could be added later by giving a puzzle a second, secret write link; not planned.
-- **No expiry.** Puzzles live until the owner removes them; Time Travel keeps removed rows for its window.
+**Decided on 2026-12-19: UUID links, owned by an account.** A puzzle is named by a random UUID. The creator's junk account owns it. Anyone holding the link, signed in or not, can read it and add to or change its hits, notes and piece count; only the owner can delete it. Handled in phase 2 unless noted:
+- **Ids.** `api/jigseer/id.ts`: `crypto.randomUUID()` (122 random bits), `parsePuzzleId` for route params, `puzzleIdFromText` for the home form (accepts a pasted link). A malformed id and an unknown id get the same 404 page, so ids cannot be probed.
+- **Owner data (built).** Migration `0004_jigseer_owner` adds a nullable `user_id` (SQLite cannot add a NOT NULL column without a default; the app always sets it) and an index starting with it. `api/jigseer/db.ts` holds the owner-scoped SQL: create (20 puzzles per account), list, `isOwner`, `deleteOwned`, and the export and delete registered with `registerUserData` (an account's puzzles and hits; no IP addresses or user agents, which are about other people). Tests cover isolation between two accounts.
+- **Link holders versus owners.** Link routes look a puzzle up by id alone (`findPuzzle`). The owner's id is never taken from the request; it comes only from the session. The owner's name is never shown on puzzle pages.
+- **Secrecy.** `noindex` and `Referrer-Policy: same-origin` are set (not `no-referrer`, which makes browsers send `Origin: null` and breaks the same-site write check; `party-post` found the same). The id is in the path, so it is also in Cloudflare's request logs, visible to the account owner only. No third party gets it: QR is generated in the Worker.
+- **Abuse.** Open signup means anyone can make an account, so the 20-puzzle cap and the write limit are the brakes, plus per-puzzle caps (phase 2, answering `413`/`429`): name 100 characters, notes 2,000, player name 40, 20 players, 20,000 hits.
+- **A leaked link is permanent.** Anyone with it can add or delete hits and change settings, and there is no rotate. Only the owner can delete the puzzle itself.
+- **Account deletion removes the account's puzzles** and their hits, and any open pages see a 404 on their next load.
+- **ADR 0007 is now out of date for this app.** Its item 4b, added earlier today, describes ownerless puzzles that nobody can delete, which is no longer the design. ADRs are frozen for now by choice; when they are touched, item 4b should become "the owner creates and deletes; link holders write child data" (and the exception in item 4 widened to match).
 
 **Decided on 2026-12-19, not yet in an ADR (on purpose; a later ADR may capture them)**
 - **A Durable Object per puzzle**, as a fan-out hub only. D1 stays the store, so queries, caps and hand removal stay plain SQL. The object is addressed by `getByName(<puzzle uuid>)` after the Worker has checked the puzzle exists, so a random UUID never creates a room. ADR 0007 item 1 says other Durable Object uses need their own ADR; this one does not have it yet.

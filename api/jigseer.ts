@@ -1,14 +1,26 @@
 // jigseer: hosted Jigseer, Worker-rendered at /jigseer/ (ADR 0006). Plan and status: api/jigseer/README.md.
 //   Phase 1: GET /status, GET /health. Pages and writes come in later phases.
 //
-// Store: shared D1, tables app_jigseer_* (migration 0003). Ownerless link data (ADR 0007 item 4b): a puzzle is named by a
-//   random UUID; anyone with the link, signed in or not, can read it and add or change its hits, notes and piece count, but
-//   nobody can delete a puzzle through the app (the site owner does, by hand). No user_id, so no registerUserData.
-// Caps: none yet (phase 2 sets per-puzzle caps and a creation rate limit, answering 413 or 429).
+// Store: shared D1, tables app_jigseer_* (migrations 0003, 0004). A puzzle is named by a random UUID and owned by the signed-in
+//   account that created it. Creating, listing and deleting puzzles need that account (signed-out visitors go to
+//   /account/login); only the owner can delete one. Anyone holding the puzzle's link, signed in or not, can read it and add or
+//   change its hits, notes and piece count. A non-owner's delete is refused with 403.
+// Caps: 20 puzzles per account (429); phase 2 adds per-puzzle caps (name 100, notes 2,000, player name 40, 20 players, 20,000
+//   hits, answering 413 or 429).
+// Export and delete (ADR 0007): an account's puzzles with their hits (player, count, times; no IP addresses or user agents);
+//   delete removes all of the account's puzzles and their hits. Puzzles other people own are untouched.
 import { Hono } from "hono";
 import { sameOriginWrites, schemaReady, type Env } from "./auth-lib/session.ts";
+import { registerUserData } from "./auth-lib/user-data.ts";
+import * as db from "./jigseer/db.ts";
 import { parsePuzzleId } from "./jigseer/id.ts";
 import { clientKey, sameOriginHandshake, writeLimited, type LiveEnv } from "./jigseer/live.ts";
+
+registerUserData({
+  name: "jigseer",
+  export: (env, userId) => db.exportForUser(env.DB, userId),
+  delete: (env, userId) => db.deleteAllForUser(env.DB, userId),
+});
 
 type JigseerEnv = { Bindings: Env["Bindings"] & Partial<LiveEnv>; Variables: Env["Variables"] };
 
@@ -57,7 +69,7 @@ app.get("/health", schemaReady, async (c) => {
 // A malformed id and an unknown id are the same 404. The room sends "refresh" messages; it never sends puzzle data.
 app.get("/p/:id/live", schemaReady, async (c) => {
   const id = parsePuzzleId(c.req.param("id"));
-  const known = id ? await c.env.DB.prepare("SELECT 1 AS ok FROM app_jigseer_puzzles WHERE id = ?").bind(id).first() : null;
+  const known = id ? await db.findPuzzle(c.env.DB, id) : null;
   if (!id || !known) return c.text("Not found", 404);
   if (!sameOriginHandshake(c.req.raw)) return c.text("Forbidden", 403);
   if (c.req.header("Upgrade") !== "websocket" || !c.env.JIGSEER_ROOM) return c.text("Expected a WebSocket", 426);

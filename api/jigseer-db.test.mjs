@@ -46,3 +46,13 @@ test("a hit needs an existing puzzle", async () => {
     sqlite.prepare("INSERT INTO app_jigseer_hits (puzzle_id, player_name, created_at, updated_at) VALUES ('NOPE', 'Sam', ?, ?)").run(now, now),
   );
 });
+
+test("0004 upgrades a database that already has 0003 and a puzzle, leaving the old row without an owner", async () => {
+  const { applyMigrations, MIGRATIONS } = await import("./db/schema.ts");
+  const db = createD1();
+  const before = MIGRATIONS.filter((m) => m.id <= "0003_jigseer");
+  await applyMigrations(db, before);
+  db.raw.prepare("INSERT INTO app_jigseer_puzzles (id, name, created_at, updated_at) VALUES ('old', 'Old', 1, 1)").run();
+  assert.deepEqual(await applyMigrations(db), ["0004_jigseer_owner"]);
+  assert.equal(db.raw.prepare("SELECT user_id FROM app_jigseer_puzzles WHERE id = 'old'").get().user_id, null);
+});
