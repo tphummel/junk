@@ -2,7 +2,7 @@ import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
   handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent, endIfStale,
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
-  startsSession, cardName, heldFromMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands,
+  startsSession, cardName, heldFromMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands, removeSession,
 } from '/video-poker/game.js';
 import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold } from '/video-poker/coach.js';
 
@@ -81,6 +81,12 @@ function persist(records, replace = false) {
       for (const r of records.sessions || []) tx.objectStore('sessions').put(r);
       for (const r of records.hands || []) tx.objectStore('hands').put(r);
       for (const r of records.buyIns || []) tx.objectStore('buyins').put(r);
+      const rm = records.remove;
+      if (rm) {
+        for (const id of rm.sessions) tx.objectStore('sessions').delete(id);
+        for (const id of rm.hands) tx.objectStore('hands').delete(id);
+        for (const id of rm.buyIns) tx.objectStore('buyins').delete(id);
+      }
       await done(tx);
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     } catch { saveBroken = true; }
@@ -342,8 +348,10 @@ function renderSessions() {
   $('sessionsEmpty').hidden = rows.length > 0;
   for (const { session: x, stats: st } of rows.slice(0, 30)) {
     const li = document.createElement('li');
+    li.className = 'swipe';
     const b = document.createElement('button');
     b.type = 'button';
+    b.className = 'swiper';
     b.setAttribute('aria-pressed', String(scope === 'session' && sh && sh.id === x.id));
     const l = document.createElement('span');
     l.textContent = `${when(x.at)}${x.endedAt ? '' : ' (in progress)'}`;
@@ -354,10 +362,90 @@ function renderSessions() {
     n.className = 'net';
     n.textContent = signed(st.net);
     b.append(l, m, n);
-    b.addEventListener('click', () => commit(() => { scope = 'session'; viewId = x.id; }));
+    b.addEventListener('click', () => {
+      if (li.classList.contains('open')) closeSwipe(li);
+      else commit(() => { scope = 'session'; viewId = x.id; });
+    });
     li.append(b);
+    // A hand in play belongs to its session, so that session can't be deleted until the hand is drawn.
+    if (!(round && round.sessionId === x.id)) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'del';
+      del.textContent = 'Delete session';
+      del.tabIndex = -1;
+      del.addEventListener('click', () => deleteSession(x, st));
+      li.append(del);
+      makeSwipeable(li, b);
+    }
     ol.append(li);
   }
+}
+
+/** How far a row slides to show its Delete button, in pixels. */
+const SWIPE_OPEN = 112;
+let openRow = null;
+
+function closeSwipe(li) {
+  li.classList.remove('open');
+  li.firstChild.style.transform = '';
+  li.querySelector('.del').tabIndex = -1;
+  if (openRow === li) openRow = null;
+}
+
+function openSwipe(li) {
+  if (openRow && openRow !== li) closeSwipe(openRow);
+  li.classList.add('open');
+  li.firstChild.style.transform = `translateX(${-SWIPE_OPEN}px)`;
+  li.querySelector('.del').tabIndex = 0;
+  openRow = li;
+}
+
+/** Swipe a session row left to show Delete; swipe right, tap the row or press Escape to hide it again. */
+function makeSwipeable(li, row) {
+  let startX = 0; let startY = 0; let from = 0; let dragging = false; let moved = false;
+  row.addEventListener('pointerdown', (e) => {
+    startX = e.clientX; startY = e.clientY; dragging = false; moved = false;
+    from = li.classList.contains('open') ? -SWIPE_OPEN : 0;
+  });
+  row.addEventListener('pointermove', (e) => {
+    const dx = e.clientX - startX; const dy = e.clientY - startY;
+    if (!dragging) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+      dragging = true; moved = true;
+      row.setPointerCapture(e.pointerId);
+      li.classList.add('dragging');
+    }
+    row.style.transform = `translateX(${Math.min(0, Math.max(-SWIPE_OPEN, from + dx))}px)`;
+  });
+  const end = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    li.classList.remove('dragging');
+    const x = Math.min(0, Math.max(-SWIPE_OPEN, from + (e.clientX - startX)));
+    if (x < -SWIPE_OPEN / 2) openSwipe(li); else closeSwipe(li);
+  };
+  row.addEventListener('pointerup', end);
+  row.addEventListener('pointercancel', end);
+  // A drag ends in a click on the row; it must not select the session.
+  row.addEventListener('click', (e) => { if (moved) { e.stopImmediatePropagation(); moved = false; } }, true);
+  row.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); openSwipe(li); }
+    else if (e.key === 'ArrowRight' || e.key === 'Escape') closeSwipe(li);
+  });
+}
+
+/** Ask, then delete a session with its hands and buy-ins. */
+function deleteSession(x, st) {
+  if (round && round.sessionId === x.id) return;
+  const text = `Delete the session started ${when(x.at)}, with its ${st.hands} hands (${signed(st.net)})? This can't be undone.`;
+  if (!confirm(text)) return;
+  const out = removeSession(sessions, hands, buyIns, x.id);
+  commit(() => {
+    sessions = out.sessions; hands = out.hands; buyIns = out.buyIns;
+    if (viewId === x.id) viewId = null;
+    if (openRow) openRow = null;
+  }, { records: { remove: out.removed } });
 }
 
 function renderStats() {

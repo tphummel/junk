@@ -6,7 +6,7 @@ import {
   mergeById, mergeSessions, activeSession, sessionStats, cardName,
   sessionRows, closeSession, planDeal, endCurrent, shownSession, scopeHands, upsertById, newRound, finishRound,
   roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA, startsSession, endIfStale,
-  parseCap, endIfFull, sessionHandCount, flaggedHands,
+  parseCap, endIfFull, sessionHandCount, flaggedHands, removeSession,
   parseBankroll, sessionBuyIns, assignBuyIns,
 } from '../web/video-poker/game.js';
 import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, missedHands, reviewHands, describeHold, playInfo } from '../web/video-poker/coach.js';
@@ -663,4 +663,17 @@ test('reviewHands lists misses first, shows a missed and flagged hand once as fl
   assert.deepEqual(out.map((r) => r.kind), ['missed', 'missed', 'flagged', 'flagged']);
   assert.deepEqual(out.filter((r) => r.kind === 'missed').map((r) => r.flagged), [true, false]);
   assert.deepEqual(reviewHands([], []), []);
+});
+
+test('removeSession drops the session with its hands and buy-ins and leaves the rest alone', () => {
+  const sessions = [{ id: 's1' }, { id: 's2' }];
+  const hands = [{ id: 'a', sessionId: 's1' }, { id: 'b', sessionId: 's2' }, { id: 'c', sessionId: 's1' }];
+  const buyIns = [{ id: 'x', sessionId: 's1' }, { id: 'y', sessionId: 's2' }, { id: 'z', sessionId: null }];
+  const out = removeSession(sessions, hands, buyIns, 's1');
+  assert.deepEqual(out.sessions.map((s) => s.id), ['s2']);
+  assert.deepEqual(out.hands.map((h) => h.id), ['b']);
+  assert.deepEqual(out.buyIns.map((b) => b.id), ['y', 'z']);
+  assert.deepEqual(out.removed, { sessions: ['s1'], hands: ['a', 'c'], buyIns: ['x'] });
+  assert.equal(sessions.length, 2); assert.equal(hands.length, 3); assert.equal(buyIns.length, 3);
+  assert.deepEqual(removeSession(sessions, hands, buyIns, 'nope').removed, { sessions: [], hands: [], buyIns: [] });
 });
