@@ -6,7 +6,7 @@ import {
   mergeById, mergeSessions, activeSession, sessionStats, cardName,
   sessionRows, closeSession, planDeal, endCurrent, shownSession, scopeHands, upsertById, newRound, finishRound,
   roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA, startsSession, endIfStale,
-  parseCap, endIfFull, sessionHandCount,
+  parseCap, endIfFull, sessionHandCount, flaggedHands,
 } from '../web/video-poker/game.js';
 import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, missedHands, describeHold, playInfo } from '../web/video-poker/coach.js';
 
@@ -557,5 +557,33 @@ test('the schema 3 fixture upgrades: its session loads with no hand limit and ke
   assert.equal(out.sessions[0].cap, null);
   assert.equal(out.sessions[0].coach, true);
   assert.equal(out.hands[0].coach.ok, true);
+  assert.equal(out.dropped, 0);
+});
+
+test('a flag set during the deal is saved on the hand and survives a stored round', () => {
+  const round = newRound(2, 's', 500);
+  assert.equal(round.flag, false);
+  assert.equal(finishRound(round, 'a').flag, undefined, 'an unflagged hand carries no flag');
+  round.flag = true;
+  assert.equal(roundFromJson(roundToJson(round)).flag, true);
+  assert.equal(roundFromJson(JSON.stringify({ ...round, flag: 'yes' })).flag, false, 'only true counts');
+  const h = finishRound(round, 'b');
+  assert.equal(h.flag, true);
+  const out = parseBackup({ app: 'video-poker', schema: SCHEMA, hands: [h, { ...h, id: 'c', flag: 'yes' }, { ...h, id: 'd', flag: false }] });
+  assert.deepEqual(out.hands.map((x) => x.flag), [true, undefined, undefined]);
+});
+
+test('flaggedHands returns only flagged hands, newest first', () => {
+  const f = (id, at, flag) => ({ ...inSession(id, at, 's'), ...(flag ? { flag: true } : {}) });
+  assert.deepEqual(flaggedHands([f('a', 1, true), f('b', 2, false), f('c', 3, true), f('d', 2, true)]).map((h) => h.id), ['c', 'd', 'a']);
+  assert.deepEqual(flaggedHands([]), []);
+});
+
+test('the schema 4 fixture upgrades: its session keeps its limit and its hand is not flagged', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./video-poker-fixtures/schema-4.json', import.meta.url), 'utf8'));
+  assert.equal(upgrade(fixture).schema, SCHEMA);
+  const out = parseBackup(fixture);
+  assert.equal(out.sessions[0].cap, 50);
+  assert.equal(out.hands[0].flag, undefined);
   assert.equal(out.dropped, 0);
 });

@@ -2,7 +2,7 @@ import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
   handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent, endIfStale,
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
-  startsSession, cardName, heldFromMask, parseCap, endIfFull, sessionHandCount,
+  startsSession, cardName, heldFromMask, parseCap, endIfFull, sessionHandCount, flaggedHands,
 } from '/video-poker/game.js';
 import { PLAYS, judge, playInfo, coachStats, missedHands, describeHold } from '/video-poker/coach.js';
 
@@ -104,6 +104,7 @@ function derived() {
     view: scope === 'all' ? all : computeStats(inView, buyIns),
     coach: coachStats(inView),
     missed: missedHands(inView),
+    flagged: flaggedHands(inView),
     rows: sessionRows(sessions, hands),
     open: activeSession(sessions),
     openCount: activeSession(sessions) ? sessionHandCount(activeSession(sessions), hands) : 0,
@@ -229,6 +230,8 @@ function renderControls() {
   $('main').title = round ? 'Draw (D)' : 'Deal (D)';
   $('main').disabled = broke;
   $('max').hidden = !!round;
+  $('flagBox').hidden = !round;
+  $('flag').checked = !!(round && round.flag);
   $('max').disabled = bal < MIN_BET;
   $('max').textContent = `Bet $${Math.min(MAX_BET, Math.max(bal, MIN_BET))} and deal`;
   $('buyin').hidden = !!round || bal >= MAX_BET;
@@ -274,6 +277,7 @@ function renderMessage() {
     if (last.won > 0) m.textContent = `${h.name}. Paid ${money(last.won)}.`;
     else { m.textContent = `No win. Lost ${money(last.bet)}.`; m.className = 'loss'; }
     if (last.coach) m.textContent += ' ' + coachSays(last);
+    if (last.flag) m.textContent += ' Flagged for review.';
     if (last.capped) m.textContent += ` Session over after ${last.capped.toLocaleString()} hands.`;
   } else if (!hands.length && balance() < MIN_BET) m.textContent = 'Add $100 to start.';
   else m.textContent = '';
@@ -403,23 +407,34 @@ function logLine(label, hand, mask, play) {
   return row;
 }
 
-/** The latest hands the coach marked wrong in this view: what you were dealt, what you held, what to hold. Capped because every change redraws the page. */
-const MISSED_SHOWN = 25;
-function renderMissedLog() {
-  const { missed } = derived();
-  $('missedLogBox').hidden = missed.length === 0;
-  $('missedLogCount').textContent = missed.length > MISSED_SHOWN
-    ? `Missed hands, latest ${MISSED_SHOWN} of ${missed.length.toLocaleString()}`
-    : `Missed hands, ${missed.length.toLocaleString()}`;
-  const ol = $('missedLog');
+/** The most entries a log shows. Every change redraws the page, so a long history is capped. */
+const LOG_SHOWN = 25;
+
+/** Fill a report list with its newest entries and say how many there are in total. */
+function fillLog(name, items, box, count, list, entry) {
+  $(box).hidden = items.length === 0;
+  $(count).textContent = items.length > LOG_SHOWN
+    ? `${name}, latest ${LOG_SHOWN} of ${items.length.toLocaleString()}`
+    : `${name}, ${items.length.toLocaleString()}`;
+  const ol = $(list);
   ol.replaceChildren();
-  for (const m of missed.slice(0, MISSED_SHOWN)) {
+  for (const item of items.slice(0, LOG_SHOWN)) ol.append(entry(item));
+}
+
+/** A log entry's time line. */
+function logTime(at) {
+  const t = document.createElement('div');
+  t.className = 'when';
+  t.textContent = when(at);
+  return t;
+}
+
+/** The hands the coach marked wrong in this view: what you were dealt, what you held, what to hold. */
+function renderMissedLog() {
+  fillLog('Missed hands', derived().missed, 'missedLogBox', 'missedLogCount', 'missedLog', (m) => {
     const li = document.createElement('li');
-    const t = document.createElement('div');
-    t.className = 'when';
-    t.textContent = when(m.at);
     const mine = m.mine ? playInfo(m.mine).name : 'not a play on the list';
-    li.append(t, logLine('Dealt', m.dealt, 0b11111), logLine('You held', m.dealt, m.held, mine),
+    li.append(logTime(m.at), logLine('Dealt', m.dealt, 0b11111), logLine('You held', m.dealt, m.held, mine),
       logLine('Better hold', m.dealt, m.best, playInfo(m.play).name));
     if (m.alt) {
       const note = document.createElement('div');
@@ -427,8 +442,20 @@ function renderMissedLog() {
       note.textContent = `Rare exception: ${playInfo(m.alt).name} is slightly better than the list play.`;
       li.append(note);
     }
-    ol.append(li);
-  }
+    return li;
+  });
+}
+
+/** The hands flagged for review in this view, below the missed hands: the deal, the hold, the result, and the coach's view if it was on. */
+function renderFlaggedLog() {
+  fillLog('Flagged hands', derived().flagged, 'flaggedLogBox', 'flaggedLogCount', 'flaggedLog', (h) => {
+    const li = document.createElement('li');
+    const mine = h.coach ? (h.coach.mine ? playInfo(h.coach.mine).name : 'not a play on the list') : null;
+    li.append(logTime(h.at), logLine('Dealt', h.dealt, 0b11111), logLine('You held', h.dealt, h.held, mine));
+    if (h.coach && !h.coach.ok) li.append(logLine('Better hold', h.dealt, h.coach.best, playInfo(h.coach.play).name));
+    li.append(logLine('Result', h.final, 0b11111, `${handInfo(h.rank).name}, ${signed(h.won - h.bet)}`));
+    return li;
+  });
 }
 
 function renderHistory() {
@@ -451,6 +478,7 @@ function renderHistory() {
     when.className = 'when';
     when.textContent = `${new Date(h.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, ${handInfo(h.rank).name.toLowerCase()}, bet $${h.bet}`;
     if (h.coach && !h.coach.ok) when.textContent += `, coach: ${playInfo(h.coach.play).name.toLowerCase()}`;
+    if (h.flag) when.textContent += ', flagged';
     left.append(cards, when);
     const net = document.createElement('div');
     net.className = 'net';
@@ -485,7 +513,7 @@ function renderBackup() {
 
 function render() {
   renderPay(); renderCards(); renderBets(); renderControls(); renderMessage();
-  renderSessions(); renderStats(); renderMissedLog(); renderHistory(); renderBackup();
+  renderSessions(); renderStats(); renderMissedLog(); renderFlaggedLog(); renderHistory(); renderBackup();
 }
 
 // ---- play ----------------------------------------------------------------------------------
@@ -525,6 +553,7 @@ function toggle(i) {
 }
 
 $('coach').addEventListener('change', () => commit(() => { coachWanted = $('coach').checked; ls.set('coach', coachWanted ? '1' : '0'); }));
+$('flag').addEventListener('change', () => commit(() => { if (round) round.flag = $('flag').checked; }));
 $('cap').addEventListener('input', () => commit(() => {
   capWanted = parseCap($('cap').value);
   ls.set('cap', capWanted === null ? '' : String(capWanted));
@@ -555,8 +584,10 @@ $('buyin').addEventListener('click', () => {
   return commit(() => { buyIns = buyIns.concat(rec); }, { records: { buyIns: [rec] } });
 });
 document.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLInputElement)) return;
+  // Typing in a field is not a shortcut; a focused checkbox (the flag) should not stop them.
+  if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox')) return;
   if (round && /^[1-5]$/.test(e.key)) { toggle(Number(e.key) - 1); e.preventDefault(); }
+  else if (round && e.key.toLowerCase() === 'f') { $('flag').click(); e.preventDefault(); }
   else if (e.key.toLowerCase() === 'd' && !$('main').disabled) { $('main').click(); e.preventDefault(); }
 });
 
