@@ -255,6 +255,24 @@ export function missedHands(hands) {
 }
 
 /**
+ * One review list: every missed hand first (each marked `flagged` when you also flagged it, so it shows once),
+ * then the flagged hands that were not missed. Each list is newest first.
+ * @template {{ id: string }} M
+ * @template {{ id: string }} F
+ * @param {M[]} missed from `missedHands`
+ * @param {F[]} flagged from `flaggedHands`
+ * @returns {({ kind: 'missed', miss: M, flagged: boolean } | { kind: 'flagged', hand: F })[]}
+ */
+export function reviewHands(missed, flagged) {
+  const flaggedIds = new Set(flagged.map((h) => h.id));
+  const missedIds = new Set(missed.map((m) => m.id));
+  return [
+    ...missed.map((miss) => /** @type {const} */ ({ kind: 'missed', miss, flagged: flaggedIds.has(miss.id) })),
+    ...flagged.filter((h) => !missedIds.has(h.id)).map((hand) => /** @type {const} */ ({ kind: 'flagged', hand })),
+  ];
+}
+
+/**
  * What the coach saw across coached hands: how many decisions, how many were right, the longest run of right
  * ones, and which plays were missed most.
  * @param {{ at: number, coach?: { ok: boolean, play: string, mine: string | null } | null }[]} hands

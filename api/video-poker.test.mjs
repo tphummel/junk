@@ -9,7 +9,7 @@ import {
   parseCap, endIfFull, sessionHandCount, flaggedHands,
   parseBankroll, sessionBuyIns, assignBuyIns,
 } from '../web/video-poker/game.js';
-import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, missedHands, describeHold, playInfo } from '../web/video-poker/coach.js';
+import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, missedHands, reviewHands, describeHold, playInfo } from '../web/video-poker/coach.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
 const card = (s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]);
@@ -653,4 +653,14 @@ test('assignBuyIns only touches buy-ins with no session field, so none stays non
   const again = assignBuyIns(out, [...sessions, { id: 'later', at: 200, endedAt: null }]);
   assert.equal(again[1].sessionId, null, 'a later session does not absorb money that belonged to none');
   assert.equal(again[1], out[1], 'untouched records are returned as they were');
+});
+
+test('reviewHands lists misses first, shows a missed and flagged hand once as flagged, then the other flagged hands', () => {
+  const missed = [{ id: 'c' }, { id: 'a' }];
+  const flagged = [{ id: 'd' }, { id: 'c' }, { id: 'b' }];
+  const out = reviewHands(missed, flagged);
+  assert.deepEqual(out.map((r) => (r.kind === 'missed' ? r.miss.id : r.hand.id)), ['c', 'a', 'd', 'b']);
+  assert.deepEqual(out.map((r) => r.kind), ['missed', 'missed', 'flagged', 'flagged']);
+  assert.deepEqual(out.filter((r) => r.kind === 'missed').map((r) => r.flagged), [true, false]);
+  assert.deepEqual(reviewHands([], []), []);
 });
