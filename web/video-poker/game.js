@@ -5,6 +5,7 @@ export const SUITS = ['♣', '♦', '♥', '♠'];
 export const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 export const MIN_BET = 1;
 export const MAX_BET = 5;
+/** What a session starts with, and what "add" adds, until the player picks an amount. */
 export const BUY_IN = 100;
 
 /** Hand ranks, best first, with the name shown to the player and the pay per coin (9/6 table). */
@@ -116,7 +117,8 @@ export const cardName = (c) => RANKS[c % 13] + SUITS[Math.floor(c / 13)];
  * `flag` on a hand is true when the player marked it for review, absent otherwise.
  * `cap` on a session is the most hands it may hold, or null for no limit.
  * @typedef {{ id: string, at: number, offset: number, endedAt: number | null, updatedAt: number, coach: boolean, cap: number | null }} Session
- * @typedef {{ id: string, at: number, offset: number, amount: number }} BuyIn
+ * A buy-in is money put in during a session: its first one is the starting bankroll.
+ * @typedef {{ id: string, at: number, offset: number, sessionId: string | null, amount: number }} BuyIn
  */
 
 /**
@@ -151,7 +153,7 @@ export function computeStats(hands, buyIns) {
   };
 }
 
-export const SCHEMA = 5;
+export const SCHEMA = 6;
 /** A hand dealt this long after the previous one starts a new session. */
 export const SESSION_GAP = 6 * 3600 * 1000;
 export const APP = 'video-poker';
@@ -186,11 +188,20 @@ function cleanCoach(c) {
 /** The most hands a session may hold. */
 export const MAX_CAP = 9999;
 
-/** A hand limit from the page's input or a saved record: a whole number from 1 to MAX_CAP, else null (no limit). */
-export function parseCap(v) {
+/** A whole number from 1 to `max` from the page's input or a saved record, else null. */
+function parseWhole(v, max) {
   const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v;
-  return Number.isInteger(n) && n >= 1 && n <= MAX_CAP ? n : null;
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : null;
 }
+
+/** A hand limit from the page's input or a saved record: a whole number from 1 to MAX_CAP, else null (no limit). */
+export const parseCap = (v) => parseWhole(v, MAX_CAP);
+
+/** The most a session can start with or add at once. */
+export const MAX_BANKROLL = 1000000;
+
+/** A bankroll from the page's input: a whole number of dollars from 1 to MAX_BANKROLL, else null. */
+export const parseBankroll = (v) => parseWhole(v, MAX_BANKROLL);
 
 function cleanSession(x) {
   if (!x || typeof x.id !== 'string' || !x.id || !Number.isFinite(x.at)) return null;
@@ -202,7 +213,8 @@ function cleanSession(x) {
 function cleanBuyIn(b) {
   if (!b || typeof b.id !== 'string' || !b.id) return null;
   if (!Number.isFinite(b.at) || !Number.isInteger(b.amount) || b.amount <= 0) return null;
-  return { id: b.id, at: b.at, offset: Number.isFinite(b.offset) ? b.offset : 0, amount: b.amount };
+  return { id: b.id, at: b.at, offset: Number.isFinite(b.offset) ? b.offset : 0,
+    sessionId: typeof b.sessionId === 'string' && b.sessionId ? b.sessionId : null, amount: b.amount };
 }
 
 /**
@@ -216,9 +228,27 @@ const UPGRADES = {
   // Schema 4 added the hand limit on sessions. Older sessions had none.
   // Schema 5 lets a hand carry `flag`. Older hands have none, which means not flagged, so nothing to change.
   4: (d) => ({ ...d, schema: 5 }),
+  // Schema 6 made money belong to a session: each buy-in names its session. Older buy-ins go to the session they
+  // fall inside, else the first one that started after them. Money left over between sessions no longer carries.
+  5: (d) => ({ ...d, schema: 6, buyins: assignBuyIns(Array.isArray(d.buyins) ? d.buyins : [], Array.isArray(d.sessions) ? d.sessions : []) }),
   3: (d) => ({ ...d, schema: 4, sessions: (Array.isArray(d.sessions) ? d.sessions : []).map((x) => ({ ...x, cap: null })) }),
   2: (d) => ({ ...d, schema: 3, sessions: (Array.isArray(d.sessions) ? d.sessions : []).map((x) => ({ ...x, coach: false })) }),
 };
+
+/**
+ * Give buy-ins from before sessions owned money the session they belong to. Only buy-ins with no `sessionId` at all
+ * are touched: `null` means they were looked at and belong to none, so they stay that way. Used by the schema 5 to 6
+ * upgrade and when stored records are loaded.
+ */
+export function assignBuyIns(buys, sessions) {
+  const sorted = sessions.filter((x) => x && Number.isFinite(x.at)).sort((a, b) => a.at - b.at);
+  const inside = (t) => sorted.filter((x) => x.at <= t && (!Number.isFinite(x.endedAt) || t <= x.endedAt)).pop();
+  return buys.map((b) => {
+    if (!b || b.sessionId !== undefined) return b;
+    const home = Number.isFinite(b.at) ? inside(b.at) || sorted.find((x) => x.at > b.at) : null;
+    return { ...b, sessionId: home ? home.id : null };
+  });
+}
 
 /** Bring an older backup up to the current schema, one step at a time. */
 export function upgrade(data) {
@@ -305,14 +335,17 @@ export function closeSession(session, at, now) {
 /**
  * Which session a deal at `now` belongs to. Continues the open session unless it has been idle
  * longer than SESSION_GAP or has reached its hand limit, which closes it (at its last hand) and opens a new one.
- * `coach` and `cap` are the choices for a new session; an open session keeps its own.
+ * `options` are the choices for a new session (`coach`, `cap`, and `bankroll` with `buyInId` for its starting
+ * buy-in); an open session keeps its own. `buyIns` are the buy-in records to save, one when a session opens.
  * `changes` are the session records to save.
  * @param {Session[]} sessions @param {Hand[]} hands @param {number} now @param {string} id id for a new session
  * @param {number} [offset]
  */
-export function planDeal(sessions, hands, now, id, offset = 0, coach = false, cap = null) {
+export function planDeal(sessions, hands, now, id, offset = 0, options = {}) {
+  const { coach = false, cap = null, bankroll = null, buyInId = '' } = options;
   const cur = activeSession(sessions);
   const changes = [];
+  const buyIns = [];
   let session = cur;
   if (cur) {
     const lastAt = lastActivity(cur, hands);
@@ -321,14 +354,19 @@ export function planDeal(sessions, hands, now, id, offset = 0, coach = false, ca
   if (!session) {
     session = { id, at: now, offset, endedAt: null, updatedAt: now, coach, cap: parseCap(cap) };
     changes.push(session);
+    const amount = parseBankroll(bankroll);
+    if (amount) buyIns.push({ id: buyInId, at: now, offset, sessionId: id, amount });
   }
-  return { session, changes };
+  return { session, changes, buyIns };
 }
 
 /** Whether a deal at `now` would open a new session, the only time the coach and hand limit can be set. */
 export function startsSession(sessions, hands, now) {
   return planDeal(sessions, hands, now, '').changes.some((x) => x.endedAt === null);
 }
+
+/** The money put into a session: its starting bankroll first, then anything added. @param {BuyIn[]} buyIns */
+export const sessionBuyIns = (session, buyIns) => buyIns.filter((b) => b.sessionId === session.id).sort((a, b) => a.at - b.at);
 
 /** The hands the player flagged for review, newest first. */
 export function flaggedHands(hands) {

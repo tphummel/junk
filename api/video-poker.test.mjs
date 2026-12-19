@@ -7,6 +7,7 @@ import {
   sessionRows, closeSession, planDeal, endCurrent, shownSession, scopeHands, upsertById, newRound, finishRound,
   roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA, startsSession, endIfStale,
   parseCap, endIfFull, sessionHandCount, flaggedHands,
+  parseBankroll, sessionBuyIns, assignBuyIns,
 } from '../web/video-poker/game.js';
 import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, missedHands, describeHold, playInfo } from '../web/video-poker/coach.js';
 
@@ -328,7 +329,7 @@ test('a coach verdict and a session coach flag survive a backup; a bad verdict i
   assert.equal(round.coach, true);
   assert.equal(roundFromJson(roundToJson(round)).coach, true);
   const h = finishRound(round, 'id1', 0, verdict);
-  const plan = planDeal([], [], 1, 'new', 0, true);
+  const plan = planDeal([], [], 1, 'new', 0, { coach: true });
   const out = parseBackup({ app: 'video-poker', schema: SCHEMA, hands: [h, { ...h, id: 'x', coach: { ok: 'yes' } }], sessions: [plan.session] });
   assert.deepEqual(out.hands[0].coach, verdict);
   assert.equal(out.hands[1].coach, undefined);
@@ -501,11 +502,11 @@ test('parseCap accepts whole numbers from 1 to 9999 and treats anything else as 
 const capped = (id, cap, endedAt = null) => ({ ...S(id, 0, endedAt), coach: false, cap });
 
 test('a new session takes the limit chosen at the deal, and an open one keeps its own', () => {
-  assert.equal(planDeal([], [], 1000, 'n', 0, false, 50).session.cap, 50);
-  assert.equal(planDeal([], [], 1000, 'n', 0, false, '').session.cap, null);
+  assert.equal(planDeal([], [], 1000, 'n', 0, { cap: 50 }).session.cap, 50);
+  assert.equal(planDeal([], [], 1000, 'n', 0, { cap: '' }).session.cap, null);
   assert.equal(planDeal([], [], 1000, 'n').session.cap, null);
   const open = capped('a', 10);
-  const plan = planDeal([open], [inSession('h', 500, 'a')], 1000, 'n', 0, false, 50);
+  const plan = planDeal([open], [inSession('h', 500, 'a')], 1000, 'n', 0, { cap: 50 });
   assert.equal(plan.session.id, 'a');
   assert.equal(plan.session.cap, 10);
   assert.deepEqual(plan.changes, []);
@@ -533,7 +534,7 @@ test('endIfFull ends the open session at its last hand once the limit is reached
 test('a deal into a session that is already full closes it and opens a new one with the chosen limit', () => {
   const full = capped('a', 2);
   const hs = [inSession('1', 100, 'a'), inSession('2', 200, 'a')];
-  const plan = planDeal([full], hs, 300, 'n', 0, true, 25);
+  const plan = planDeal([full], hs, 300, 'n', 0, { coach: true, cap: 25 });
   assert.equal(plan.changes.length, 2);
   assert.equal(plan.changes[0].endedAt, 200);
   assert.equal(plan.session.id, 'n');
@@ -586,4 +587,70 @@ test('the schema 4 fixture upgrades: its session keeps its limit and its hand is
   assert.equal(out.sessions[0].cap, 50);
   assert.equal(out.hands[0].flag, undefined);
   assert.equal(out.dropped, 0);
+});
+
+test('parseBankroll accepts whole dollars from 1 to a million and treats anything else as none', () => {
+  assert.equal(parseBankroll('100'), 100);
+  assert.equal(parseBankroll(' 25 '), 25);
+  assert.equal(parseBankroll(1), 1);
+  assert.equal(parseBankroll('1000000'), 1000000);
+  for (const bad of ['', '0', '-5', '12.5', '1000001', 'abc', null, undefined, 0, 2.5]) assert.equal(parseBankroll(bad), null, String(bad));
+});
+
+test('opening a session also opens its starting buy-in, and continuing one does not', () => {
+  const plan = planDeal([], [], 1000, 'n', -60, { bankroll: '200', buyInId: 'b' });
+  assert.deepEqual(plan.buyIns, [{ id: 'b', at: 1000, offset: -60, sessionId: 'n', amount: 200 }]);
+  assert.deepEqual(planDeal([], [], 1000, 'n', 0, { bankroll: '' }).buyIns, [], 'no bankroll, nothing put in');
+  const open = capped('a', null);
+  assert.deepEqual(planDeal([open], [inSession('h', 500, 'a')], 1000, 'n', 0, { bankroll: 200, buyInId: 'b' }).buyIns, []);
+  const full = capped('f', 1);
+  const next = planDeal([full], [inSession('h', 500, 'f')], 1000, 'n', 0, { bankroll: 50, buyInId: 'b2' });
+  assert.equal(next.buyIns[0].sessionId, 'n', 'a full session is replaced and the new one gets the bankroll');
+  assert.equal(next.buyIns[0].amount, 50);
+});
+
+test("sessionBuyIns lists one session's money oldest first", () => {
+  const b = (id, at, sessionId) => ({ id, at, offset: 0, sessionId, amount: 10 });
+  assert.deepEqual(sessionBuyIns(S('a', 0), [b('x', 5, 'a'), b('y', 1, 'b'), b('z', 2, 'a')]).map((x) => x.id), ['z', 'x']);
+});
+
+test("parseBackup keeps a buy-in's session and ignores one that is not text", () => {
+  const out = parseBackup({ app: 'video-poker', schema: SCHEMA, buyins: [
+    { id: 'a', at: 1, amount: 100, sessionId: 's' }, { id: 'b', at: 1, amount: 100 }, { id: 'c', at: 1, amount: 100, sessionId: 5 },
+  ] });
+  assert.deepEqual(out.buyIns.map((x) => x.sessionId), ['s', null, null]);
+});
+
+test('the schema 5 fixture upgrades: each buy-in goes to the session it falls in or the next one to start', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./video-poker-fixtures/schema-5.json', import.meta.url), 'utf8'));
+  assert.equal(upgrade(fixture).schema, SCHEMA);
+  const out = parseBackup(fixture);
+  const home = Object.fromEntries(out.buyIns.map((b) => [b.id, b.sessionId]));
+  assert.deepEqual(home, {
+    'fixture-b0': 'fixture-s1', // before every session: the first one to start
+    'fixture-b1': 'fixture-s1', // just before the first session started
+    'fixture-b2': 'fixture-s1', // inside it
+    'fixture-b3': 'fixture-s2', // between sessions: the next one to start
+    'fixture-b4': 'fixture-s2', // inside the open session
+  });
+  assert.equal(out.dropped, 0);
+});
+
+test('an upgraded buy-in after every ended session belongs to none, and one already assigned is kept', () => {
+  const up = upgrade({ app: 'video-poker', schema: 5, sessions: [{ id: 's', at: 10, endedAt: 20 }], buyins: [
+    { id: 'late', at: 99, amount: 5 }, { id: 'kept', at: 15, amount: 5, sessionId: 'other' },
+  ] });
+  assert.equal(up.buyins[0].sessionId, null);
+  assert.equal(up.buyins[1].sessionId, 'other');
+});
+
+test('assignBuyIns only touches buy-ins with no session field, so none stays none', () => {
+  const sessions = [{ id: 's', at: 10, endedAt: 20 }];
+  const out = assignBuyIns([
+    { id: 'legacy', at: 15, amount: 5 }, { id: 'none', at: 99, amount: 5, sessionId: null }, { id: 'kept', at: 15, amount: 5, sessionId: 'x' },
+  ], sessions);
+  assert.deepEqual(out.map((b) => b.sessionId), ['s', null, 'x']);
+  const again = assignBuyIns(out, [...sessions, { id: 'later', at: 200, endedAt: null }]);
+  assert.equal(again[1].sessionId, null, 'a later session does not absorb money that belonged to none');
+  assert.equal(again[1], out[1], 'untouched records are returned as they were');
 });
