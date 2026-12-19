@@ -1,8 +1,10 @@
 // jigseer: hosted Jigseer, Worker-rendered at /jigseer/ (ADR 0006). Plan and status: api/jigseer/README.md.
 //   Phase 1: GET /status, GET /health. Pages and writes come in later phases.
 //
-// Store: shared D1, tables app_jigseer_* (migration 0003). The app is anonymous: a puzzle is reached by its short code,
-//   so rows carry no user_id and it does not register with registerUserData. See "Open decisions" in the README.
+// Store: shared D1, tables app_jigseer_* (migration 0003). Ownerless link data (ADR 0007 item 4b): a puzzle is named by a
+//   random UUID; anyone with the link, signed in or not, can read it and add or change its hits, notes and piece count, but
+//   nobody can delete a puzzle through the app (the site owner does, by hand). No user_id, so no registerUserData.
+// Caps: none yet (phase 2 sets per-puzzle caps and a creation rate limit, answering 413 or 429).
 import { Hono } from "hono";
 import { sameOriginWrites, schemaReady, type Env } from "./auth-lib/session.ts";
 
@@ -12,6 +14,9 @@ app.use("*", sameOriginWrites);
 app.use("*", async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");
+  // The link is the secret: keep pages out of search indexes and out of Referer headers sent to other sites.
+  c.header("X-Robots-Tag", "noindex");
+  c.header("Referrer-Policy", "same-origin");
 });
 
 app.get("/status", (c) => c.json({ status: "ok" }));

@@ -3,7 +3,7 @@
 Status: phase 1 built (status, health, schema). Reconciled with `main` on 2026-12-19, after the ADRs were consolidated; section 3 lists what no longer fits and needs your decision.
 
 Scope, as decided:
-- **Hosted, anonymous (to be reconsidered, section 3).** Same product as today (a puzzle is a short code in a URL). No paid plans. This was decided before the site got passkey accounts.
+- **Hosted, no accounts.** A puzzle is named by a random UUID that replaces the old short code. Anyone holding the link can add and edit its data, but nobody can delete a puzzle through the app. No paid plans.
 - **Hangs off junk.** It is served at `https://junk.tomhummel.com/jigseer/` by the existing `junk` Worker, not a separate Worker or hostname.
 - **No admin.** `/admin` and the SQLite download are dropped, not ported.
 - **Starts empty.** No data migration from the Fly app.
@@ -26,14 +26,14 @@ Routes to port (all under `/jigseer` in the new home):
 
 | Route | Behavior |
 | --- | --- |
-| `GET /` , `GET /?code=X` | Home form; a code redirects to `/p/X/play` |
-| `POST /puzzles` | Create a puzzle (name, optional piece count); 6-char code from an unambiguous alphabet |
+| `GET /` , `GET /?code=X` | Home form; a pasted puzzle link or UUID (`puzzleIdFromText`) redirects to `/p/<uuid>/play`; anything else re-renders with a notice |
+| `POST /puzzles` | Create a puzzle (name, optional piece count); the id is `crypto.randomUUID()` and the response redirects to its link |
 | `GET /p/:id/{play,leaderboard,story,transcript,settings}` | Server-rendered tabs (`/p/:id` is `play`) |
 | `POST /p/:id/hits` | Record a hit (player, connection count) |
-| `POST /p/:id/settings`, `/settings/delete` | Update pieces and notes; delete the puzzle after typing `delete` |
+| `POST /p/:id/settings` | Update pieces and notes. ~~`/settings/delete`~~ is dropped: no one can delete a puzzle in the app |
 | `GET /p/:id/settings/export` | ZIP of `puzzle.csv` and `hits.csv` |
-| `POST /p/:id/transcript/delete` | Delete one hit |
-| `GET /p/:id/qr` | QR code for the share URL, cached forever |
+| `POST /p/:id/transcript/delete` | Delete one hit (a correction, which counts as editing data; confirm) |
+| `GET /p/:id/qr` | QR code for the share URL, cached forever. Made in the Worker: the old app sent the puzzle URL to `api.qrserver.com`, which would now leak the secret |
 | `GET /p/:id/events` | SSE: one "refresh" event when a newer hit exists, else keep-alive; the client reconnects |
 | `GET /status`, `/health` | Health JSON |
 | ~~`/admin`, `/admin/database`~~ | Dropped |
@@ -77,20 +77,25 @@ Reviewed on 2026-12-19 against ADRs 0001 to 0010, `skill/new-api`, and `api/part
 - Notices after redirects travel as keys mapped to fixed text (0006). Tests cover escaping, `no-store`, cross-site `403`, and every notice key.
 - ADR 0005 (browser data) applies only if the play page remembers the player's name in the browser; if it does, it needs export/import and the backup reminder. The PHP templates store nothing in the browser today.
 
-**Needs your decision**
-1. **Anonymous versus owned puzzles.** ADR 0007 item 4 makes ownership the authorization: records belong to a signed-in user, another user's record is a `404`, and the one exception is a capability link that lets the holder change only their own reply on one record. Anonymous puzzles keyed by a short code let anyone with the code read everyone's hits and delete the puzzle, which no ADR allows. Options:
-   - **A. Sign-in creators, link players (the `party-post` shape).** The creator signs in and owns the puzzle; players join by an unguessable link and add hits as themselves. Needs ADR 0007's exception widened by editing it in place: link holders can also read the puzzle's hits. Brings per-user caps, `registerUserData` export and delete, and `user_id` on puzzles. This is the conforming path.
-   - **B. Stay anonymous.** Needs a new ADR (or an in-place edit of 0007) that allows capability-only data with no owner, and says how abuse is capped without accounts (per-puzzle caps, a creation rate limit). The short code is also weak as a secret (32^6, about 1e9); a 128-bit token would be needed to count as a capability link.
-2. **Durable Object per puzzle for realtime.** ADR 0007 item 1 needs its own ADR for Durable Object uses other than the per-user kind in item 5. Options: keep SSE polling (no ADR), or write the ADR (a per-puzzle DO as a pure fan-out hub with no stored state).
-3. **Rate limit of 1 write per second per client.** Not in any ADR; `party-post` shipped with caps and no per-IP limit. It needs a `ratelimits` binding and a `previews` twin. Keep it as a project decision here, drop it, or put it in 0006 for all anonymous writes.
-4. **Storing IP and user agent.** Allowed, but `party-post` stores neither and says so. The README states what is kept; confirm you want it for a public, link-based app.
+**Decided on 2026-12-19: ownerless UUID links.** ADR 0007 item 4b (edited in place, with an `Updated` line) allows a record with no owner, named by a random UUID: anyone holding the link can read it and add to or change it, never delete it, and the link cannot be revoked. Consequences, all handled in phase 2:
+- **Ids.** `api/jigseer/id.ts`: `crypto.randomUUID()` (122 random bits), `parsePuzzleId` for route params, `puzzleIdFromText` for the home form (accepts a pasted link). The table's `id TEXT` is unchanged. A malformed id and an unknown id get the same 404 page, so ids cannot be probed.
+- **Secrecy.** `noindex` and `Referrer-Policy: same-origin` are already set (not `no-referrer`, which makes browsers send `Origin: null` and breaks the same-site write check; `party-post` found the same). The id sits in the path, so it is also in Cloudflare's request logs, visible to the account owner only. No third party gets it: QR is generated in the Worker.
+- **No delete.** The settings page loses its danger zone; no route deletes a puzzle. The site owner removes one by hand with `wrangler d1 execute`. Child rows still cascade. No `registerUserData`.
+- **Abuse without accounts.** Anyone can create puzzles and write to a puzzle they have a link to. Phase 2 sets caps (answering `413`/`429`) and states them in the file comment: puzzle name 100 characters, notes 2,000, player name 40, at most 20 players and 20,000 hits per puzzle, and a limit on puzzle creation. Open: the creation limit (decision 2 below).
+- **A leaked link is permanent.** Anyone with it can add or delete hits and change settings, and there is no rotate. Rotation could be added later by giving a puzzle a second, secret write link; not planned.
+- **No expiry.** Puzzles live until the owner removes them; Time Travel keeps removed rows for its window.
+
+**Still open**
+1. **Durable Object per puzzle for realtime.** ADR 0007 item 1 needs its own ADR for Durable Object uses other than per user. Keep SSE polling (no ADR), or write the ADR (a per-puzzle fan-out hub with no stored state).
+2. **Rate limit of 1 write per second per client.** Not in any ADR; `party-post` shipped with caps and no per-IP limit. It needs a `ratelimits` binding and a `previews` twin. Without accounts this is the main brake on creation spam, so lean toward keeping it, at least on `POST /puzzles`.
+3. **Storing IP and user agent.** Allowed, but `party-post` stores neither and says so. The README states what is kept.
 
 ## 4. Phases (each one a PR)
 
 1. **Skeleton (built).** Migration, `/jigseer/status`, `/jigseer/health`, `url()`, tests.
-2. **Core parity.** Domain modules and tests, queries in `api/jigseer/db.ts` with the owner or code in every statement, home, create, play, hits, leaderboard, story, transcript, settings, delete; styled per 0003 and 0004; index entry; caps. Shape depends on decision 1.
+2. **Core parity.** Domain modules and tests, queries in `api/jigseer/db.ts` with the puzzle id in every statement, home, create, play, hits, leaderboard, story, transcript, settings, delete; styled per 0003 and 0004; index entry; caps. Ids are UUIDs and no route deletes a puzzle.
 3. **Remaining routes.** QR (SVG) and the export ZIP.
-4. **Realtime**, if decision 2 says so.
+4. **Realtime**, if open decision 1 says so.
 
 `jigseer/` (the Docker image) stays; its README should say which is which and link here.
 

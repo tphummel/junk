@@ -142,7 +142,7 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
   {
-    // Hosted Jigseer (api/jigseer/README.md). Anonymous: a puzzle is reached by its short code, so there is no user_id.
+    // Hosted Jigseer (api/jigseer/README.md). Ownerless link data (ADR 0007 item 4b): a puzzle id is a random UUID and the link is the permission, so there is no user_id.
     // Times are epoch milliseconds. The indexes serve the transcript, leaderboard, story and live-update queries.
     id: "0003_jigseer",
     statements: [

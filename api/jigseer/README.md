@@ -10,6 +10,7 @@ Status: phase 1. Only `/jigseer/status` and `/jigseer/health` exist; `/jigseer/`
 | --- | --- |
 | `api/jigseer.ts` | The Hono sub-app, mounted at `/jigseer/` in `api/index.ts` ([ADR 0006](../../adr/0006-worker-routes.md)) |
 | `api/jigseer/url.ts` | `url()`: every link, redirect and form action goes through it |
+| `api/jigseer/id.ts` | Puzzle ids: `newPuzzleId()` (a random UUID), `parsePuzzleId()`, `puzzleIdFromText()` |
 | `api/db/schema.ts` | Migration `0003_jigseer` (`app_jigseer_puzzles`, `app_jigseer_hits`), applied by the Worker on first use ([ADR 0007](../../adr/0007-server-data.md)) |
 | `api/jigseer.test.mjs`, `api/jigseer-db.test.mjs` | Tests, on the shared D1 shim in `api/auth-lib/testing.mjs` |
 
@@ -25,6 +26,10 @@ npm run typecheck && npm test
 ```
 
 Nothing to create by hand: the app uses the shared `DB` binding and `junk-preview` database that already exist.
+
+## Access
+
+A puzzle is named by a random UUID, and the link is the permission ([ADR 0007](../../adr/0007-server-data.md) item 4b). There are no accounts. Anyone holding a puzzle's link can view it, record hits, edit its settings and notes, and correct or remove individual hits. Nobody can delete a puzzle in the app, and a link cannot be revoked; the site owner removes a puzzle by hand. A wrong or malformed id gets the same 404 page. Pages are `noindex` and send `Referrer-Policy: same-origin`.
 
 ## What it stores
 
