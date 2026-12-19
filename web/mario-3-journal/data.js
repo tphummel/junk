@@ -12,9 +12,10 @@ const worlds = [
 ];
 
 export default {
-  storageKey: 'mario-3-journal',
+  app: 'mario-3-journal',
+  title: 'Super Mario Bros. 3 journal',
   unit: 'level',
-  clearedLabel: 'levels cleared',
+  clearedLabel: 'Levels cleared',
   coinLabel: 'Coins',
   points: true,
   systems: ['NES', 'Super Mario All-Stars (SNES)', 'Game Boy Advance (Super Mario Advance 4)', 'Wii U Virtual Console', 'Nintendo Switch Online', 'Emulator', 'Other'],
