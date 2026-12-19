@@ -148,13 +148,19 @@ function fillForm() {
   if (!p) return;
   const e = state.level ? entryMap(p.id).get(state.level) : null;
   $("coins").value = e?.coins ?? "";
-  if (CONFIG.points) $("points").value = e?.points ?? "";
+  // A new entry starts from the last score logged (the score carries over between levels) and the default attempt count.
+  if (CONFIG.points) $("points").value = e ? e.points ?? "" : lastPoints(p) ?? "";
   $("difficulty").value = e?.difficulty ?? "";
-  $("attempts").value = e?.attempts ?? "";
+  $("attempts").value = e ? e.attempts ?? "" : CONFIG.defaultAttempts ?? "";
   $("notes").value = e?.notes ?? "";
   $("save").textContent = e ? "Update entry" : "Log entry";
   $("delete").hidden = !e;
   $("form-status").textContent = e ? "Last saved " + new Date(e.updatedAt).toLocaleString() : "";
+}
+/** The points on the most recently logged entry that has any, or undefined. */
+function lastPoints(p) {
+  const last = [...entryMap(p.id).values()].filter((e) => e.points != null).sort((x, y) => y.at - x.at)[0];
+  return last?.points;
 }
 function renderSummary() {
   const p = cur();
