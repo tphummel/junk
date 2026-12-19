@@ -55,6 +55,7 @@ export default {
   clearedLabel: 'Stars logged',
   coinLabel: 'Coins collected',
   points: false,
+  time: true, // the clear time the game shows after each star
   systems: ['Wii', 'Wii U (Wii mode)', 'Super Mario 3D All-Stars (Switch)', 'Emulator', 'Other'],
   groups: domes.flatMap(([dome, galaxies]) => galaxies.map(([galaxy, stars]) => ({
     label: `${galaxy} (${dome})`,
