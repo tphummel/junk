@@ -1,6 +1,6 @@
 # Jigseer on Cloudflare: move the Docker app into the junk Worker
 
-Status: phase 1 built (status, health, schema). Reconciled with `main` on 2026-12-19, after the ADRs were consolidated; section 3 lists what no longer fits and needs your decision.
+Status: phase 1 built (status, health, schema), plus the realtime room and the write limit. Reconciled with `main` on 2026-12-19, after the ADRs were consolidated; section 3 lists what no longer fits and needs your decision.
 
 Scope, as decided:
 - **Hosted, no accounts.** A puzzle is named by a random UUID that replaces the old short code. Anyone holding the link can add and edit its data, but nobody can delete a puzzle through the app. No paid plans.
@@ -54,7 +54,7 @@ Browser ──► junk Worker (api/index.ts)
 | PHP templates | The repo's escaping tagged template, `h` in `api/auth-lib/html.ts` (not `hono/html`, not JSX), with page code in `api/jigseer/` |
 | SQLite file on a Fly volume | The shared D1 `DB`. Times are epoch milliseconds like the other tables, so the leaderboard gap math is integer subtraction instead of `strftime` |
 | Migrations | Appended to `MIGRATIONS` in `api/db/schema.ts`; the Worker applies them on first use. Nothing runs at deploy |
-| SSE that polls the DB | Keep SSE polling (one indexed read per poll). Realtime with a Durable Object is open (section 3) |
+| SSE that polls the DB | A hibernating WebSocket room per puzzle (Durable Object `JigseerRoom`, binding `JIGSEER_ROOM`, `api/jigseer/room.ts`). It stores nothing: after a write the Worker calls `notify()` and every open page reloads. Pages that cannot open the socket (or are past 50 per puzzle) fall back to a polling `GET /p/:id/events`, one indexed read per poll |
 | `api.qrserver.com` plus a GD fallback | QR generated in the Worker as SVG with a small pure-JS library, `Cache-Control: public, immutable` |
 | Hand-rolled ZIP | Same stored-ZIP writer in TS (or `fflate`), CSV via a small escaper |
 | `/health` with Fly env vars | `/jigseer/health`: D1 ping and `request.cf.colo` |
@@ -64,7 +64,7 @@ Browser ──► junk Worker (api/index.ts)
 Reviewed on 2026-12-19 against ADRs 0001 to 0010, `skill/new-api`, and `api/party-post` (the closest precedent: a Worker-rendered app whose guests use a link).
 
 **Met, or fixed in this reconcile**
-- One Worker, D1 binding `DB` with a `junk-preview` twin, tables prefixed `app_jigseer_`, migration in `api/db/schema.ts` (0001, 0007). No second binding and no `d1 migrations apply` step.
+- One Worker, D1 binding `DB` with a `junk-preview` twin, tables prefixed `app_jigseer_`, migration in `api/db/schema.ts` (0001, 0007). No second D1 binding and no `d1 migrations apply` step.
 - Mounted at `/jigseer/` with a `301` from bare `/jigseer`, `run_worker_first` entries, no `web/jigseer/` (0006).
 - Code in `api/jigseer.ts` and `api/jigseer/`, tests in `api/*.test.mjs` on the shared D1 shim (0006, `new-api`). The earlier top-level project folder, its own test glob, its own migrations folder, two ADRs and a `new-worker-app` skill are gone; they duplicated or contradicted 0006 and 0007.
 - Writes refuse other sites (`sameOriginWrites`), responses are `no-store`, errors are pages or JSON with the right status (0006).
@@ -85,17 +85,19 @@ Reviewed on 2026-12-19 against ADRs 0001 to 0010, `skill/new-api`, and `api/part
 - **A leaked link is permanent.** Anyone with it can add or delete hits and change settings, and there is no rotate. Rotation could be added later by giving a puzzle a second, secret write link; not planned.
 - **No expiry.** Puzzles live until the owner removes them; Time Travel keeps removed rows for its window.
 
+**Decided on 2026-12-19, not yet in an ADR (on purpose; a later ADR may capture them)**
+- **A Durable Object per puzzle**, as a fan-out hub only. D1 stays the store, so queries, caps and hand removal stay plain SQL. The object is addressed by `getByName(<puzzle uuid>)` after the Worker has checked the puzzle exists, so a random UUID never creates a room. ADR 0007 item 1 says other Durable Object uses need their own ADR; this one does not have it yet.
+- **Anonymous write limit.** Every non-`GET` request is checked against `JIGSEER_WRITES` (10 per 10 seconds per client address, about one write per second; the binding only offers 10 or 60 second windows and counts per Cloudflare location). Over the limit: `429` with `Retry-After`. It fails open if the binding is missing or errors. Reads are not limited. This is also the brake on puzzle-creation spam.
+
 **Still open**
-1. **Durable Object per puzzle for realtime.** ADR 0007 item 1 needs its own ADR for Durable Object uses other than per user. Keep SSE polling (no ADR), or write the ADR (a per-puzzle fan-out hub with no stored state).
-2. **Rate limit of 1 write per second per client.** Not in any ADR; `party-post` shipped with caps and no per-IP limit. It needs a `ratelimits` binding and a `previews` twin. Without accounts this is the main brake on creation spam, so lean toward keeping it, at least on `POST /puzzles`.
-3. **Storing IP and user agent.** Allowed, but `party-post` stores neither and says so. The README states what is kept.
+1. **Storing IP and user agent.** Allowed, but `party-post` stores neither and says so. The README states what is kept.
+2. **Unverified until the first preview and deploy:** that `wrangler preview` applies the top-level `migrations` block (`new_sqlite_classes`) to the preview Durable Object, since the `previews` config has no `migrations` key; and that the rate-limit `namespace_id`s (`1001`, `1002`) are accepted.
 
 ## 4. Phases (each one a PR)
 
-1. **Skeleton (built).** Migration, `/jigseer/status`, `/jigseer/health`, `url()`, tests.
-2. **Core parity.** Domain modules and tests, queries in `api/jigseer/db.ts` with the puzzle id in every statement, home, create, play, hits, leaderboard, story, transcript, settings, delete; styled per 0003 and 0004; index entry; caps. Ids are UUIDs and no route deletes a puzzle.
+1. **Skeleton (built).** Migration, `/jigseer/status`, `/jigseer/health`, `url()`, puzzle ids, the room (`/jigseer/p/:id/live`), the write limit, tests. Checked in `wrangler dev` with a real WebSocket: ping gets pong, and a `notify()` reaches the open page.
+2. **Core parity.** Domain modules and tests, queries in `api/jigseer/db.ts` with the puzzle id in every statement, home, create, play, hits, leaderboard, story, transcript, settings; every write calls `notifyRoom`; the page script opens the socket and reloads on `refresh`; styled per 0003 and 0004; index entry; caps. Ids are UUIDs and no route deletes a puzzle.
 3. **Remaining routes.** QR (SVG) and the export ZIP.
-4. **Realtime**, if open decision 1 says so.
 
 `jigseer/` (the Docker image) stays; its README should say which is which and link here.
 

@@ -4,6 +4,7 @@ import auth from "./auth";
 import goldenAnglePalette from "./golden-angle-palette";
 import health from "./health";
 import jigseer from "./jigseer";
+import { JigseerRoom } from "./jigseer/room";
 import partyPost from "./party-post";
 import rpsBot from "./rps-bot";
 
@@ -25,5 +26,8 @@ app.get("/party-post", (c) => c.redirect("/party-post/", 301));
 app.route("/party-post/", partyPost);
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
+
+// Durable Object classes must be exported from the Worker's entry point.
+export { JigseerRoom };
 
 export default app;
