@@ -1,4 +1,4 @@
-import { PIECES, SIZE, cellName, orientations, parseCell, roll, solve } from "./game.js";
+import { PIECES, SIZE, cellName, orientations, solve } from "./game.js";
 import { blockedFor, puzzleNumber } from "./puzzles.js";
 
 /** @typedef {[number, number]} Cell */
@@ -21,7 +21,8 @@ const spinAt = new Map(PIECES.map((p) => [p.id, 0]));
 /** @type {Map<string, Cell[]>} piece id to the squares it covers on the board */
 let placed = new Map();
 /** @type {string[]} */ let blocked = [];
-/** @type {Date} */ let when = new Date();
+/** The calendar day on screen, as "YYYY-MM-DD". */
+let shown = "";
 let startedAt = 0;
 let elapsed = 0;
 /** @type {ReturnType<typeof setInterval> | null} */ let ticker = null;
@@ -113,7 +114,7 @@ function reset() {
 
 /** Load the puzzle for a calendar day. @param {Date} date */
 function showDay(date) {
-  when = date;
+  shown = date.toLocaleDateString("sv");
   const n = puzzleNumber(date.getMonth() + 1, date.getDate());
   blocked = blockedFor(n);
   $("day").textContent = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
@@ -122,19 +123,12 @@ function showDay(date) {
   say("Drag the pieces onto the board.");
 }
 
-function showRandom() {
-  blocked = roll();
-  $("day").textContent = "Random roll";
-  $("num").textContent = `Blocked ${blocked.join(" ")}`;
-  reset();
-  say("Drag the pieces onto the board.");
+/** Today's puzzle again if the date has rolled over since the page was loaded. */
+function checkDay() {
+  if (shown !== new Date().toLocaleDateString("sv")) showDay(new Date());
 }
-
-/** Step to the neighbouring day. Years are leap years here so Feb 29 is part of the loop. @param {number} by */
-function step(by) {
-  const next = new Date(2024, when.getMonth(), when.getDate() + by);
-  showDay(next);
-}
+addEventListener("visibilitychange", () => !document.hidden && checkDay());
+addEventListener("focus", checkDay);
 
 // Dragging. Tap a tray piece to turn it; drag a piece to the board; double-tap a placed piece to send it back.
 /** @type {{ id: string, from: "tray" | "board", old: Cell[] | null, x: number, y: number, moved: boolean, ghost: HTMLElement | null, pitch: number, spot: { cells: Cell[], ok: boolean } | null } | null} */
@@ -259,10 +253,6 @@ function tap(d) {
   }
 }
 
-$("prev").addEventListener("click", () => step(-1));
-$("next").addEventListener("click", () => step(1));
-$("today").addEventListener("click", () => showDay(new Date()));
-$("random").addEventListener("click", showRandom);
 $("clear").addEventListener("click", () => {
   reset();
   say("All pieces are back in the tray.");

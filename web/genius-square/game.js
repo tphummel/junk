@@ -49,17 +49,6 @@ export function orientations(cells) {
   return [...seen.values()];
 }
 
-/** The seven dice. Each face is a square; a roll never uses the same square twice. */
-export const DICE = [
-  ["A1", "B1", "C1", "A2", "B2", "A3"],
-  ["D1", "E1", "F1", "D2", "E2", "F2"],
-  ["C2", "B3", "C3", "D3", "A4", "B4"],
-  ["E3", "F3", "C4", "D4", "E4", "F4"],
-  ["A5", "B5", "C5", "D5", "A6", "B6"],
-  ["E5", "F5", "C6", "D6", "E6", "F6"],
-  ["B2", "C3", "D4", "E5", "C5", "D2"],
-];
-
 /** @param {string} name e.g. "B3" @returns {Cell} */
 export function parseCell(name) {
   return [name.charCodeAt(0) - 65, Number(name[1]) - 1];
@@ -68,48 +57,6 @@ export function parseCell(name) {
 /** @param {Cell} cell */
 export function cellName([r, c]) {
   return String.fromCharCode(65 + r) + (c + 1);
-}
-
-/** Small seeded generator so a day's roll is the same for everyone. @param {number} seed */
-export function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Roll all seven dice and keep rolling until the squares can be filled. @param {() => number} rng @returns {string[]} */
-export function roll(rng = Math.random) {
-  for (;;) {
-    const out = rollOnce(rng);
-    if (solve(out)) return out;
-  }
-}
-
-/** One throw of the dice; a die that lands on a taken square is rolled again. @param {() => number} rng */
-function rollOnce(rng) {
-  const taken = new Set();
-  const out = [];
-  for (const die of DICE) {
-    let face;
-    do {
-      face = die[Math.floor(rng() * die.length)];
-    } while (taken.has(face));
-    taken.add(face);
-    out.push(face);
-  }
-  return out;
-}
-
-/** Seed for a calendar day, e.g. "2026-12-18". @param {string} day */
-export function daySeed(day) {
-  let h = 2166136261;
-  for (const ch of day) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return h >>> 0;
 }
 
 const ALL_ORIENTATIONS = PIECES.map((p) => orientations(/** @type {Cell[]} */ (p.cells)));
