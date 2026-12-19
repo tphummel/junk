@@ -15,6 +15,16 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n) => n.toLocaleString();
 const finite = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? undefined : Number(v));
+/** "1:23:456" (minutes:seconds:thousandths) to milliseconds, or null when it is not in that form. */
+function parseTime(text) {
+  const m = /^(\d{1,3}):([0-5]\d):(\d{3})$/.exec(text.trim());
+  return m ? (Number(m[1]) * 60 + Number(m[2])) * 1000 + Number(m[3]) : null;
+}
+/** Milliseconds as mm:ss:xxx. */
+const formatTime = (ms) => {
+  const pad = (n, w) => String(n).padStart(w, "0");
+  return `${pad(Math.floor(ms / 60000), 2)}:${pad(Math.floor(ms / 1000) % 60, 2)}:${pad(ms % 1000, 3)}`;
+};
 const tzOffset = () => -new Date().getTimezoneOffset(); // minutes east of UTC
 
 // ---------- small settings (localStorage, prefixed) ----------
@@ -155,6 +165,7 @@ function fillForm() {
   if (CONFIG.points) $("points").value = e ? e.points ?? "" : lastPoints(p) ?? "";
   $("difficulty").value = e?.difficulty ?? "";
   $("attempts").value = e ? e.attempts ?? "" : CONFIG.defaultAttempts ?? "";
+  if (CONFIG.time) $("time").value = e?.timeMs != null ? formatTime(e.timeMs) : "";
   $("notes").value = e?.notes ?? "";
   $("save").textContent = e ? "Update entry" : "Log entry";
   $("delete").hidden = !e;
@@ -197,6 +208,7 @@ function renderSummary() {
       if (e.coins != null) bits.push(`Coins ${fmt(e.coins)}`);
       if (CONFIG.points && e.points != null) bits.push(`${fmt(e.points)} points`);
       if (e.difficulty != null) bits.push(`Difficulty ${e.difficulty} of 5`);
+      if (CONFIG.time && e.timeMs != null) bits.push(`Time ${formatTime(e.timeMs)}`);
       if (e.attempts != null) bits.push(`${e.attempts} attempt${e.attempts === 1 ? "" : "s"}`);
       if (e.lat != null) bits.push(`Location ${e.lat.toFixed(4)}, ${e.lon.toFixed(4)}`);
       return `<li><button type="button" class="entry" data-id="${esc(e.id)}"><span class="en">${esc(it.name)}</span><span class="eb muted">${bits.map(esc).join(" · ")}</span>${e.notes ? `<span class="enote">${esc(e.notes)}</span>` : ""}</button></li>`;
@@ -244,12 +256,16 @@ async function onSave(ev) {
   const t = Date.now();
   const dif = finite($("difficulty").value);
   const att = finite($("attempts").value);
+  const timeText = CONFIG.time ? $("time").value.trim() : "";
+  const timeMs = timeText ? parseTime(timeText) : undefined;
+  if (timeText && timeMs === null) { $("form-status").textContent = "Enter the time as minutes:seconds:thousandths, like 1:23:456."; $("time").focus(); return; }
   const rec = {
     ...(existing ?? { id: newDeviceId(), playthroughId: p.id, levelId, at: t, offset: tzOffset(), deviceId: device.id }),
     coins: finite($("coins").value),
     points: CONFIG.points ? finite($("points").value) : undefined,
     difficulty: dif,
     attempts: att == null ? undefined : Math.max(1, Math.round(att)),
+    timeMs,
     notes: $("notes").value.trim(),
     updatedAt: t,
   };
@@ -381,6 +397,7 @@ function cleanEntry(r) {
   if (points != null && points >= 0) out.points = points;
   if (dif != null && dif >= 1 && dif <= 5) out.difficulty = Math.round(dif);
   if (att != null && att >= 1) out.attempts = Math.round(att);
+  if (CONFIG.time && Number.isInteger(r.timeMs) && r.timeMs >= 0 && r.timeMs < 360000000) out.timeMs = r.timeMs;
   if (validCoord(r.lat, r.lon)) {
     out.lat = r.lat; out.lon = r.lon;
     if (Number.isFinite(r.acc) && r.acc >= 0) out.acc = Math.round(r.acc);
