@@ -18,6 +18,7 @@ export default {
   clearedLabel: 'Levels cleared',
   coinLabel: 'Coins',
   points: true,
+  defaultAttempts: 1,
   systems: ['NES', 'Super Mario All-Stars (SNES)', 'Game Boy Advance (Super Mario Advance 4)', 'Wii U Virtual Console', 'Nintendo Switch Online', 'Emulator', 'Other'],
   groups: worlds.map(([label, levels]) => ({
     label,
