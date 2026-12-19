@@ -39,7 +39,8 @@
     [hidden] { display: none !important; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
     .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1rem 4rem; }
-    header { padding: 3rem 0 1.5rem; }
+    header { padding: 3rem 0 1.5rem; display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+    .account { padding-top: 0.5rem; }
     h1 { font-size: clamp(2.5rem, 8vw, 4.5rem); line-height: 1; margin: 0; letter-spacing: -0.04em; }
     h1 span { color: var(--primary); }
     .sub { color: var(--muted); margin: 0.5rem 0 0; max-width: 36rem; }
@@ -92,8 +93,11 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>junk<span>.</span></h1>
-    <p class="sub">Tools, games, and toys.</p>
+    <div>
+      <h1>junk<span>.</span></h1>
+      <p class="sub">Tools, games, and toys.</p>
+    </div>
+    <a class="account" href="/account/">Account</a>
   </header>
 
   <div class="bar">
@@ -103,7 +107,8 @@
   </div>
 
   <!--
-    Add each new project as one <li> under the heading for its class.
+    Add each new project as one <li> under each group it belongs to (a project can be in several groups, as under Featured).
+    Add data-offline to the <li> when the page has a service worker; the "Works offline" filter lists those.
     Decks live in web/decks/<name>/ and are listed under Decks, linked as /decks/<name>/.
     Alphabetical by name within a section. One line per project: the main link
     first, then extra links (api, image) after it. data-icon is the icon file in
@@ -121,65 +126,79 @@
     <li data-icon="icon-192.png"><a href="/yahtzee/">daily yahtzee</a>: one game a day, saved in your browser</li>
   </ul>
 
-  <h2>Tools</h2>
+    <h2>Video game trackers</h2>
   <ul>
-    <li><a href="/account/">account</a> <a href="/api/auth/me">api</a>: passkey sign-in for the whole site, with sessions, backup codes and an event log</li>
-    <li data-icon="icon.svg"><a href="/annual-journal/">annual journal layout</a></li>
-    <li data-icon="icon.svg"><a href="/blackjack/">blackjack basic strategy</a>: charts computed for your table rules, with house edge and the EV of every play</li>
-    <li data-icon="icon.svg"><a href="/checklist/">kids weekly checklist</a></li>
-    <li data-icon="icon.svg"><a href="/controller-lab/">controller lab</a>: register two or more game controllers and log every button and stick input</li>
-    <li data-icon="icon.svg"><a href="/deckard/">Deckard</a>: Day cards tracker app</li>
-    <li data-icon="icon.svg"><a href="/dungeons-and-dragons/">Dungeons and Dragons</a>: printable 5th edition character sheet</li>
+    <li data-offline data-icon="icon.svg"><a href="/mario-3-journal/">Mario 3 journal</a>: Super Mario Bros. 3 level journal with coins, points, difficulty, attempts and notes per playthrough</li>
+    <li data-offline data-icon="icon.svg"><a href="/mario-64-journal/">Mario 64 journal</a>: Super Mario 64 star journal with coins, difficulty, attempts and notes per playthrough</li>
+    <li data-offline data-icon="icon.svg"><a href="/mario-kart-double-dash-tracker/">Mario Kart: Double Dash!! tracker</a></li>
+    <li data-offline data-icon="icon.svg"><a href="/metroid-3/">Metroid 3 journal</a>: Super Metroid 100% checklist tracker and journal, with print and static HTML export</li>
+    <li data-offline data-icon="icon.svg"><a href="/nes-journal/">NES journal</a>: step through the NES catalog in a fixed random order, noting whether you know each game and what you remember</li>
+  </ul>
+  <h2>Board game trackers</h2>
+  <ul>
+    <li data-offline data-icon="icon.svg"><a href="/charades/">charades and pictionary</a>: team scoring, a clue picker and a timer</li>
+    <li data-offline data-icon="icon.svg"><a href="/dungeons-and-dragons/">Dungeons and Dragons</a>: printable 5th edition character sheet</li>
+    <li data-offline data-icon="icon.svg"><a href="/monopoly-asset-manager/">Monopoly asset manager</a>: track owned Monopoly and Monopoly Mega properties, with rent, mortgages, improvements, ROI and break-even</li>
+    <li data-offline data-icon="icon.svg"><a href="/pounce/">pounce</a>: scoreboard with a game timer, fluid roster, head-to-head and session reports</li>
+    <li data-offline data-icon="icon-192.png"><a href="/rps/">rock paper scissors tracker</a></li>
+  </ul>
+  <h2>Dice games</h2>
+  <ul>
+    <li data-offline data-icon="icon.svg"><a href="/craps/">craps simulator</a>: simulate hands with betting strategies from node-craps</li>
+    <li data-offline data-icon="icon.svg"><a href="/dice-flurry/">dice flurry</a>: roll 100 d6 or repeated groups of d6 and see the distribution of outcomes, or tap in physical 2d6 totals to compare with the expected distribution</li>
+    <li data-offline data-icon="icon.svg"><a href="/lost-cities/">Lost Cities: Roll and Write</a>: the dice game against three computer players, works offline, with history and JSON backup</li>
+    <li data-offline data-icon="icon.svg"><a href="/roll-and-cover/">roll and cover</a>: roll d6 or 2d6 until every number has come up, with stats, history and JSON import/export</li>
+    <li data-offline data-icon="icon-192.png"><a href="/yahtzee/">daily yahtzee</a></li>
+  </ul>
+  <h2>Video games</h2>
+  <ul>
+    <li data-offline data-icon="icon.svg"><a href="/tetris/">tetris</a>: gold and silver squares score bonuses on line clears, with a seeded 7-bag, hold and wall kicks; keyboard or controller</li>
+  </ul>
+  <h2>Journaling tools</h2>
+  <ul>
+    <li data-offline data-icon="icon.svg"><a href="/annual-journal/">annual journal layout</a></li>
+    <li data-offline data-icon="icon.svg"><a href="/daniels-maneuver-generator/">the daniels maneuver generator</a></li>
+    <li data-offline data-icon="icon.svg"><a href="/farmers-almanac/">farmers almanac</a>: sunrise and sunset for every day of a year you pick at your location, computed offline</li>
+    <li data-offline data-icon="icon.svg"><a href="/five-minute-journal-prompt-generator/">5 minute journal prompt generator</a></li>
+    <li data-offline data-icon="icon.svg"><a href="/nomie-daily-counts/">Nomie 5 daily counts</a>: counts of #tracker, @person and +context tags per day, week, month and year from a Nomie 5 JSON export, all in your browser</li>
+  </ul>
+  <h2>Card games</h2>
+  <ul>
+    <li data-offline data-icon="icon.svg"><a href="/blackjack/">blackjack basic strategy</a>: charts computed for your table rules, with house edge and the EV of every play</li>
+    <li><a href="/card-shuffle-svelte/">card shuffle</a></li>
+    <li data-offline data-icon="icon-192.png"><a href="/solitaire/">daily solitaire</a>: daily Klondike, everyone gets the same deal each day</li>
+    <li data-offline data-icon="icon.svg"><a href="/video-poker/">video poker</a>: 9/6 Jacks or Better with $1 coins, bets of 1 to 5, stats and JSON backup</li>
+  </ul>
+  <h2>Engineering tools</h2>
+  <ul>
+    <li data-offline data-icon="icon.svg"><a href="/controller-lab/">controller lab</a>: register two or more game controllers and log every button and stick input</li>
     <li data-icon="icon.svg"><a href="/face-guide/">face guide</a>: selfie camera with live tips to line up head angle and expression, all on your device</li>
-    <li data-icon="icon.svg"><a href="/farmers-almanac/">farmers almanac</a>: sunrise and sunset for every day of a year you pick at your location, computed offline</li>
-    <li data-icon="icon.svg"><a href="/five-minute-journal-prompt-generator/">5 minute journal prompt generator</a></li>
-    <li data-icon="icon.svg"><a href="/gif-maker/">gif maker</a>: trim a video with a scrubber and download it as a GIF, all in your browser</li>
-    <li data-icon="icon.svg"><a href="/golden-angle-palette/">golden angle palette</a> <a href="/api/golden-angle-palette/e4572e">api</a>: light and dark color palette from a seed color</li>
-    <li><a href="/api/health">health</a>: status and current time</li>
-    <li data-icon="icon.svg"><a href="/http-rocket/">HTTP Rocket</a>: browser-only HTTP client with saved requests in folders, variables, import/export and an audit log</li>
-    <li data-icon="icon.svg"><a href="/mario-3-journal/">Mario 3 journal</a>: Super Mario Bros. 3 level journal with coins, points, difficulty, attempts and notes per playthrough</li>
-    <li data-icon="icon.svg"><a href="/mario-64-journal/">Mario 64 journal</a>: Super Mario 64 star journal with coins, difficulty, attempts and notes per playthrough</li>
-    <li data-icon="icon.svg"><a href="/metroid-3/">Metroid 3 journal</a>: Super Metroid 100% checklist tracker and journal, with print and static HTML export</li>
-    <li data-icon="icon.svg"><a href="/mlb-scoreboard/">MLB scoreboard</a></li>
-    <li data-icon="icon.svg"><a href="/monopoly-asset-manager/">Monopoly asset manager</a>: track owned Monopoly and Monopoly Mega properties, with rent, mortgages, improvements, ROI and break-even</li>
-    <li data-icon="icon.svg"><a href="/nes-journal/">NES journal</a>: step through the NES catalog in a fixed random order, noting whether you know each game and what you remember</li>
-    <li data-icon="icon.svg"><a href="/nomie-daily-counts/">Nomie 5 daily counts</a>: counts of #tracker, @person and +context tags per day, week, month and year from a Nomie 5 JSON export, all in your browser</li>
-    <li><a href="/party-post/">party-post</a>: party invitations with one shared link, replies, comments and a calendar file; hosts sign in, guests do not</li>
-    <li data-icon="icon.svg"><a href="/perfect-form/">perfect form</a>: mobile web form fields for testing iOS autofill, password managers and passkeys</li>
-    <li data-icon="icon.svg"><a href="/stamp-shot/">stamp shot</a>: frame part of a picture in a postage stamp and download it as a PNG</li>
-    <li data-icon="icon.svg"><a href="/toothup/">toothup</a>: offline toothbrushing timer that guides you through each quadrant, with flossing, calendar history and JSON import/export</li>
-    <li data-icon="icon.svg"><a href="/white-noise/">white noise</a>: white, pink and brown noise that keeps playing in the background and on the lock screen, with a sleep timer, listening totals and import/export</li>
+    <li data-offline data-icon="icon.svg"><a href="/golden-angle-palette/">golden angle palette</a> <a href="/api/golden-angle-palette/e4572e">api</a>: light and dark color palette from a seed color</li>
+    <li data-offline data-icon="icon.svg"><a href="/http-rocket/">HTTP Rocket</a>: browser-only HTTP client with saved requests in folders, variables, import/export and an audit log</li>
+    <li data-offline data-icon="icon.svg"><a href="/perfect-form/">perfect form</a>: mobile web form fields for testing iOS autofill, password managers and passkeys</li>
   </ul>
-
-  <h2>Games</h2>
+  <h2>App replacements</h2>
   <ul>
-    <li data-icon="icon.svg"><a href="/charades/">charades and pictionary</a>: team scoring, a clue picker and a timer</li>
-    <li data-icon="icon.svg"><a href="/craps/">craps simulator</a>: simulate hands with betting strategies from node-craps</li>
-    <li data-icon="icon.svg"><a href="/mario-kart-double-dash-tracker/">Mario Kart: Double Dash!! tracker</a></li>
-    <li data-icon="icon.svg"><a href="/lost-cities/">Lost Cities: Roll and Write</a>: the dice game against three computer players, works offline, with history and JSON backup</li>
-    <li data-icon="icon.svg"><a href="/math-game/">math game</a></li>
-    <li data-icon="icon.svg"><a href="/pounce/">pounce</a>: scoreboard with a game timer, fluid roster, head-to-head and session reports</li>
-    <li data-icon="icon.svg"><a href="/roll-and-cover/">roll and cover</a>: roll d6 or 2d6 until every number has come up, with stats, history and JSON import/export</li>
-    <li data-icon="icon-192.png"><a href="/rps/">rock paper scissors tracker</a></li>
-    <li data-icon="icon-192.png"><a href="/solitaire/">daily solitaire</a>: daily Klondike, everyone gets the same deal each day</li>
-    <li data-icon="icon.svg"><a href="/tetris/">tetris</a>: gold and silver squares score bonuses on line clears, with a seeded 7-bag, hold and wall kicks; keyboard or controller</li>
-    <li data-icon="icon.svg"><a href="/timecat/">timecat</a></li>
-    <li data-icon="icon.svg"><a href="/video-poker/">video poker</a>: 9/6 Jacks or Better with $1 coins, bets of 1 to 5, stats and JSON backup</li>
-    <li data-icon="icon-192.png"><a href="/yahtzee/">daily yahtzee</a></li>
+    <li data-offline data-icon="icon.svg"><a href="/deckard/">Deckard</a>: Day cards tracker app</li>
+    <li data-offline data-icon="icon.svg"><a href="/gif-maker/">gif maker</a>: trim a video with a scrubber and download it as a GIF, all in your browser</li>
+    <li data-icon="icon.svg"><a href="/mlb-scoreboard/">MLB scoreboard</a></li>
+    <li><a href="/party-post/">party-post</a>: party invitations with one shared link, replies, comments and a calendar file; hosts sign in, guests do not</li>
+    <li data-offline data-icon="icon.svg"><a href="/stamp-shot/">stamp shot</a>: frame part of a picture in a postage stamp and download it as a PNG</li>
+    <li data-offline data-icon="icon.svg"><a href="/toothup/">toothup</a>: offline toothbrushing timer that guides you through each quadrant, with flossing, calendar history and JSON import/export</li>
+    <li data-offline data-icon="icon.svg"><a href="/white-noise/">white noise</a>: white, pink and brown noise that keeps playing in the background and on the lock screen, with a sleep timer, listening totals and import/export</li>
   </ul>
-
-  <h2>Toys</h2>
+  <h2>Fidgets</h2>
   <ul>
     <li data-icon="icon.svg"><a href="/borfin-shlump/">borfin shlump</a></li>
-    <li><a href="/card-shuffle-svelte/">card shuffle</a></li>
-    <li data-icon="icon.svg"><a href="/daniels-maneuver-generator/">the daniels maneuver generator</a></li>
-    <li data-icon="icon.svg"><a href="/dice-flurry/">dice flurry</a>: roll 100 d6 or repeated groups of d6 and see the distribution of outcomes, or tap in physical 2d6 totals to compare with the expected distribution</li>
-    <li data-icon="icon.svg"><a href="/eight-ball/">magic eight ball</a></li>
+    <li data-offline data-icon="icon.svg"><a href="/daniels-maneuver-generator/">the daniels maneuver generator</a></li>
+    <li data-offline data-icon="icon.svg"><a href="/eight-ball/">magic eight ball</a></li>
     <li><a href="/fidget/">fidget toy</a></li>
     <li><a href="/fidget-v2/">fidget toy v2</a></li>
-    <li data-icon="icon.svg"><a href="/lumon-department-generator/">lumon department generator</a></li>
+    <li data-offline data-icon="icon.svg"><a href="/lumon-department-generator/">lumon department generator</a></li>
+    <li data-offline data-icon="icon.svg"><a href="/math-game/">math game</a></li>
     <li data-icon="icon.svg"><a href="/pixel-wall-svelte/">pixel wall</a></li>
-    <li data-icon="icon.svg"><a href="/square-tetromino-fidget/">square tetromino fidget</a>: fill a 4x4 grid with four tetrominoes to make every mono and multi square, with a move log and a checklist</li>
+    <li data-offline data-icon="icon.svg"><a href="/square-tetromino-fidget/">square tetromino fidget</a>: fill a 4x4 grid with four tetrominoes to make every mono and multi square, with a move log and a checklist</li>
+    <li data-offline data-icon="icon.svg"><a href="/timecat/">timecat</a></li>
   </ul>
   <h2>Decks</h2>
   <ul>
@@ -188,17 +207,24 @@
   </ul>
   <h2>Style sheets</h2>
   <ul>
-    <li data-icon="icon.svg"><a href="/styles/blockbuster/">blockbuster</a>: royal blue ticket stub, yellow walls, confetti carpet, new-release red and VHS rental cases, inspired by a 1990s Blockbuster Video; link /styles/blockbuster/blockbuster.css</li>
-    <li data-icon="icon.svg"><a href="/styles/celebration/">celebration</a>: red, white and gold style sheet inspired by the Sierra Nevada Celebration can, with ruled grids and spaced caps; link /styles/celebration/celebration.css</li>
-    <li data-icon="icon.svg"><a href="/styles/donruss-1992/">donruss 1992</a>: white card stock, sky-blue gradient bars, chiseled name plates and red-and-blue stat backs, inspired by 1992 Donruss baseball cards; link /styles/donruss-1992/donruss-1992.css</li>
-    <li data-icon="icon.svg"><a href="/styles/fleer-1991/">fleer 1991</a>: bright yellow cards with triple black rules, heavy serif names, a blue and red card back with light blue stat lines and binder pages, inspired by the 1991 Fleer baseball set; link /styles/fleer-1991/fleer-1991.css</li>
-    <li data-icon="icon.svg"><a href="/styles/fleer-tradition-2000/">fleer tradition 2000</a>: team-color card fronts in a cream border, wide black-caps names, kraft-cardboard backs with a home-plate number, cartoon and stat table, and binder pages, inspired by the 2000 Fleer Tradition baseball cards; link /styles/fleer-tradition-2000/fleer-tradition-2000.css
-    <li data-icon="icon.svg"><a href="/styles/ford-1940s/">ford 1940s</a>: black ink on white paper, stencil title bar, heavy roads, hatched building areas, boxed legend and numbered gates, inspired by a 1940s Ford Motor Company plant-tour map; link /styles/ford-1940s/ford-1940s.css</li>
-    <li data-icon="icon.svg"><a href="/styles/los-angeles/">los angeles</a>: blue city and street signs with a round seal, green freeway guide signs with route shields and arrows, double yellow lines and white hillside letters, inspired by Los Angeles; link /styles/los-angeles/los-angeles.css</li>
-    <li data-icon="icon.svg"><a href="/styles/monopoly/">monopoly</a>: mint board, black ink, color-group bars, cream title deeds, Chance and Community Chest cards, paper money and dice, inspired by a vintage Monopoly set; link /styles/monopoly/monopoly.css</li>
-    <li data-icon="icon.svg"><a href="/styles/super-metroid/">super metroid</a>: black box art, chiseled red-to-yellow title, pink HUD slots, energy tanks and riveted metal, inspired by Super Metroid; link /styles/super-metroid/super-metroid.css</li>
-    <li data-icon="icon.svg"><a href="/styles/topps-1989/">topps 1989</a>: white card stock, team-color frames, script team names and name ribbons, pink stat-line backs with trivia strip and monthly scoreboard, and binder pages, inspired by 1989 Topps baseball cards; link /styles/topps-1989/topps-1989.css</li>
-    <li data-icon="icon.svg"><a href="/styles/trail-signs/">trail signs</a>: brown road-sign panels with a white inset border, white highway-gothic legend, gold arrowhead, direction and site signs, inspired by National Historic Trails signs; link /styles/trail-signs/trail-signs.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/golden-angle-palette/">golden angle palette</a> <a href="/api/golden-angle-palette/e4572e">api</a>: light and dark color palette from a seed color</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/blockbuster/">blockbuster</a>: royal blue ticket stub, yellow walls, confetti carpet, new-release red and VHS rental cases, inspired by a 1990s Blockbuster Video; link /styles/blockbuster/blockbuster.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/celebration/">celebration</a>: red, white and gold style sheet inspired by the Sierra Nevada Celebration can, with ruled grids and spaced caps; link /styles/celebration/celebration.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/donruss-1992/">donruss 1992</a>: white card stock, sky-blue gradient bars, chiseled name plates and red-and-blue stat backs, inspired by 1992 Donruss baseball cards; link /styles/donruss-1992/donruss-1992.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/fleer-1991/">fleer 1991</a>: bright yellow cards with triple black rules, heavy serif names, a blue and red card back with light blue stat lines and binder pages, inspired by the 1991 Fleer baseball set; link /styles/fleer-1991/fleer-1991.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/fleer-tradition-2000/">fleer tradition 2000</a>: team-color card fronts in a cream border, wide black-caps names, kraft-cardboard backs with a home-plate number, cartoon and stat table, and binder pages, inspired by the 2000 Fleer Tradition baseball cards; link /styles/fleer-tradition-2000/fleer-tradition-2000.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/ford-1940s/">ford 1940s</a>: black ink on white paper, stencil title bar, heavy roads, hatched building areas, boxed legend and numbered gates, inspired by a 1940s Ford Motor Company plant-tour map; link /styles/ford-1940s/ford-1940s.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/los-angeles/">los angeles</a>: blue city and street signs with a round seal, green freeway guide signs with route shields and arrows, double yellow lines and white hillside letters, inspired by Los Angeles; link /styles/los-angeles/los-angeles.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/monopoly/">monopoly</a>: mint board, black ink, color-group bars, cream title deeds, Chance and Community Chest cards, paper money and dice, inspired by a vintage Monopoly set; link /styles/monopoly/monopoly.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/super-metroid/">super metroid</a>: black box art, chiseled red-to-yellow title, pink HUD slots, energy tanks and riveted metal, inspired by Super Metroid; link /styles/super-metroid/super-metroid.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/topps-1989/">topps 1989</a>: white card stock, team-color frames, script team names and name ribbons, pink stat-line backs with trivia strip and monthly scoreboard, and binder pages, inspired by 1989 Topps baseball cards; link /styles/topps-1989/topps-1989.css</li>
+    <li data-offline data-icon="icon.svg"><a href="/styles/trail-signs/">trail signs</a>: brown road-sign panels with a white inset border, white highway-gothic legend, gold arrowhead, direction and site signs, inspired by National Historic Trails signs; link /styles/trail-signs/trail-signs.css</li>
+  </ul>
+  <h2>Kids</h2>
+  <ul>
+    <li data-offline data-icon="icon.svg"><a href="/checklist/">kids weekly checklist</a></li>
+    <li data-offline data-icon="icon.svg"><a href="/dungeons-and-dragons/">Dungeons and Dragons</a>: printable 5th edition character sheet</li>
+    <li data-offline data-icon="icon.svg"><a href="/math-game/">math game</a></li>
   </ul>
   <h2>RPS bots</h2>
   <ul>
@@ -206,7 +232,8 @@
   </ul>
   </main>
   <p class="empty" id="empty">Nothing matches.</p>
-  <footer></footer>
+  <footer><a href="/api/health">health</a> <span id="hint"></span></footer>
+  <p><small id="version">2026-12-19T12:22:43Z</small></p>
 </div>
 <script>
 (() => {
@@ -229,25 +256,31 @@
       card.append(ico, txt);
       const out = document.createElement('li'); out.append(card);
       for (const e of extra) { const b = document.createElement('a'); b.className = 'badge'; b.href = e.getAttribute('href'); b.textContent = e.textContent; txt.append(b); }
-      return { li: out, text: (a.textContent + ' ' + desc).toLowerCase() };
+      return { li: out, href: a.getAttribute('href'), offline: li.hasAttribute('data-offline'), text: (a.textContent + ' ' + desc).toLowerCase() };
     });
     ul.replaceChildren(...items.map(i => i.li)); ul.classList.add('grid'); if (featured) ul.classList.add('featured');
     const count = document.createElement('small'); h.append(count);
     sections.push({ name: featured ? 'Featured' : h.firstChild.textContent.trim(), h, ul, items, count, featured });
   }
   const classes = sections.filter(s => !s.featured).map(s => s.name);
+  const OFFLINE = 'Works offline';
   let active = null;
-  for (const c of ['All', ...classes]) {
+  for (const c of ['All', ...classes, OFFLINE]) {
     const b = document.createElement('button'); b.className = 'chip'; b.textContent = c; b.setAttribute('aria-pressed', c === 'All');
     b.onclick = () => { active = c === 'All' ? null : c; for (const x of chips.children) x.setAttribute('aria-pressed', x === b); render(); };
     chips.append(b);
   }
   function render() {
     const t = q.value.trim().toLowerCase(); let n = 0;
+    const offline = active === OFFLINE, seen = new Set(); // Works offline spans every group; list each page once
     for (const s of sections) {
-      const show = s.featured ? !t && !active : !active || active === s.name;
+      const show = s.featured ? !t && !active : !active || offline || active === s.name;
       let k = 0;
-      for (const i of s.items) { const m = show && (!t || i.text.includes(t)); i.li.hidden = !m; if (m && !s.featured) k++; }
+      for (const i of s.items) {
+        const m = show && (!t || i.text.includes(t)) && (!offline || (i.offline && !seen.has(i.href)));
+        if (m && offline) seen.add(i.href);
+        i.li.hidden = !m; if (m && !s.featured) k++;
+      }
       s.h.hidden = s.ul.hidden = !show || !s.items.some(i => !i.li.hidden);
       s.count.textContent = s.featured ? '' : ' ' + k; n += k;
     }
@@ -260,7 +293,7 @@
     if (e.key === 'Escape') { q.value = ''; render(); q.blur(); }
   });
   addEventListener('keydown', e => { if (e.key === '/' && document.activeElement !== q) { e.preventDefault(); q.focus(); } });
-  document.querySelector('footer').innerHTML = '<kbd>/</kbd> focuses search, Enter opens the first match.';
+  document.getElementById('hint').innerHTML = '· <kbd>/</kbd> focuses search, Enter opens the first match.';
   render();
 })();
 </script>

@@ -19,7 +19,7 @@ Rules are in [ADR 0002](../../adr/0002-webpages.md) (structure, icons, offline, 
    node skill/new-webpage/scripts/make-icons.mjs <name> 🚀 [#background]   # needs Playwright + Chromium
    ```
    It writes `icon.svg`, `apple-touch-icon.png`, `icon-192.png` and `icon-512.png` into `web/<name>/`. Then add `manifest.webmanifest` and the `<head>` tags from the templates below. For a self-contained page also add `sw.js` and the registration snippet, and list every file the page needs in `PRECACHE`: one missing file stops the worker from installing.
-5. **Register it.** Add one `<li>` in `web/index.html` under the heading for the project's class (Tools, Games, Toys; add a section only if none fits), in alphabetical order. The user adds type emoji; leave them out unless asked:
+5. **Register it.** Add one `<li>` in `web/index.html` under the heading for the project's class (Video game trackers, Board game trackers, Dice games, Card games, Journaling tools, Engineering tools, App replacements, Fidgets, Kids and so on; a page can be in several, and add a section only if none fits); add `data-offline` to the `<li>` when the page has a service worker, in alphabetical order. The user adds type emoji; leave them out unless asked:
    ```html
    <li data-icon="icon.svg"><a href="/<name>/">display name</a>: short description</li>
    ```
