@@ -326,7 +326,7 @@ async function onPlaythroughField(field, value) {
   if (!p) return;
   const v = value.trim();
   if (field === "name" && !v) { $("pt-name").value = p.name; return; }
-  p[field] = field === "name" ? v.slice(0, 80) : v.slice(0, 60);
+  p[field] = field === "name" ? v.slice(0, 80) : v.slice(0, 120);
   p.updatedAt = Date.now();
   await persist([["playthroughs", "put", p]]);
   renderBar();
@@ -358,7 +358,7 @@ function cleanPlaythrough(r) {
   const name = typeof r?.name === "string" ? r.name.trim().slice(0, 80) : "";
   if (!base || !name) return null;
   const custom = (Array.isArray(r.custom) ? r.custom : []).filter((c) => c && typeof c.id === "string" && typeof c.name === "string" && c.name.trim()).map((c) => ({ id: c.id, name: c.name.trim() }));
-  return { ...base, name, system: typeof r.system === "string" ? r.system.trim().slice(0, 60) : "", custom };
+  return { ...base, name, system: typeof r.system === "string" ? r.system.trim().slice(0, 120) : "", custom };
 }
 function cleanEntry(r) {
   const base = cleanBase(r);
