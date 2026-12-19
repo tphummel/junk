@@ -2,7 +2,7 @@ import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
   handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent, endIfStale,
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
-  startsSession, cardName, heldFromMask, parseCap, endIfFull, sessionHandCount, flaggedHands,
+  startsSession, cardName, heldFromMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands,
 } from '/video-poker/game.js';
 import { PLAYS, judge, playInfo, coachStats, missedHands, describeHold } from '/video-poker/coach.js';
 
@@ -28,6 +28,11 @@ let saveBroken = false;
 let coachWanted = false;
 /** The hand limit the next session starts with, or null for none. Only changeable before a session starts. */
 let capWanted = null;
+/** The bankroll the next session starts with, or null for none. Only changeable before a session starts. */
+let bankrollWanted = BUY_IN;
+/** Whether the next deal opens a new session. Refreshed at the top of each render, since it depends on the clock. */
+let startsNow = true;
+const refreshStarts = () => { startsNow = startsSession(sessions, hands, Date.now()); };
 
 const money = (n) => (n < 0 ? '−' : '') + '$' + Math.abs(n).toLocaleString();
 const signed = (n) => (n > 0 ? '+' : '') + money(n);
@@ -99,21 +104,33 @@ function derived() {
   const all = computeStats(hands, buyIns);
   const shown = shownSession(sessions, viewId);
   const inView = scopeHands(hands, scope, shown);
+  const open = activeSession(sessions);
+  const openBuys = open ? sessionBuyIns(open, buyIns) : [];
   memo = {
     key, all, shown, inView,
-    view: scope === 'all' ? all : computeStats(inView, buyIns),
+    view: scope === 'all' ? all : computeStats(inView, shown ? sessionBuyIns(shown, buyIns) : []),
     coach: coachStats(inView),
     missed: missedHands(inView),
     flagged: flaggedHands(inView),
     rows: sessionRows(sessions, hands),
-    open: activeSession(sessions),
-    openCount: activeSession(sessions) ? sessionHandCount(activeSession(sessions), hands) : 0,
+    open,
+    openCount: open ? sessionHandCount(open, hands) : 0,
+    // The open session's money (starting bankroll, anything added, and what it has won or lost) and what it started with.
+    openMoney: open ? computeStats(hands.filter((h) => h.sessionId === open.id), openBuys).balance : 0,
+    openStart: openBuys.length ? openBuys[0].amount : BUY_IN,
   };
   return memo;
 }
 
-/** Money available to bet. The coins on a hand in play are already out of it. */
-const balance = () => derived().all.balance - (round ? round.bet : 0);
+/**
+ * Money available to bet. Each session has its own: what it started with, plus anything added, plus what it has won
+ * or lost. The coins on a hand in play are already out of it. Before a session starts it is the bankroll chosen for it.
+ */
+function balance() {
+  const { openMoney } = derived();
+  if (round) return openMoney - round.bet;
+  return startsNow ? (bankrollWanted ?? 0) : openMoney;
+}
 
 /**
  * The only way state changes: `mutate` updates the in-memory state, the page redraws from it, and
@@ -234,7 +251,9 @@ function renderControls() {
   $('flag').checked = !!(round && round.flag);
   $('max').disabled = bal < MIN_BET;
   $('max').textContent = `Bet $${Math.min(MAX_BET, Math.max(bal, MIN_BET))} and deal`;
-  $('buyin').hidden = !!round || bal >= MAX_BET;
+  const { open: cur, openStart } = derived();
+  $('buyin').hidden = !!round || startsNow || !cur || bal >= MAX_BET;
+  $('buyin').textContent = `Add $${openStart.toLocaleString()}`;
   $('merge').disabled = $('replace').disabled = !!round;
   renderCoach();
   renderHandCount();
@@ -244,7 +263,7 @@ function renderControls() {
 
 /** The coach switch and hand limit are open only before a session starts; after that they show what the session chose. */
 function renderCoach() {
-  const open = !round && startsSession(sessions, hands, Date.now());
+  const open = !round && startsNow;
   const cur = derived().open;
   const on = open ? coachWanted : !!(cur && cur.coach);
   $('coach').checked = on;
@@ -253,16 +272,27 @@ function renderCoach() {
   cap.disabled = !open;
   if (!open) cap.value = cur && cur.cap ? String(cur.cap) : '';
   else if (document.activeElement !== cap) cap.value = capWanted === null ? '' : String(capWanted); // leave it alone while typing
+  const bank = $('bankroll');
+  bank.disabled = !open;
+  if (!open) bank.value = cur ? String(derived().openStart) : '';
+  else if (document.activeElement !== bank) bank.value = bankrollWanted === null ? '' : String(bankrollWanted);
   $('coachNote').textContent = open ? '' : 'Set for this session. End the session to change it.';
 }
 
 /** Hands played in the session, beside the deal buttons. Before a session starts it shows the one about to begin. */
 function renderHandCount() {
   const { open: cur, openCount } = derived();
-  const next = round || !startsSession(sessions, hands, Date.now()) ? cur : null;
+  const next = round || !startsNow ? cur : null;
   const n = next ? openCount : 0;
   const cap = next ? next.cap : capWanted;
   $('handCount').textContent = cap ? `${n} of ${cap.toLocaleString()} hands` : `${n} ${n === 1 ? 'hand' : 'hands'}`;
+}
+
+/** Why the next deal cannot happen, in a sentence, or an empty string when it can. */
+function dealBlocked() {
+  if (round) return '';
+  if (startsNow) return bankrollWanted === null ? 'Enter a starting bankroll to deal.' : '';
+  return derived().open && balance() < MIN_BET ? 'Out of money: add more or end the session.' : '';
 }
 
 function renderMessage() {
@@ -279,8 +309,8 @@ function renderMessage() {
     if (last.coach) m.textContent += ' ' + coachSays(last);
     if (last.flag) m.textContent += ' Flagged for review.';
     if (last.capped) m.textContent += ` Session over after ${last.capped.toLocaleString()} hands.`;
-  } else if (!hands.length && balance() < MIN_BET) m.textContent = 'Add $100 to start.';
-  else m.textContent = '';
+    if (dealBlocked()) m.textContent += ' ' + dealBlocked();
+  } else m.textContent = dealBlocked();
 }
 
 /** The coach's verdict on the hand that just finished, in a sentence. */
@@ -347,7 +377,9 @@ function renderStats() {
     ['Longest losing run', s.longestLosing.toLocaleString()],
     ['Highest net', signed(s.peak)],
     ['Lowest net', signed(s.low)],
-    ...(scope === 'all' ? [['Added', money(s.deposited)]] : []),
+    ['Added', money(s.deposited)],
+    ...(scope === 'session' && derived().shown
+      ? [[derived().shown.endedAt ? 'Ending bankroll' : 'Bankroll', money(s.balance)]] : []),
   ];
   const co = derived().coach;
   if (co.decisions) {
@@ -463,7 +495,7 @@ function renderHistory() {
   ol.replaceChildren();
   const recent = [...derived().inView].sort((a, b) => b.at - a.at).slice(0, 20);
   $('historyEmpty').hidden = recent.length > 0;
-  $('historyEmpty').textContent = hands.length ? 'No hands in this view.' : 'No hands yet. Add $100 and deal.';
+  $('historyEmpty').textContent = hands.length ? 'No hands in this view.' : 'No hands yet. Deal to start a session.';
   for (const h of recent) {
     const li = document.createElement('li');
     const left = document.createElement('div');
@@ -512,6 +544,7 @@ function renderBackup() {
 }
 
 function render() {
+  refreshStarts();
   renderPay(); renderCards(); renderBets(); renderControls(); renderMessage();
   renderSessions(); renderStats(); renderMissedLog(); renderFlaggedLog(); renderHistory(); renderBackup();
 }
@@ -519,18 +552,21 @@ function render() {
 // ---- play ----------------------------------------------------------------------------------
 
 function startRound(wanted) {
-  const bal = balance();
-  if (bal < MIN_BET) return Promise.resolve();
   const now = Date.now();
-  const plan = planDeal(sessions, hands, now, uid(), offset(), coachWanted, capWanted);
+  const plan = planDeal(sessions, hands, now, uid(), offset(),
+    { coach: coachWanted, cap: capWanted, bankroll: bankrollWanted, buyInId: uid() });
+  const opens = plan.changes.includes(plan.session);
+  const bal = opens ? (plan.buyIns.length ? plan.buyIns[0].amount : 0) : derived().openMoney;
+  if (bal < MIN_BET) return Promise.resolve();
   return commit(() => {
     bet = Math.min(wanted, bal, MAX_BET);
     ls.set('bet', String(bet));
     sessions = upsertById(sessions, plan.changes);
+    buyIns = buyIns.concat(plan.buyIns);
     round = newRound(bet, plan.session.id, now, undefined, plan.session.coach);
     last = null;
     if (scope === 'session') viewId = null;
-  }, { records: plan.changes.length ? { sessions: plan.changes } : null, dataChanged: plan.changes.length > 0 });
+  }, { records: plan.changes.length ? { sessions: plan.changes, buyIns: plan.buyIns } : null, dataChanged: plan.changes.length > 0 });
 }
 
 function finishHand() {
@@ -554,6 +590,10 @@ function toggle(i) {
 
 $('coach').addEventListener('change', () => commit(() => { coachWanted = $('coach').checked; ls.set('coach', coachWanted ? '1' : '0'); }));
 $('flag').addEventListener('change', () => commit(() => { if (round) round.flag = $('flag').checked; }));
+$('bankroll').addEventListener('input', () => commit(() => {
+  bankrollWanted = parseBankroll($('bankroll').value);
+  ls.set('bankroll', bankrollWanted === null ? '' : String(bankrollWanted));
+}));
 $('cap').addEventListener('input', () => commit(() => {
   capWanted = parseCap($('cap').value);
   ls.set('cap', capWanted === null ? '' : String(capWanted));
@@ -580,7 +620,9 @@ $('endSession').addEventListener('click', () => {
 $('scopeSession').addEventListener('click', () => commit(() => { scope = 'session'; viewId = null; }));
 $('scopeAll').addEventListener('click', () => commit(() => { scope = 'all'; }));
 $('buyin').addEventListener('click', () => {
-  const rec = { id: uid(), at: Date.now(), offset: offset(), amount: BUY_IN };
+  const { open: cur, openStart } = derived();
+  if (!cur || round) return Promise.resolve();
+  const rec = { id: uid(), at: Date.now(), offset: offset(), sessionId: cur.id, amount: openStart };
   return commit(() => { buyIns = buyIns.concat(rec); }, { records: { buyIns: [rec] } });
 });
 document.addEventListener('keydown', (e) => {
@@ -667,15 +709,22 @@ $('replace').addEventListener('click', () => doImport(true));
 (async function init() {
   coachWanted = ls.get('coach') === '1';
   capWanted = parseCap(ls.get('cap') || '');
+  const savedBank = ls.get('bankroll');
+  bankrollWanted = savedBank === null ? BUY_IN : parseBankroll(savedBank);
   const saved = Number(ls.get('bet'));
   if (Number.isInteger(saved) && saved >= MIN_BET && saved <= MAX_BET) bet = saved;
   db = await openDb();
   if (!db) saveBroken = true;
   else { hands = await readAll('hands'); buyIns = await readAll('buyins'); sessions = await readAll('sessions'); }
+  // Buy-ins saved before sessions owned money name no session: give them one, once.
+  const assigned = assignBuyIns(buyIns, sessions);
+  const moved = assigned.filter((b, i) => b !== buyIns[i]);
+  if (moved.length) { buyIns = assigned; persist({ buyIns: moved }); }
   rev++;
   round = roundFromJson(ls.get('pending'));
   if (!round) ls.del('pending');
   if (round) bet = round.bet;
+  refreshStarts();
   if (!round && balance() >= MIN_BET && bet > balance()) bet = Math.max(MIN_BET, Math.floor(balance()));
   render();
   endStaleSession();

@@ -76,8 +76,8 @@
     input[type=checkbox] { width: 1.25rem; height: 1.25rem; accent-color: var(--primary); }
     #coachNote { margin: 0.25rem 0 0; min-height: 1.5rem; }
     #handCount { font-variant-numeric: tabular-nums; margin-left: 0.25rem; }
-    #cap { width: 5.5rem; min-height: 2.75rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--support); border-radius: 0.6rem; padding: 0 0.6rem; }
-    #cap:disabled { opacity: 0.55; }
+    #cap, #bankroll { width: 5.5rem; min-height: 2.75rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--support); border-radius: 0.6rem; padding: 0 0.6rem; }
+    #cap:disabled, #bankroll:disabled { opacity: 0.55; }
     #missed { margin-top: 1rem; }
     .logbox { margin-top: 1rem; }
     .logbox summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
@@ -170,6 +170,7 @@
   <div class="row">
     <label class="check">Coach <input type="checkbox" id="coach"></label>
     <label class="check">Hand limit <input type="number" id="cap" inputmode="numeric" min="1" max="9999" step="1" placeholder="None"></label>
+    <label class="check">Starting bankroll <input type="number" id="bankroll" inputmode="numeric" min="1" max="1000000" step="1" placeholder="100"></label>
     <button id="guide" type="button">Strategy guide</button>
   </div>
   <p id="coachNote" class="muted"></p>
@@ -261,7 +262,7 @@
     </ul>
   </dialog>
 
-  <small id="version">2026-12-19T07:10:04Z</small>
+  <small id="version">2026-12-19T07:14:35Z</small>
 </main>
 <script type="module" src="/video-poker/app.js"></script>
 <script>
