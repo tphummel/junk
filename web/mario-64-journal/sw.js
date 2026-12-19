@@ -7,6 +7,7 @@ const PRECACHE = [
   '/mario-64-journal/',
   '/mario-64-journal/app.js',
   '/mario-64-journal/data.js',
+  '/mario-64-journal/browser-data.js',
   '/mario-64-journal/manifest.webmanifest',
   '/mario-64-journal/icon.svg',
   '/mario-64-journal/icon-192.png',
