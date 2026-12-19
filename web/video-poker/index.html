@@ -79,14 +79,14 @@
     #cap { width: 5.5rem; min-height: 2.75rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--support); border-radius: 0.6rem; padding: 0 0.6rem; }
     #cap:disabled { opacity: 0.55; }
     #missed { margin-top: 1rem; }
-    #missedLogBox { margin-top: 1rem; }
-    #missedLogBox summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
-    ol#missedLog { list-style: none; margin: 0; padding: 0; }
-    #missedLog li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-    #missedLog li > div:not(.when) { display: grid; grid-template-columns: 6rem 1fr; gap: 0.5rem; }
-    #missedLog .lbl { color: var(--muted); }
-    #missedLog .r { color: var(--red); }
-    #missedLog .when { color: var(--muted); font-size: 0.85rem; }
+    .logbox { margin-top: 1rem; }
+    .logbox summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
+    ol.loglist { list-style: none; margin: 0; padding: 0; }
+    .loglist li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    .loglist li > div:not(.when) { display: grid; grid-template-columns: 6rem 1fr; gap: 0.5rem; }
+    .loglist .lbl { color: var(--muted); }
+    .loglist .r { color: var(--red); }
+    .loglist .when { color: var(--muted); font-size: 0.85rem; }
     dialog { max-width: 36rem; width: calc(100% - 2rem); max-height: 90vh; overflow: auto; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: 0.6rem; padding: 1rem; }
     dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
     dialog h2 { margin: 0; }
@@ -156,6 +156,7 @@
     <button id="main" class="main" type="button" aria-keyshortcuts="D" title="Deal (D)">Deal</button>
     <button id="max" type="button">Bet $5 and deal</button>
     <button id="buyin" type="button" hidden>Add $100</button>
+    <label class="check" id="flagBox" hidden>Flag for review <input type="checkbox" id="flag" aria-keyshortcuts="F"></label>
     <span id="handCount" class="muted"></span>
   </div>
 
@@ -188,9 +189,13 @@
     <thead><tr><th scope="col">Best play you missed</th><th scope="col">Times</th></tr></thead>
     <tbody></tbody>
   </table>
-  <details id="missedLogBox" open hidden>
+  <details id="missedLogBox" class="logbox" open hidden>
     <summary id="missedLogCount"></summary>
-    <ol id="missedLog"></ol>
+    <ol id="missedLog" class="loglist"></ol>
+  </details>
+  <details id="flaggedLogBox" class="logbox" open hidden>
+    <summary id="flaggedLogCount"></summary>
+    <ol id="flaggedLog" class="loglist"></ol>
   </details>
   <table id="dist">
     <thead><tr><th scope="col">Hand</th><th scope="col">Count</th><th scope="col">Share</th><th scope="col">Expected</th></tr></thead>
@@ -256,7 +261,7 @@
     </ul>
   </dialog>
 
-  <small id="version">2026-12-19T06:56:07Z</small>
+  <small id="version">2026-12-19T07:10:04Z</small>
 </main>
 <script type="module" src="/video-poker/app.js"></script>
 <script>
