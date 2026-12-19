@@ -4,7 +4,7 @@ import {
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
   startsSession, cardName, heldFromMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands,
 } from '/video-poker/game.js';
-import { PLAYS, judge, playInfo, coachStats, missedHands, describeHold } from '/video-poker/coach.js';
+import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold } from '/video-poker/coach.js';
 
 const NAME = 'video-poker';
 const $ = (id) => document.getElementById(id);
@@ -110,8 +110,7 @@ function derived() {
     key, all, shown, inView,
     view: scope === 'all' ? all : computeStats(inView, shown ? sessionBuyIns(shown, buyIns) : []),
     coach: coachStats(inView),
-    missed: missedHands(inView),
-    flagged: flaggedHands(inView),
+    review: reviewHands(missedHands(inView), flaggedHands(inView)),
     rows: sessionRows(sessions, hands),
     open,
     openCount: open ? sessionHandCount(open, hands) : 0,
@@ -459,33 +458,37 @@ function logTime(at) {
   return t;
 }
 
-/** The hands the coach marked wrong in this view: what you were dealt, what you held, what to hold. */
-function renderMissedLog() {
-  fillLog('Missed hands', derived().missed, 'missedLogBox', 'missedLogCount', 'missedLog', (m) => {
-    const li = document.createElement('li');
+/** One entry per hand to review. A missed hand shows what you were dealt, held and should hold; a flagged hand shows the result. */
+function reviewEntry(r) {
+  const li = document.createElement('li');
+  if (r.kind === 'missed') {
+    const m = r.miss;
     const mine = m.mine ? playInfo(m.mine).name : 'not a play on the list';
     li.append(logTime(m.at), logLine('Dealt', m.dealt, 0b11111), logLine('You held', m.dealt, m.held, mine),
       logLine('Better hold', m.dealt, m.best, playInfo(m.play).name));
-    if (m.alt) {
-      const note = document.createElement('div');
-      note.className = 'when';
-      note.textContent = `Rare exception: ${playInfo(m.alt).name} is slightly better than the list play.`;
-      li.append(note);
-    }
+    if (m.alt) li.append(logNote(`Rare exception: ${playInfo(m.alt).name} is slightly better than the list play.`));
+    if (r.flagged) li.append(logNote('Also flagged for review.'));
     return li;
-  });
+  }
+  const h = r.hand;
+  const mine = h.coach ? (h.coach.mine ? playInfo(h.coach.mine).name : 'not a play on the list') : null;
+  li.append(logTime(h.at), logLine('Dealt', h.dealt, 0b11111), logLine('You held', h.dealt, h.held, mine));
+  li.append(logLine('Result', h.final, 0b11111, `${handInfo(h.rank).name}, ${signed(h.won - h.bet)}`));
+  li.append(logNote('Flagged for review.'));
+  return li;
 }
 
-/** The hands flagged for review in this view, below the missed hands: the deal, the hold, the result, and the coach's view if it was on. */
-function renderFlaggedLog() {
-  fillLog('Flagged hands', derived().flagged, 'flaggedLogBox', 'flaggedLogCount', 'flaggedLog', (h) => {
-    const li = document.createElement('li');
-    const mine = h.coach ? (h.coach.mine ? playInfo(h.coach.mine).name : 'not a play on the list') : null;
-    li.append(logTime(h.at), logLine('Dealt', h.dealt, 0b11111), logLine('You held', h.dealt, h.held, mine));
-    if (h.coach && !h.coach.ok) li.append(logLine('Better hold', h.dealt, h.coach.best, playInfo(h.coach.play).name));
-    li.append(logLine('Result', h.final, 0b11111, `${handInfo(h.rank).name}, ${signed(h.won - h.bet)}`));
-    return li;
-  });
+/** A small note line under a log entry. */
+function logNote(text) {
+  const note = document.createElement('div');
+  note.className = 'when';
+  note.textContent = text;
+  return note;
+}
+
+/** The hands to review in this view: the coach's misses (marked when also flagged), then the other flagged hands. */
+function renderReviewLog() {
+  fillLog('Hands to review', derived().review, 'reviewLogBox', 'reviewLogCount', 'reviewLog', reviewEntry);
 }
 
 function renderHistory() {
@@ -544,7 +547,7 @@ function renderBackup() {
 function render() {
   refreshStarts();
   renderPay(); renderCards(); renderBets(); renderControls(); renderMessage();
-  renderSessions(); renderStats(); renderMissedLog(); renderFlaggedLog(); renderHistory(); renderBackup();
+  renderSessions(); renderStats(); renderReviewLog(); renderHistory(); renderBackup();
 }
 
 // ---- play ----------------------------------------------------------------------------------
