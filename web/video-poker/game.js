@@ -422,6 +422,27 @@ export function scopeHands(hands, scope, shown) {
   return shown ? hands.filter((h) => h.sessionId === shown.id) : [];
 }
 
+/**
+ * A session taken out of the records, along with its hands and its buy-ins, which mean nothing without it.
+ * Nothing passed in is changed. `removed` lists the ids to delete from storage.
+ * @template {{ id: string, sessionId?: string | null }} H
+ * @template {{ id: string, sessionId?: string | null }} B
+ * @param {Session[]} sessions @param {H[]} hands @param {B[]} buyIns @param {string} id
+ */
+export function removeSession(sessions, hands, buyIns, id) {
+  const gone = (/** @type {{ sessionId?: string | null }} */ r) => r.sessionId === id;
+  return {
+    sessions: sessions.filter((s) => s.id !== id),
+    hands: hands.filter((h) => !gone(h)),
+    buyIns: buyIns.filter((b) => !gone(b)),
+    removed: {
+      sessions: sessions.filter((s) => s.id === id).map((s) => s.id),
+      hands: hands.filter(gone).map((h) => h.id),
+      buyIns: buyIns.filter(gone).map((b) => b.id),
+    },
+  };
+}
+
 /** A list with each item added, or replaced when its id is already there. */
 export function upsertById(list, items) {
   const next = new Map(list.map((r) => [r.id, r]));
