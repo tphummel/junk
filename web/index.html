@@ -107,20 +107,21 @@
   </div>
 
   <!--
-    Add each new project as one <li> under each group it belongs to (a project can be in several groups, as under Featured).
+    Add each new project as one <li> under each group it belongs to (a project can be in several groups, as under Every Day Carry).
     Decks live in web/decks/<name>/ and are listed under Decks, linked as /decks/<name>/.
     Alphabetical by name within a section. One line per project: the main link
     first, then extra links (api, image) after it. data-icon is the icon file in
     the project's folder (icon.svg for new pages); leave it off if there is none.
       <li data-icon="icon.svg"><a href="/name/">name</a> <a href="/api/name/">api</a>: short description</li>
-    Featured is for the things used every day; list them here as well as under their class.
+    Every Day Carry is for the things used every day; list them here as well as under their group.
   -->
 
   <main id="main">
-  <h2 class="star" data-featured>Featured</h2>
+  <h2 class="star" data-featured>Every Day Carry</h2>
   <ul data-featured>
     <li data-icon="icon.svg"><a href="/deckard/">Deckard</a>: Day cards tracker app</li>
     <li data-icon="icon-192.png"><a href="/solitaire/">daily solitaire</a>: daily Klondike, everyone gets the same deal each day</li>
+    <li data-icon="icon.svg"><a href="/stamp-shot/">stamp shot</a>: frame part of a picture in a postage stamp and download it as a PNG</li>
     <li data-icon="icon.svg"><a href="/toothup/">toothup</a>: offline toothbrushing timer that guides you through each quadrant, with flossing, calendar history and JSON import/export</li>
     <li data-icon="icon-192.png"><a href="/yahtzee/">daily yahtzee</a>: one game a day, saved in your browser</li>
   </ul>
@@ -234,7 +235,7 @@
   </main>
   <p class="empty" id="empty">Nothing matches.</p>
   <footer><a href="/api/health">health</a> <span id="hint"></span></footer>
-  <p><small id="version">2026-12-19T12:34:51Z</small></p>
+  <p><small id="version">2026-12-19T12:40:14Z</small></p>
 </div>
 <script>
 (() => {

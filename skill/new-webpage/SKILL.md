@@ -23,7 +23,7 @@ Rules are in [ADR 0002](../../adr/0002-webpages.md) (structure, icons, offline, 
    ```html
    <li data-icon="icon.svg"><a href="/<name>/">display name</a>: short description</li>
    ```
-   `data-icon` is the icon file the index card shows (the `icon.svg` from step 4; omit it if the page has none). A page you use every day can also go in the `Featured` list at the top of `web/index.html`, in addition to its class.
+   `data-icon` is the icon file the index card shows (the `icon.svg` from step 4; omit it if the page has none). A page you use every day can also go in the `Every Day Carry` list at the top of `web/index.html`, in addition to its class.
    If the page has an API, put its link on the same line (`<a href="/api/<name>/...">api</a>`) instead of a separate entry.
 6. **If it needs an API**, use the [`new-api` skill](../new-api/SKILL.md) with the same `<name>`. Call it with a same-origin path (`fetch("/api/<name>/...")`). Logic both sides need goes in `web/<name>/<something>.js` as a plain ES module with JSDoc types; the API imports it.
 7. **Version string.** Put `<small id="version">` as the last thing on the page and set it to the current UTC time as `YYYY-MM-DDTHH:MM:SSZ` (ADR 0010). Rewrite it whenever you later change the page:
