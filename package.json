@@ -11,11 +11,11 @@
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.2.0",
-    "hono": "^5.0.0"
+    "hono": "^5.0.3"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
-    "wrangler": "^4.172.1"
+    "wrangler": "^4.173.1"
   },
   "engines": {
     "node": ">=22"
