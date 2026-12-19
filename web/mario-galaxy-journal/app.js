@@ -15,15 +15,15 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n) => n.toLocaleString();
 const finite = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? undefined : Number(v));
-/** "1:23:456" (minutes:seconds:thousandths) to milliseconds, or null when it is not in that form. */
+/** "1:23:45" (minutes:seconds:hundredths) to milliseconds, or null when it is not in that form. */
 function parseTime(text) {
-  const m = /^(\d{1,3}):([0-5]\d):(\d{3})$/.exec(text.trim());
-  return m ? (Number(m[1]) * 60 + Number(m[2])) * 1000 + Number(m[3]) : null;
+  const m = /^(\d{1,3}):([0-5]\d):(\d{2})$/.exec(text.trim());
+  return m ? (Number(m[1]) * 60 + Number(m[2])) * 1000 + Number(m[3]) * 10 : null;
 }
-/** Milliseconds as mm:ss:xxx. */
+/** Milliseconds as mm:ss:xx, with hundredths of a second. */
 const formatTime = (ms) => {
   const pad = (n, w) => String(n).padStart(w, "0");
-  return `${pad(Math.floor(ms / 60000), 2)}:${pad(Math.floor(ms / 1000) % 60, 2)}:${pad(ms % 1000, 3)}`;
+  return `${pad(Math.floor(ms / 60000), 2)}:${pad(Math.floor(ms / 1000) % 60, 2)}:${pad(Math.floor(ms / 10) % 100, 2)}`;
 };
 const tzOffset = () => -new Date().getTimezoneOffset(); // minutes east of UTC
 
@@ -258,7 +258,7 @@ async function onSave(ev) {
   const att = finite($("attempts").value);
   const timeText = CONFIG.time ? $("time").value.trim() : "";
   const timeMs = timeText ? parseTime(timeText) : undefined;
-  if (timeText && timeMs === null) { $("form-status").textContent = "Enter the time as minutes:seconds:thousandths, like 1:23:456."; $("time").focus(); return; }
+  if (timeText && timeMs === null) { $("form-status").textContent = "Enter the time as minutes:seconds:hundredths, like 1:23:45."; $("time").focus(); return; }
   const rec = {
     ...(existing ?? { id: newDeviceId(), playthroughId: p.id, levelId, at: t, offset: tzOffset(), deviceId: device.id }),
     coins: finite($("coins").value),
