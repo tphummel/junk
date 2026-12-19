@@ -5,8 +5,8 @@
   "compatibility_date": "2026-11-14",
   "assets": {
     "directory": "./web",
-    // Only /api/* and the Worker-rendered pages (ADR 0006: /account/, /party-post/) run Worker code; everything else is static files from web/.
-    "run_worker_first": ["/api/*", "/account", "/account/*", "/party-post", "/party-post/*"]
+    // Only /api/* and the Worker-rendered pages (ADR 0006: /account/, /jigseer/, /party-post/) run Worker code; everything else is static files from web/.
+    "run_worker_first": ["/api/*", "/account", "/account/*", "/jigseer", "/jigseer/*", "/party-post", "/party-post/*"]
   },
   // No workers.dev URL; the Worker is only reachable on the custom domain.
   "workers_dev": false,
@@ -24,12 +24,19 @@
   // https://developers.cloudflare.com/workers/previews/configuration/
   "previews": {
     "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk (preview)", "SIGNUP": "open" },
-    "d1_databases": [{ "binding": "DB", "database_name": "junk-preview", "database_id": "18178a4e-4ae5-4e56-b963-e470dcbc9784" }]
+    "d1_databases": [{ "binding": "DB", "database_name": "junk-preview", "database_id": "18178a4e-4ae5-4e56-b963-e470dcbc9784" }],
+    "durable_objects": { "bindings": [{ "name": "JIGSEER_ROOM", "class_name": "JigseerRoom" }] },
+    "ratelimits": [{ "name": "JIGSEER_WRITES", "namespace_id": "1002", "simple": { "limit": 10, "period": 10 } }]
   },
   // Passkey auth (ADR 0008). Passkeys are bound to RP_ID for good; override with RP_ID=localhost in .dev.vars.
   "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk", "SIGNUP": "open" },
   // One D1 database (ADR 0007). Create it by hand: `npx wrangler d1 create junk`, then put the id here.
   // The Worker creates and migrates its own tables on first use (api/db/schema.ts); nothing runs at deploy time.
-  "d1_databases": [{ "binding": "DB", "database_name": "junk", "database_id": "5f0f0d17-1c67-4426-91fa-e61c868929ec" }]
-  // Other bindings (KV, R2, Durable Objects) get added here as APIs need them.
+  "d1_databases": [{ "binding": "DB", "database_name": "junk", "database_id": "5f0f0d17-1c67-4426-91fa-e61c868929ec" }],
+  // Hosted Jigseer (api/jigseer/README.md): one hibernating WebSocket room per puzzle that only fans out "refresh"
+  // messages (no stored state), and a limit on anonymous writes per client (10 per 10 seconds, about 1 per second).
+  "durable_objects": { "bindings": [{ "name": "JIGSEER_ROOM", "class_name": "JigseerRoom" }] },
+  "migrations": [{ "tag": "jigseer-v1", "new_sqlite_classes": ["JigseerRoom"] }],
+  "ratelimits": [{ "name": "JIGSEER_WRITES", "namespace_id": "1001", "simple": { "limit": 10, "period": 10 } }]
+  // Other bindings (KV, R2) get added here as APIs need them.
 }
