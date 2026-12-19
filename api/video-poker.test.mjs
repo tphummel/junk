@@ -6,6 +6,7 @@ import {
   mergeById, mergeSessions, activeSession, sessionStats, cardName,
   sessionRows, closeSession, planDeal, endCurrent, shownSession, scopeHands, upsertById, newRound, finishRound,
   roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA, startsSession, endIfStale,
+  parseCap, endIfFull, sessionHandCount,
 } from '../web/video-poker/game.js';
 import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, missedHands, describeHold, playInfo } from '../web/video-poker/coach.js';
 
@@ -486,4 +487,75 @@ test('endIfStale uses the session start when it has no hands, and ignores ended 
   assert.ok(endIfStale([S('a', at(14, 8))], [], at(16, 8)));
   assert.equal(endIfStale([S('a', at(14, 8), at(14, 9))], [], at(16, 8)), null);
   assert.equal(endIfStale([], [], at(16, 8)), null);
+});
+
+test('parseCap accepts whole numbers from 1 to 9999 and treats anything else as no limit', () => {
+  assert.equal(parseCap('50'), 50);
+  assert.equal(parseCap(' 50 '), 50);
+  assert.equal(parseCap(50), 50);
+  assert.equal(parseCap('1'), 1);
+  assert.equal(parseCap('9999'), 9999);
+  for (const bad of ['', '0', '-5', '2.5', '10000', 'abc', '5e1', 0, -1, 1.5, null, undefined, NaN]) assert.equal(parseCap(bad), null, String(bad));
+});
+
+const capped = (id, cap, endedAt = null) => ({ ...S(id, 0, endedAt), coach: false, cap });
+
+test('a new session takes the limit chosen at the deal, and an open one keeps its own', () => {
+  assert.equal(planDeal([], [], 1000, 'n', 0, false, 50).session.cap, 50);
+  assert.equal(planDeal([], [], 1000, 'n', 0, false, '').session.cap, null);
+  assert.equal(planDeal([], [], 1000, 'n').session.cap, null);
+  const open = capped('a', 10);
+  const plan = planDeal([open], [inSession('h', 500, 'a')], 1000, 'n', 0, false, 50);
+  assert.equal(plan.session.id, 'a');
+  assert.equal(plan.session.cap, 10);
+  assert.deepEqual(plan.changes, []);
+});
+
+test('sessionHandCount counts only that session', () => {
+  const hs = [inSession('1', 1, 'a'), inSession('2', 2, 'a'), inSession('3', 3, 'b')];
+  assert.equal(sessionHandCount(S('a', 0), hs), 2);
+  assert.equal(sessionHandCount(S('c', 0), hs), 0);
+});
+
+test('endIfFull ends the open session at its last hand once the limit is reached', () => {
+  const s = capped('a', 2);
+  assert.equal(endIfFull([s], [inSession('1', 100, 'a')], 900), null, 'one of two hands');
+  const ended = endIfFull([s], [inSession('1', 100, 'a'), inSession('2', 200, 'a')], 900);
+  assert.equal(ended.id, 'a');
+  assert.equal(ended.endedAt, 200);
+  assert.equal(ended.updatedAt, 900);
+  assert.equal(endIfFull([capped('a', null)], [inSession('1', 1, 'a'), inSession('2', 2, 'a')], 9), null, 'no limit');
+  assert.equal(endIfFull([capped('a', 1, 5)], [inSession('1', 1, 'a')], 9), null, 'already ended');
+  assert.equal(endIfFull([capped('a', 1)], [inSession('1', 1, 'other')], 9), null, 'hands from another session');
+  assert.equal(endIfFull([], [], 9), null);
+});
+
+test('a deal into a session that is already full closes it and opens a new one with the chosen limit', () => {
+  const full = capped('a', 2);
+  const hs = [inSession('1', 100, 'a'), inSession('2', 200, 'a')];
+  const plan = planDeal([full], hs, 300, 'n', 0, true, 25);
+  assert.equal(plan.changes.length, 2);
+  assert.equal(plan.changes[0].endedAt, 200);
+  assert.equal(plan.session.id, 'n');
+  assert.equal(plan.session.cap, 25);
+  assert.equal(plan.session.coach, true);
+  assert.equal(startsSession([full], hs, 300), true, 'the coach and limit are open again');
+  assert.equal(startsSession([full], [hs[0]], 300), false);
+});
+
+test('parseBackup keeps a valid limit on a session and drops an invalid one', () => {
+  const out = parseBackup({ app: 'video-poker', schema: SCHEMA, sessions: [
+    { id: 'a', at: 1, cap: 50 }, { id: 'b', at: 1, cap: 0 }, { id: 'c', at: 1, cap: '50' }, { id: 'd', at: 1 },
+  ] });
+  assert.deepEqual(out.sessions.map((x) => x.cap), [50, null, null, null]);
+});
+
+test('the schema 3 fixture upgrades: its session loads with no hand limit and keeps the coach', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./video-poker-fixtures/schema-3.json', import.meta.url), 'utf8'));
+  assert.equal(upgrade(fixture).schema, SCHEMA);
+  const out = parseBackup(fixture);
+  assert.equal(out.sessions[0].cap, null);
+  assert.equal(out.sessions[0].coach, true);
+  assert.equal(out.hands[0].coach.ok, true);
+  assert.equal(out.dropped, 0);
 });

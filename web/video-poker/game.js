@@ -113,7 +113,8 @@ export const cardName = (c) => RANKS[c % 13] + SUITS[Math.floor(c / 13)];
  * @typedef {{ id: string, at: number, offset: number, sessionId: string | null, bet: number, dealt: number[],
  *   held: number, final: number[], rank: string, won: number }} Hand
  * `coach` on a hand is the coach's verdict (best hold mask, best play, your play), absent when it was off.
- * @typedef {{ id: string, at: number, offset: number, endedAt: number | null, updatedAt: number, coach: boolean }} Session
+ * `cap` on a session is the most hands it may hold, or null for no limit.
+ * @typedef {{ id: string, at: number, offset: number, endedAt: number | null, updatedAt: number, coach: boolean, cap: number | null }} Session
  * @typedef {{ id: string, at: number, offset: number, amount: number }} BuyIn
  */
 
@@ -149,7 +150,7 @@ export function computeStats(hands, buyIns) {
   };
 }
 
-export const SCHEMA = 3;
+export const SCHEMA = 4;
 /** A hand dealt this long after the previous one starts a new session. */
 export const SESSION_GAP = 6 * 3600 * 1000;
 export const APP = 'video-poker';
@@ -180,11 +181,20 @@ function cleanCoach(c) {
   return { coach: { ok: c.ok, best: c.best, play: c.play, mine, ...alt } };
 }
 
+/** The most hands a session may hold. */
+export const MAX_CAP = 9999;
+
+/** A hand limit from the page's input or a saved record: a whole number from 1 to MAX_CAP, else null (no limit). */
+export function parseCap(v) {
+  const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v;
+  return Number.isInteger(n) && n >= 1 && n <= MAX_CAP ? n : null;
+}
+
 function cleanSession(x) {
   if (!x || typeof x.id !== 'string' || !x.id || !Number.isFinite(x.at)) return null;
   const endedAt = Number.isFinite(x.endedAt) && x.endedAt >= x.at ? x.endedAt : null;
   return { id: x.id, at: x.at, offset: Number.isFinite(x.offset) ? x.offset : 0, endedAt,
-    updatedAt: Number.isFinite(x.updatedAt) ? x.updatedAt : (endedAt ?? x.at), coach: x.coach === true };
+    updatedAt: Number.isFinite(x.updatedAt) ? x.updatedAt : (endedAt ?? x.at), coach: x.coach === true, cap: Number.isInteger(x.cap) ? parseCap(x.cap) : null };
 }
 
 function cleanBuyIn(b) {
@@ -201,6 +211,8 @@ const UPGRADES = {
   // Schema 1 had no sessions: its hands load outside any session.
   1: (d) => ({ ...d, schema: 2, sessions: Array.isArray(d.sessions) ? d.sessions : [] }),
   // Schema 3 added the coach: sessions say whether it was on, hands may carry its verdict. Older sessions had it off.
+  // Schema 4 added the hand limit on sessions. Older sessions had none.
+  3: (d) => ({ ...d, schema: 4, sessions: (Array.isArray(d.sessions) ? d.sessions : []).map((x) => ({ ...x, cap: null })) }),
   2: (d) => ({ ...d, schema: 3, sessions: (Array.isArray(d.sessions) ? d.sessions : []).map((x) => ({ ...x, coach: false })) }),
 };
 
@@ -288,29 +300,45 @@ export function closeSession(session, at, now) {
 
 /**
  * Which session a deal at `now` belongs to. Continues the open session unless it has been idle
- * longer than SESSION_GAP, which closes it (at its last hand) and opens a new one.
+ * longer than SESSION_GAP or has reached its hand limit, which closes it (at its last hand) and opens a new one.
+ * `coach` and `cap` are the choices for a new session; an open session keeps its own.
  * `changes` are the session records to save.
  * @param {Session[]} sessions @param {Hand[]} hands @param {number} now @param {string} id id for a new session
  * @param {number} [offset]
  */
-export function planDeal(sessions, hands, now, id, offset = 0, coach = false) {
+export function planDeal(sessions, hands, now, id, offset = 0, coach = false, cap = null) {
   const cur = activeSession(sessions);
   const changes = [];
   let session = cur;
   if (cur) {
     const lastAt = lastActivity(cur, hands);
-    if (now - lastAt > SESSION_GAP) { changes.push(closeSession(cur, lastAt, now)); session = null; }
+    if (now - lastAt > SESSION_GAP || isFull(cur, hands)) { changes.push(closeSession(cur, lastAt, now)); session = null; }
   }
   if (!session) {
-    session = { id, at: now, offset, endedAt: null, updatedAt: now, coach };
+    session = { id, at: now, offset, endedAt: null, updatedAt: now, coach, cap: parseCap(cap) };
     changes.push(session);
   }
   return { session, changes };
 }
 
-/** Whether a deal at `now` would open a new session, the only time the coach can be switched. */
+/** Whether a deal at `now` would open a new session, the only time the coach and hand limit can be set. */
 export function startsSession(sessions, hands, now) {
   return planDeal(sessions, hands, now, '').changes.some((x) => x.endedAt === null);
+}
+
+/** How many hands were played in a session. */
+export const sessionHandCount = (session, hands) => hands.reduce((n, h) => (h.sessionId === session.id ? n + 1 : n), 0);
+
+/** True when a session has a hand limit and has played that many hands. */
+const isFull = (session, hands) => session.cap !== null && session.cap !== undefined && sessionHandCount(session, hands) >= session.cap;
+
+/**
+ * The open session ended at its last hand, if it has played as many hands as its limit allows.
+ * Call after each finished hand. Returns null when there is nothing to end.
+ */
+export function endIfFull(sessions, hands, now) {
+  const cur = activeSession(sessions);
+  return cur && isFull(cur, hands) ? closeSession(cur, lastActivity(cur, hands), now) : null;
 }
 
 /** The open session ended at its last hand, or null if none is open. */

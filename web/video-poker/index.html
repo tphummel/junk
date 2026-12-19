@@ -75,6 +75,9 @@
     label.check { display: inline-flex; gap: 0.5rem; align-items: center; min-height: 2.75rem; font-weight: 600; }
     input[type=checkbox] { width: 1.25rem; height: 1.25rem; accent-color: var(--primary); }
     #coachNote { margin: 0.25rem 0 0; min-height: 1.5rem; }
+    #handCount { font-variant-numeric: tabular-nums; margin-left: 0.25rem; }
+    #cap { width: 5.5rem; min-height: 2.75rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--support); border-radius: 0.6rem; padding: 0 0.6rem; }
+    #cap:disabled { opacity: 0.55; }
     #missed { margin-top: 1rem; }
     #missedLogBox { margin-top: 1rem; }
     #missedLogBox summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
@@ -153,6 +156,7 @@
     <button id="main" class="main" type="button" aria-keyshortcuts="D" title="Deal (D)">Deal</button>
     <button id="max" type="button">Bet $5 and deal</button>
     <button id="buyin" type="button" hidden>Add $100</button>
+    <span id="handCount" class="muted"></span>
   </div>
 
   <div class="row bar">
@@ -163,7 +167,8 @@
     <div>Balance <span id="balance" class="money">$0</span></div>
   </div>
   <div class="row">
-    <label class="check"><input type="checkbox" id="coach"> Coach</label>
+    <label class="check">Coach <input type="checkbox" id="coach"></label>
+    <label class="check">Hand limit <input type="number" id="cap" inputmode="numeric" min="1" max="9999" step="1" placeholder="None"></label>
     <button id="guide" type="button">Strategy guide</button>
   </div>
   <p id="coachNote" class="muted"></p>
@@ -251,7 +256,7 @@
     </ul>
   </dialog>
 
-  <small id="version">2026-12-18T14:46:13Z</small>
+  <small id="version">2026-12-19T06:56:07Z</small>
 </main>
 <script type="module" src="/video-poker/app.js"></script>
 <script>
