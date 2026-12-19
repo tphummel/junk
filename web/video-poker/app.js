@@ -2,7 +2,7 @@ import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
   handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent, endIfStale,
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
-  startsSession, cardName, heldFromMask,
+  startsSession, cardName, heldFromMask, parseCap, endIfFull, sessionHandCount,
 } from '/video-poker/game.js';
 import { PLAYS, judge, playInfo, coachStats, missedHands, describeHold } from '/video-poker/coach.js';
 
@@ -26,6 +26,8 @@ let last = null;
 let saveBroken = false;
 /** Whether the next session starts with the coach on. Only changeable before a session starts. */
 let coachWanted = false;
+/** The hand limit the next session starts with, or null for none. Only changeable before a session starts. */
+let capWanted = null;
 
 const money = (n) => (n < 0 ? '−' : '') + '$' + Math.abs(n).toLocaleString();
 const signed = (n) => (n > 0 ? '+' : '') + money(n);
@@ -104,6 +106,7 @@ function derived() {
     missed: missedHands(inView),
     rows: sessionRows(sessions, hands),
     open: activeSession(sessions),
+    openCount: activeSession(sessions) ? sessionHandCount(activeSession(sessions), hands) : 0,
   };
   return memo;
 }
@@ -231,18 +234,32 @@ function renderControls() {
   $('buyin').hidden = !!round || bal >= MAX_BET;
   $('merge').disabled = $('replace').disabled = !!round;
   renderCoach();
+  renderHandCount();
   $('note').className = saveBroken ? 'err' : 'muted';
   $('note').textContent = saveBroken ? 'This browser is not saving. Stats last until you close the page.' : '';
 }
 
-/** The coach switch is open only before a session starts; after that it shows what the session chose. */
+/** The coach switch and hand limit are open only before a session starts; after that they show what the session chose. */
 function renderCoach() {
   const open = !round && startsSession(sessions, hands, Date.now());
   const cur = derived().open;
   const on = open ? coachWanted : !!(cur && cur.coach);
   $('coach').checked = on;
   $('coach').disabled = !open;
+  const cap = $('cap');
+  cap.disabled = !open;
+  if (!open) cap.value = cur && cur.cap ? String(cur.cap) : '';
+  else if (document.activeElement !== cap) cap.value = capWanted === null ? '' : String(capWanted); // leave it alone while typing
   $('coachNote').textContent = open ? '' : 'Set for this session. End the session to change it.';
+}
+
+/** Hands played in the session, beside the deal buttons. Before a session starts it shows the one about to begin. */
+function renderHandCount() {
+  const { open: cur, openCount } = derived();
+  const next = round || !startsSession(sessions, hands, Date.now()) ? cur : null;
+  const n = next ? openCount : 0;
+  const cap = next ? next.cap : capWanted;
+  $('handCount').textContent = cap ? `${n} of ${cap.toLocaleString()} hands` : `${n} ${n === 1 ? 'hand' : 'hands'}`;
 }
 
 function renderMessage() {
@@ -257,6 +274,7 @@ function renderMessage() {
     if (last.won > 0) m.textContent = `${h.name}. Paid ${money(last.won)}.`;
     else { m.textContent = `No win. Lost ${money(last.bet)}.`; m.className = 'loss'; }
     if (last.coach) m.textContent += ' ' + coachSays(last);
+    if (last.capped) m.textContent += ` Session over after ${last.capped.toLocaleString()} hands.`;
   } else if (!hands.length && balance() < MIN_BET) m.textContent = 'Add $100 to start.';
   else m.textContent = '';
 }
@@ -286,7 +304,7 @@ function renderSessions() {
   $('scopeAll').setAttribute('aria-pressed', String(scope === 'all'));
   $('endSession').disabled = !cur || !!round;
   $('scopeLabel').textContent = scope === 'all' ? `All time, ${hands.length.toLocaleString()} hands`
-    : sh ? `Session started ${when(sh.at)}${sh.endedAt ? `, ended ${when(sh.endedAt)}` : ', in progress'}${sh.coach ? ', coach on' : ''}`
+    : sh ? `Session started ${when(sh.at)}${sh.endedAt ? `, ended ${when(sh.endedAt)}` : ', in progress'}${sh.coach ? ', coach on' : ''}${sh.cap ? `, ${sh.cap.toLocaleString()} hand limit` : ''}`
     : 'No session yet. A session starts with your first deal.';
   const ol = $('sessions');
   ol.replaceChildren();
@@ -476,7 +494,7 @@ function startRound(wanted) {
   const bal = balance();
   if (bal < MIN_BET) return Promise.resolve();
   const now = Date.now();
-  const plan = planDeal(sessions, hands, now, uid(), offset(), coachWanted);
+  const plan = planDeal(sessions, hands, now, uid(), offset(), coachWanted, capWanted);
   return commit(() => {
     bet = Math.min(wanted, bal, MAX_BET);
     ls.set('bet', String(bet));
@@ -491,11 +509,14 @@ function finishHand() {
   if (!round) return Promise.resolve();
   const verdict = round.coach ? judge(round.hand, round.held) : null;
   const rec = finishRound(round, uid(), offset(), verdict);
+  const next = hands.concat(rec);
+  const closed = endIfFull(sessions, next, Date.now());
   return commit(() => {
-    hands = hands.concat(rec);
-    last = { ...rec, held: round.held };
+    hands = next;
+    if (closed) sessions = upsertById(sessions, [closed]);
+    last = { ...rec, held: round.held, capped: closed ? closed.cap : null };
     round = null;
-  }, { records: { hands: [rec] } });
+  }, { records: { hands: [rec], ...(closed ? { sessions: [closed] } : {}) } });
 }
 
 function toggle(i) {
@@ -504,6 +525,10 @@ function toggle(i) {
 }
 
 $('coach').addEventListener('change', () => commit(() => { coachWanted = $('coach').checked; ls.set('coach', coachWanted ? '1' : '0'); }));
+$('cap').addEventListener('input', () => commit(() => {
+  capWanted = parseCap($('cap').value);
+  ls.set('cap', capWanted === null ? '' : String(capWanted));
+}));
 $('guide').addEventListener('click', () => {
   const ol = $('guideList');
   if (!ol.children.length) {
@@ -610,6 +635,7 @@ $('replace').addEventListener('click', () => doImport(true));
 
 (async function init() {
   coachWanted = ls.get('coach') === '1';
+  capWanted = parseCap(ls.get('cap') || '');
   const saved = Number(ls.get('bet'));
   if (Number.isInteger(saved) && saved >= MIN_BET && saved <= MAX_BET) bet = saved;
   db = await openDb();
