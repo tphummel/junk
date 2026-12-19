@@ -3,7 +3,47 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
   <title>Tom Hummel :: Craps Simulator</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2DD267 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #1D8843;
+      --support: #4C825F;
+      --accent:  #972DD2;
+      --bg: #FFFFFF;
+      --surface: #F1F5F2;
+      --text: #111111;
+      --muted: #555555;
+      --win: #1D8843;
+      --loss: #B91C1C;
+      --point: #1D4ED8;
+      --neutral: #6B7280;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #2DD267;
+        --support: #5FA176;
+        --accent:  #AB54DA;
+        --bg: #111111;
+        --surface: #1C241F;
+        --text: #EEEEEE;
+        --muted: #AAAAAA;
+        --win: #2DD267;
+        --loss: #F87171;
+        --point: #60A5FA;
+        --neutral: #9CA3AF;
+      }
+    }
+    body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; margin: 1rem; }
+    #version { display: block; margin-top: 2rem; font-size: 0.75rem; color: var(--muted); }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/craps/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/craps/apple-touch-icon.png">
+  <link rel="manifest" href="/craps/manifest.webmanifest">
   <script type="importmap">
   {
     "imports": {
@@ -15,6 +55,7 @@
 </head>
 <body>
   <div id="app"></div>
+  <small id="version">2026-12-05T13:16:35Z</small>
   <script>
     function log(msg) {
       let pre = document.getElementById('log');
@@ -60,12 +101,6 @@
       }
     }
     main();
-  </script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/craps/sw.js', { scope: '/craps/' })
-        .catch(err => console.warn('SW registration failed:', err));
-    }
   </script>
 </body>
 </html>

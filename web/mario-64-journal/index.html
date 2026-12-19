@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Super Mario 64 journal</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2F2DD2 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #2F2DD2;
+      --support: #5F5FA1;
+      --accent:  #C15729;
+      --bg: #FFFFFF;
+      --text: #111111;
+      --rule: #CFCFD6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #706FE0;
+        --support: #7777AF;
+        --accent:  #D25F2D;
+        --bg: #111111;
+        --text: #EEEEEE;
+        --rule: #3A3A42;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 44rem; padding: 1.25rem 1rem 3rem; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    h1, h2, h3, a { color: var(--primary); }
+    h1 { font-size: 1.6rem; margin: 0 0 1rem; }
+    h2 { font-size: 1.15rem; margin: 2rem 0 .6rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+    h3 { font-size: 1rem; margin: 1.2rem 0 .4rem; }
+    p { margin: .5rem 0; }
+    .muted { color: var(--support); }
+    label { display: block; font-weight: 600; font-size: .9rem; margin: .8rem 0 .2rem; }
+    input, select, textarea, button { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--support); border-radius: .25rem; padding: .45rem .6rem; }
+    input, select, textarea { width: 100%; }
+    textarea { min-height: 5rem; resize: vertical; }
+    button { cursor: pointer; }
+    button.act { background: var(--primary); border-color: var(--primary); color: var(--bg); font-weight: 600; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+    .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+    .row > * { flex: 1 1 9rem; }
+    .row > button { flex: 0 0 auto; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0 .75rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; align-items: center; }
+    /* The one use of the accent: the level or star the page suggests logging next. */
+    #form-status { color: var(--accent); font-weight: 600; }
+    .stats { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 0 0 .5rem; }
+    .stats dt { font-size: .85rem; color: var(--support); }
+    .stats dd { margin: 0; font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    ul.entries { list-style: none; margin: 0; padding: 0; }
+    ul.entries li { border-top: 1px solid var(--rule); }
+    .entry { display: grid; gap: .1rem; width: 100%; text-align: left; border: 0; border-radius: 0; padding: .55rem 0; }
+    .en { font-weight: 600; }
+    .eb { font-size: .9rem; }
+    .enote { font-size: .9rem; white-space: pre-wrap; }
+    .notice { border-left: 4px solid var(--primary); padding: .25rem .75rem; margin: 1rem 0; }
+    #version { display: block; margin-top: 2rem; color: var(--support); }
+    [hidden] { display: none !important; }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/mario-64-journal/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/mario-64-journal/apple-touch-icon.png">
+  <link rel="manifest" href="/mario-64-journal/manifest.webmanifest">
+</head>
+<body>
+  <h1>Super Mario 64 journal</h1>
+
+  <p id="storage-warning" class="notice" hidden>This browser is blocking storage, so entries are lost when you close the page. Export a backup to keep them.</p>
+  <p id="flash" class="notice" role="status" hidden></p>
+  <div id="reminder" class="notice" hidden>
+    <p id="reminder-text"></p>
+    <div class="actions"><button id="reminder-export" type="button" class="act">Export now</button><button id="reminder-later" type="button">Remind me tomorrow</button></div>
+  </div>
+
+  <section>
+    <div class="row">
+      <div id="pt-pick"><label for="pt-select">Playthrough</label><select id="pt-select"></select></div>
+      <button id="pt-new" type="button">New playthrough</button>
+    </div>
+    <div id="pt-edit" class="row" hidden>
+      <div><label for="pt-name">Name</label><input id="pt-name" type="text" maxlength="80"></div>
+      <div><label for="pt-system">System/Edition</label><input id="pt-system" type="text" list="system-list" maxlength="120"></div>
+      <datalist id="system-list"></datalist>
+      <button id="pt-delete" type="button">Delete playthrough</button>
+    </div>
+  </section>
+
+  <section id="empty">
+    <h2>No playthroughs</h2>
+    <button id="pt-new2" type="button" class="act">New playthrough</button>
+  </section>
+
+  <div id="main" hidden>
+    <section>
+      <h2>Log a star</h2>
+      <form id="log-form">
+        <label for="level">Star</label>
+        <div class="row">
+          <select id="level"></select>
+          <button id="add-custom" type="button">Add custom star</button>
+        </div>
+        <p id="level-info" class="muted"></p>
+        <div class="grid">
+          <div><label for="coins">Coins (or red coins) collected</label><input id="coins" type="number" min="0" inputmode="numeric"></div>
+          <div><label for="difficulty">Difficulty</label>
+            <select id="difficulty"><option value="">Not rated</option><option value="1">1, easy</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5, hard</option></select></div>
+          <div><label for="attempts">Attempts to pass</label><input id="attempts" type="number" min="1" step="1" inputmode="numeric"></div>
+        </div>
+        <label for="notes">Notes</label>
+        <textarea id="notes"></textarea>
+        <div class="actions">
+          <button id="save" type="submit" class="act">Log entry</button>
+          <button id="delete" type="button" hidden>Delete entry</button>
+          <button id="cancel-edit" type="button" hidden>Stop editing</button>
+          <span id="form-status" role="status"></span>
+        </div>
+        <p class="muted">A new entry saves where you were, if your browser allows it.</p>
+      </form>
+    </section>
+
+    <section>
+      <h2>Progress</h2>
+      <dl id="stats" class="stats"></dl>
+      <div id="entries"></div>
+    </section>
+  </div>
+
+  <section>
+    <h2>Backup</h2>
+    <p id="last-backup" class="muted"></p>
+    <div class="actions">
+      <button id="export" type="button">Export backup</button>
+      <button id="import" type="button">Import backup</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div id="import-panel" class="notice" hidden>
+      <p id="import-text"></p>
+      <div id="import-buttons" class="actions"></div>
+    </div>
+    <div class="row">
+      <div><label for="device-label">This device</label><input id="device-label" type="text" maxlength="40"></div>
+      <p id="device-code" class="muted"></p>
+    </div>
+    <p class="muted">Data stays on this device until you export it. Exports include locations.</p>
+  </section>
+
+  <small id="version">2026-12-19T10:46:47Z</small>
+  <script type="module" src="/mario-64-journal/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/mario-64-journal/sw.js', { scope: '/mario-64-journal/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

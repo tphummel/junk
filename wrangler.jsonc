@@ -5,9 +5,8 @@
   "compatibility_date": "2026-11-14",
   "assets": {
     "directory": "./web",
-    // /api/* always runs Worker code. Any other path is served from web/ if a file matches; if none
-    // does, the Worker handles it (server-rendered apps such as /jigseer/*, ADR 0009).
-    "run_worker_first": ["/api/*"]
+    // Only /api/* and the Worker-rendered pages (ADR 0006: /account/, /jigseer/, /party-post/) run Worker code; everything else is static files from web/.
+    "run_worker_first": ["/api/*", "/account", "/account/*", "/jigseer", "/jigseer/*", "/party-post", "/party-post/*"]
   },
   // No workers.dev URL; the Worker is only reachable on the custom domain.
   "workers_dev": false,
@@ -24,16 +23,13 @@
   // entries here that point at test resources. See
   // https://developers.cloudflare.com/workers/previews/configuration/
   "previews": {
-    "d1_databases": [{ "binding": "JIGSEER_DB", "database_name": "jigseer-preview" }]
+    "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk (preview)", "SIGNUP": "open" },
+    "d1_databases": [{ "binding": "DB", "database_name": "junk-preview", "database_id": "18178a4e-4ae5-4e56-b963-e470dcbc9784" }]
   },
-  // Bindings, prefixed by project (ADR 0008). Create the database by hand first:
-  //   npx wrangler d1 create jigseer && npx wrangler d1 create jigseer-preview
-  // then add each "database_id" it prints. migrations_dir is applied by the deploy command.
-  "d1_databases": [
-    {
-      "binding": "JIGSEER_DB",
-      "database_name": "jigseer",
-      "migrations_dir": "jigseer-hosted/migrations"
-    }
-  ]
+  // Passkey auth (ADR 0008). Passkeys are bound to RP_ID for good; override with RP_ID=localhost in .dev.vars.
+  "vars": { "RP_ID": "junk.tomhummel.com", "RP_NAME": "junk", "SIGNUP": "open" },
+  // One D1 database (ADR 0007). Create it by hand: `npx wrangler d1 create junk`, then put the id here.
+  // The Worker creates and migrates its own tables on first use (api/db/schema.ts); nothing runs at deploy time.
+  "d1_databases": [{ "binding": "DB", "database_name": "junk", "database_id": "5f0f0d17-1c67-4426-91fa-e61c868929ec" }]
+  // Other bindings (KV, R2, Durable Objects) get added here as APIs need them.
 }

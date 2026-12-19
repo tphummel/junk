@@ -1,0 +1,9 @@
+<style>
+  .bb { height: 100%; display: flex; align-items: center; justify-content: space-between;
+        padding: 0 24px; box-sizing: border-box; background: #1c1c1c; color: #fff;
+        font: 20px system-ui, sans-serif; }
+</style>
+<div class="bb"><span>Your name · your topic</span><span id="bb-date"></span></div>
+<script>
+  document.getElementById("bb-date").textContent = new Date().toLocaleDateString();
+</script>

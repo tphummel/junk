@@ -10,11 +10,12 @@
     "test": "node --experimental-strip-types --no-warnings --test \"**/*.test.mjs\""
   },
   "dependencies": {
-    "hono": "^4.13.18"
+    "@simplewebauthn/server": "^14.2.0",
+    "hono": "^5.0.0"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
-    "wrangler": "^4.162.0"
+    "wrangler": "^4.172.1"
   },
   "engines": {
     "node": ">=22"

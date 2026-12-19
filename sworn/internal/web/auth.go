@@ -141,7 +141,8 @@ func (s *Server) registerBegin(w http.ResponseWriter, r *http.Request) {
 	handle := make([]byte, 32)
 	_, _ = rand.Read(handle)
 	wu := &waUser{handle: handle, name: in.Username}
-	opts, sd, err := s.wa.BeginRegistration(wu, webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred))
+	opts, sd, err := s.wa.BeginRegistration(wu, webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred),
+		webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()))
 	if err != nil {
 		jsonError(w, 500, "could not start registration")
 		return
@@ -261,7 +262,8 @@ func (s *Server) passkeyAddBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts, sd, err := s.wa.BeginRegistration(wu, webauthn.WithExclusions(webauthn.Credentials(wu.creds).CredentialDescriptors()),
-		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred))
+		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred),
+		webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()))
 	if err != nil {
 		jsonError(w, 500, "could not start registration")
 		return

@@ -1,0 +1,9 @@
+services:
+  caddy:
+    build: .
+    volumes:
+      # Edit these on the host and reload the page; no rebuild needed.
+      - ./app:/srv/app:ro
+      - ./upload:/srv/upload:ro
+    ports:
+      - "8000:8000"

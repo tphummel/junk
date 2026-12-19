@@ -1,0 +1,74 @@
+/* Sizes come from config.json via the custom properties set in app.js. */
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+#camera, #deck, #bottom-bar {
+  position: fixed;
+  border: 0;
+  margin: 0;
+}
+
+/* Mirror the preview only; the recording is of the page, so this is what is captured. */
+#camera {
+  object-fit: cover;
+  background: #111;
+  transform: scaleX(-1);
+}
+
+#deck { background: #fff; }
+
+#bottom-bar {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--bar-h);
+  z-index: 30;
+  overflow: hidden;
+}
+
+#message {
+  position: fixed;
+  inset: 0 0 var(--bar-h) 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 2rem;
+  color: #fff;
+  font: 1.25rem/1.4 system-ui, sans-serif;
+  text-align: center;
+}
+#message[hidden] { display: none; }
+
+/* Hidden means off-screen, never display:none, so the deck keeps its state and stays focusable. */
+.layout-1 #camera { inset: 0; width: 100%; height: 100%; }
+.layout-1 #deck {
+  left: -200vw; top: 0; width: 100vw; height: calc(100vh - var(--bar-h));
+}
+
+.layout-2 #deck {
+  left: 0; top: 0; width: 100vw; height: calc(100vh - var(--bar-h)); z-index: 10;
+}
+.layout-2 #camera {
+  inset: auto; z-index: 20;
+  right: var(--pip-right);
+  bottom: calc(var(--bar-h) + var(--pip-gap));
+  width: var(--pip-w);
+  height: var(--pip-h);
+}
+
+.layout-3 #camera { inset: 0; width: 100%; height: 100%; }
+.layout-3 #deck {
+  z-index: 10;
+  left: auto; top: auto;
+  right: var(--inset-right);
+  bottom: calc(var(--bar-h) + var(--inset-gap));
+  width: var(--inset-w);
+  height: var(--inset-h);
+}

@@ -118,7 +118,8 @@ func (s *Service) beginRegistration(ctx context.Context, wu *webAuthnUser, label
 	for _, pk := range wu.passkeys {
 		existing = append(existing, pk.Credential.Descriptor())
 	}
-	creation, session, err := s.wa.BeginRegistration(wu, webauthn.WithExclusions(existing))
+	creation, session, err := s.wa.BeginRegistration(wu, webauthn.WithExclusions(existing),
+		webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()))
 	if err != nil {
 		return nil, "", err
 	}

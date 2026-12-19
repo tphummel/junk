@@ -4,6 +4,7 @@
   let error = '';
   let updatedAt;
   let nightAir = false;
+  let loading = true;
   const lastLoaded = new Date();
   const id = 'borfin-shlump';
   const base = 'https://bumpkit.tphummel.workers.dev/bumper';
@@ -17,10 +18,12 @@
 
   function computeStatus() {
     const now = new Date();
+    // the most recent 6am: today's, or yesterday's if it is not yet 6am
     const six = new Date(now);
     six.setHours(6, 0, 0, 0);
+    if (now < six) six.setDate(six.getDate() - 1);
     if (updatedAt) {
-      status = now > six && updatedAt < six ? 'shlumped' : 'unshlumped';
+      status = updatedAt < six ? 'shlumped' : 'unshlumped';
     }
     computeNightAir();
   }
@@ -55,6 +58,8 @@
     } catch (e) {
       const body = e.data ?? data;
       error = e.message + (body ? ` ${JSON.stringify(body)}` : '');
+    } finally {
+      loading = false;
     }
   }
 
@@ -79,14 +84,24 @@
 
 <style>
   button {
+    font: inherit;
     font-size: 1.2em;
     padding: 0.5em 1em;
+    background: var(--primary);
+    color: var(--bg);
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .error {
-    color: red;
+    color: var(--accent);
   }
   .warning {
-    color: orange;
+    color: var(--accent);
     font-weight: bold;
   }
 </style>
@@ -95,11 +110,16 @@
 {#if nightAir}
   <p class="warning">Beware the local night air</p>
 {/if}
-<p>Status: {status}</p>
+<p>Status: {loading ? 'loading…' : status}</p>
 {#if updatedAt}
   <p>unshlumped at {updatedAt.toLocaleString()}</p>
 {/if}
-{#if status === 'shlumped'}
+{#if loading}
+  <svg width="160" height="120" viewBox="0 0 160 120" aria-label="Loading Borfin" aria-busy="true">
+    <!-- neutral placeholder blob -->
+    <path d="M60 20 C20 20, 10 80, 60 100 H120 C150 70, 140 30, 100 20 Z" fill="var(--support)" opacity="0.35" />
+  </svg>
+{:else if status === 'shlumped'}
   <svg width="160" height="120" viewBox="0 0 160 120" aria-label="Borfin shlumped">
     <!-- blob body -->
     <path d="M60 20 C20 20, 10 80, 60 100 H120 C150 70, 140 30, 100 20 Z" fill="#8d6e63" />

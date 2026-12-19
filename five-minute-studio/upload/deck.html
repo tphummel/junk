@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sample deck</title>
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; background: #f6f4ef; color: #1c1c1c; }
+  section { display: none; height: 100%; box-sizing: border-box; padding: 6vh 6vw; }
+  section.on { display: flex; flex-direction: column; justify-content: center; }
+  h1 { font-size: 6vmin; margin: 0 0 2vmin; }
+  p, li { font-size: 3.4vmin; line-height: 1.4; }
+</style>
+</head>
+<body>
+<section><h1>Sample deck</h1><p>Right arrow for the next slide, left arrow for the previous.</p></section>
+<section><h1>Second slide</h1><ul><li>First point</li><li>Second point</li></ul></section>
+<section><h1>Third slide</h1><p>Last slide.</p></section>
+<script>
+  const slides = [...document.querySelectorAll("section")];
+  let i = 0;
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, j) => s.classList.toggle("on", j === i));
+  }
+  addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight") show(i + 1);
+    if (e.key === "ArrowLeft") show(i - 1);
+  });
+  show(0);
+</script>
+</body>
+</html>

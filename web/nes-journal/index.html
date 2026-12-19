@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>NES journal</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #A1D22D cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #63801C;
+      --support: #6D7C49;
+      --accent:  #2D71D2;
+      --bg: #FFFFFF;
+      --text: #111111;
+      --card: #F5F7EF;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #A1D22D;
+        --support: #8DA15F;
+        --accent:  #3D7CD5;
+        --bg: #111111;
+        --text: #EEEEEE;
+        --card: #1B1E14;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 44rem; padding: .5rem 1rem 4rem; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
+    h1, h2 { color: var(--primary); }
+    h1 { font-size: 1.5rem; margin: 1rem 0 .25rem; }
+    h2 { font-size: 1.1rem; margin: 0 0 .6rem; }
+    a { color: var(--primary); }
+    .muted { color: var(--support); font-size: .9rem; }
+    section { background: var(--card); border: 1px solid var(--support); border-radius: 10px; padding: .9rem; margin: 1rem 0; }
+    .banner { border: 2px solid var(--accent); border-radius: 8px; padding: .5rem .7rem; margin: 1rem 0; }
+    .title { font-size: 1.3rem; font-weight: 700; margin-bottom: .3rem; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .8rem; margin: 0; }
+    dt { color: var(--support); }
+    dd { margin: 0; font-weight: 600; }
+    fieldset { border: 0; padding: 0; margin: .9rem 0 0; }
+    legend { padding: 0; font-weight: 600; }
+    .choice { display: inline-flex; align-items: center; gap: .3rem; margin-right: 1rem; }
+    label.block { display: block; font-weight: 600; font-size: .9rem; margin: .9rem 0 .2rem; }
+    textarea { width: 100%; min-height: 6rem; resize: vertical; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--support); border-radius: 6px; padding: .45rem .6rem; }
+    button { font: inherit; padding: .5rem .9rem; border: 1px solid var(--primary); border-radius: 6px; background: transparent; color: var(--primary); cursor: pointer; }
+    button.primary { background: var(--primary); color: var(--bg); font-weight: 700; }
+    button.danger { border-color: var(--text); color: var(--text); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .9rem; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .5rem; }
+    .stat { border: 1px solid var(--support); border-radius: 8px; padding: .5rem; background: var(--bg); }
+    .stat b { display: block; font-size: 1.25rem; color: var(--primary); font-variant-numeric: tabular-nums; }
+    .stat span { font-size: .8rem; color: var(--support); }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th, td { text-align: left; vertical-align: top; padding: .3rem .4rem; border-bottom: 1px solid var(--support); }
+    .note { color: var(--support); white-space: pre-wrap; }
+    [hidden] { display: none !important; }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/nes-journal/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/nes-journal/apple-touch-icon.png">
+  <link rel="manifest" href="/nes-journal/manifest.webmanifest">
+</head>
+<body>
+  <h1>🕹 NES journal</h1>
+  <p class="muted">Walk through the Nintendo Entertainment System catalog one game at a time, in a fixed random order. Say whether you know each game and write what you remember. Everything stays in this browser; export to keep a copy.</p>
+
+  <div id="reminder" class="banner" role="alert" hidden>
+    <span id="reminder-text"></span>
+    <div class="actions"><button id="reminder-export" type="button" class="primary">Export</button><button id="reminder-later" type="button">Remind me tomorrow</button></div>
+  </div>
+  <div id="notice" class="banner" role="status" hidden></div>
+
+  <section>
+    <h2>Next game</h2>
+    <div id="game">
+      <div class="title" id="g-title"></div>
+      <dl>
+        <dt>Developer</dt><dd id="g-developer"></dd>
+        <dt>Publisher</dt><dd id="g-publisher"></dd>
+        <dt>Release date</dt><dd id="g-released"></dd>
+      </dl>
+    </div>
+    <p id="all-done" hidden></p>
+    <form id="log-form">
+      <fieldset>
+        <legend><abbr title="Define this however you want to. Example: did you play it, and can you picture the game or box art?">Do you know this game?</abbr></legend>
+        <label class="choice"><input type="radio" name="known" value="yes" required> Yes</label>
+        <label class="choice"><input type="radio" name="known" value="no"> No</label>
+      </fieldset>
+      <label class="block" for="story">What do you remember?</label>
+      <textarea id="story" maxlength="20000"></textarea>
+      <div class="actions">
+        <button type="submit" class="primary">Save</button>
+        <span id="form-status" class="muted" role="status"></span>
+      </div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Summary</h2>
+    <div class="stats">
+      <div class="stat"><b id="s-progress"></b><span id="s-progress-label"></span></div>
+      <div class="stat"><b id="s-known"></b><span>known</span></div>
+      <div class="stat"><b id="s-unknown"></b><span>unknown</span></div>
+      <div class="stat"><b id="s-notes"></b><span>notes written</span></div>
+      <div class="stat"><b id="s-chars"></b><span>note characters</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Backup</h2>
+    <p class="muted" id="backup-status"></p>
+    <div class="actions">
+      <button id="export" type="button">Export JSON</button>
+      <button id="import" type="button">Import JSON</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
+      <button id="delete-all" type="button" class="danger">Delete all data</button>
+    </div>
+    <div id="import-panel" class="banner" hidden>
+      <p id="import-text"></p>
+      <div class="actions"><button id="merge" type="button" class="primary">Merge</button><button id="replace" type="button" class="danger">Replace</button><button id="import-cancel" type="button">Cancel</button></div>
+    </div>
+    <p class="muted">Nothing is uploaded. You can also drop a backup file anywhere on this page.</p>
+  </section>
+
+  <section>
+    <h2>All data</h2>
+    <p id="history-empty" class="muted">Nothing logged yet.</p>
+    <table id="history-table" hidden>
+      <thead><tr><th>#</th><th>Title</th><th>Released</th><th>Known</th></tr></thead>
+      <tbody id="history-rows"></tbody>
+    </table>
+  </section>
+
+  <small id="version" class="muted">2026-12-03T13:42:26Z</small>
+  <script type="module" src="/nes-journal/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/nes-journal/sw.js', { scope: '/nes-journal/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

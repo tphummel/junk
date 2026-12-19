@@ -1,0 +1,14 @@
+{
+  "name": "White noise",
+  "short_name": "White noise",
+  "description": "Steady white, pink and brown noise that keeps playing for hours",
+  "start_url": "/white-noise/",
+  "scope": "/white-noise/",
+  "display": "standalone",
+  "background_color": "#0E1118",
+  "theme_color": "#0E1118",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

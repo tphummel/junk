@@ -1,0 +1,359 @@
+/*
+ * trail-signs: a style sheet inspired by the National Park Service's generic family of
+ * road signs for National Historic Trails: brown panels with a white inset border, white
+ * highway-gothic type, the gold arrowhead on a white shield, and wide site signs.
+ *
+ * Use (ADR 0003):  <link rel="stylesheet" href="/styles/trail-signs/trail-signs.css">
+ * Docs and live examples: /styles/trail-signs/
+ *
+ * Everything is prefixed: classes `trs-`, custom properties `--trs-`. The only element
+ * rules are under the opt-in `.trs` class, so linking the sheet changes nothing until a
+ * page asks for it. Light and dark mode follow the OS; set data-theme="light" or "dark"
+ * on <html> to force one.
+ *
+ * Signs are flat, as on the road: no shadows, gradients or blur. The one effect is the
+ * arrowhead and arrow glyphs, drawn as inline SVG masks because the shapes are the look.
+ *
+ * Breaking changes (renaming or removing a class or token, changing what one means)
+ * go in a new file, trail-signs-2.css. Additive changes are fine here.
+ */
+
+/* ---- tokens ------------------------------------------------------------ */
+
+:root {
+  color-scheme: light dark;
+
+  /* palette, light. Contrast: text/bg 14.6, muted/bg 7.2, ink/bg 8.0, line/bg 4.3,
+     white/sign 9.1, gold/sign 4.9, on-gold/gold 8.9, focus/bg 8.0 */
+  --trs-bg: #F2F0EB;           /* page: weathered stone */
+  --trs-surface: #FFFFFF;      /* inputs, cards */
+  --trs-text: #2A1B10;
+  --trs-muted: #5E4B3B;
+  --trs-ink: #693E21;          /* sign brown as text or lines on bg and surface */
+  --trs-line: #8A6A4D;         /* rules, input borders */
+  --trs-sign: #693E21;         /* the sign: fills, with white or gold on top */
+  --trs-sign-deep: #4A2A14;    /* pressed state, table header edge */
+  --trs-white: #FFFFFF;        /* sign legend and border */
+  --trs-gold: #F6B13E;         /* arrowhead and accents on the sign */
+  --trs-on-gold: #2A1B10;
+  --trs-focus: #693E21;
+
+  /* type */
+  --trs-font-sign: "Highway Gothic", "FHWA Series D", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", Arial, ui-sans-serif, system-ui, sans-serif;
+  --trs-font-site: Perpetua, "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --trs-font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --trs-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* shape: 1 inch of real sign is 0.5rem, so a 24" marker is 12rem wide */
+  --trs-inch: 0.5rem;
+  --trs-radius: 0.6rem;
+  --trs-border: 0.18rem;       /* white inset border */
+  --trs-inset: 0.3rem;         /* gap between the edge and that border */
+
+  /* context: components read these, so the same markup works on the page and
+     inside a .trs-sign */
+  --trs-fg: var(--trs-text);
+  --trs-fg-muted: var(--trs-muted);
+  --trs-rule: var(--trs-line);
+  --trs-heading: var(--trs-ink);
+  --trs-accent: var(--trs-ink);
+  --trs-field: var(--trs-surface);   /* what sits under inputs */
+}
+
+@media (prefers-color-scheme: dark) {
+  /* Contrast: text/bg 15.8, muted/bg 9.8, ink/bg 10.1, line/bg 5.6,
+     white/sign 9.1, gold/sign 4.9, on-gold/gold 8.9, focus/bg 10.1 */
+  :root:not([data-theme="light"]) {
+    --trs-bg: #17110C;
+    --trs-surface: #261B13;
+    --trs-text: #F3EBDD;
+    --trs-muted: #CBB9A3;
+    --trs-ink: #F6B13E;
+    --trs-line: #A98660;
+    --trs-focus: #F6B13E;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --trs-bg: #17110C;
+  --trs-surface: #261B13;
+  --trs-text: #F3EBDD;
+  --trs-muted: #CBB9A3;
+  --trs-ink: #F6B13E;
+  --trs-line: #A98660;
+  --trs-focus: #F6B13E;
+}
+:root[data-theme="light"] { color-scheme: light; }
+
+/* ---- page: opt in with class="trs" on <body> --------------------------- */
+
+.trs {
+  margin: 0;
+  background: var(--trs-bg);
+  color: var(--trs-fg);
+  font: 1rem/1.55 var(--trs-font-body);
+  -webkit-text-size-adjust: 100%;
+}
+.trs *, .trs *::before, .trs *::after { box-sizing: border-box; }
+.trs h1, .trs h2, .trs h3, .trs h4 {
+  font-family: var(--trs-font-sign);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--trs-heading);
+  margin: 0 0 0.5em;
+}
+.trs h1 { font-size: clamp(2.2rem, 7vw, 3.75rem); }
+.trs h2 { font-size: clamp(1.5rem, 4vw, 2.1rem); }
+.trs h3 { font-size: 1.25rem; }
+.trs h4 { font-size: 1rem; }
+.trs a { color: var(--trs-ink); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+.trs a:hover { text-decoration-thickness: 2px; }
+.trs :focus-visible { outline: 3px solid var(--trs-focus); outline-offset: 2px; }
+.trs code, .trs kbd { font-family: var(--trs-font-mono); font-size: 0.9em; }
+
+/* ---- sign: the brown panel with a white inset border ------------------- */
+
+.trs-sign {
+  --trs-fg: var(--trs-white);
+  --trs-fg-muted: var(--trs-white);
+  --trs-rule: var(--trs-white);
+  --trs-heading: var(--trs-white);
+  --trs-accent: var(--trs-gold);
+  --trs-field: var(--trs-sign);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: calc(var(--trs-inset) + var(--trs-border) + 0.6rem);
+  background: var(--trs-sign);
+  color: var(--trs-fg);
+  font-family: var(--trs-font-sign);
+  font-weight: 500;
+  line-height: 1.05;
+  text-align: center;
+  border-radius: var(--trs-radius);
+}
+.trs-sign::before {
+  content: "";
+  position: absolute;
+  inset: var(--trs-inset);
+  border: var(--trs-border) solid var(--trs-white);
+  border-radius: calc(var(--trs-radius) - var(--trs-inset) / 2);
+  pointer-events: none;
+}
+.trs-sign > * { position: relative; }
+.trs-sign a { color: var(--trs-white); }
+.trs-sign--left { align-items: flex-start; text-align: left; }
+
+/* a post-mounted marker: 24" wide, the upper panel square and the lower half as tall */
+.trs-stack { display: grid; gap: 0.18rem; width: calc(24 * var(--trs-inch)); max-width: 100%; }
+.trs-stack > .trs-sign:first-child { aspect-ratio: 1; }
+.trs-stack > .trs-sign + .trs-sign { aspect-ratio: 2; }
+
+/* the lower panel: HISTORIC ROUTE, CROSSING, NEXT 12 MILES. Caps, tracked a little.
+   Sized to the marker (cqi) where it sits in a .trs-stack. */
+.trs-stack { container-type: inline-size; }
+.trs-legend {
+  font-size: 1.5rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+}
+.trs-stack .trs-legend { font-size: 9cqi; }
+
+/* ---- arrowhead: white shield, gold field ------------------------------- */
+
+/* Both shapes are SVG masks, so the colors come from tokens. Size with font-size
+   or by setting width. */
+.trs-arrowhead {
+  --trs-shield: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 98C30 74 6 52 4 26 4 16 10 10 18 11 40 15 60 15 82 11 90 10 96 16 96 26 94 52 70 74 50 98Z'/%3E%3C/svg%3E");
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 4.5rem;
+  aspect-ratio: 1;
+  background: var(--trs-white);
+  -webkit-mask: var(--trs-shield) center / 100% 100% no-repeat;
+  mask: var(--trs-shield) center / 100% 100% no-repeat;
+}
+.trs-arrowhead::after {
+  content: "";
+  position: absolute;
+  inset: 16% 17% 18%;
+  background: var(--trs-gold);
+  -webkit-mask: var(--trs-shield) center / 100% 100% no-repeat;
+  mask: var(--trs-shield) center / 100% 100% no-repeat;
+}
+.trs-arrowhead--sm { width: 2.25rem; }
+.trs-arrowhead--lg { width: 6.5rem; }
+
+/* the trail's name under the arrowhead on a marker */
+.trs-name {
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.05;
+  color: var(--trs-white);
+  overflow-wrap: anywhere;
+}
+.trs-stack .trs-name { font-size: 12cqi; }
+.trs-stack .trs-arrowhead { width: 30cqi; }
+
+/* ---- direction: the long sign for a site ------------------------------- */
+
+.trs-direction {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-inline: calc(var(--trs-inset) + var(--trs-border) + 1.1rem);
+  min-height: 4.5rem;
+  font-size: clamp(1.4rem, 4vw, 2.2rem);
+  font-weight: 500;
+  text-align: left;
+}
+.trs-direction--left { flex-direction: row-reverse; justify-content: flex-end; }
+
+/* arrow glyph, white by default; inherits the sign's legend color */
+.trs-arrow {
+  --trs-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 40'%3E%3Cpath d='M0 15h38V2l.5-.5L62 20 38.5 38.5 38 38V25H0Z'/%3E%3C/svg%3E");
+  display: inline-block;
+  flex: none;
+  width: 3rem;
+  aspect-ratio: 64 / 40;
+  background: currentColor;
+  -webkit-mask: var(--trs-arrow-right) center / contain no-repeat;
+  mask: var(--trs-arrow-right) center / contain no-repeat;
+}
+.trs-arrow--left { transform: scaleX(-1); }
+.trs-arrow--lg { width: 4.5rem; }
+
+/* a 21" x 15" arrow plate for under a marker */
+.trs-plate { width: calc(21 * var(--trs-inch) * 0.45); aspect-ratio: 21 / 15; padding: 0; }
+.trs-plate .trs-arrow { width: 60%; }
+
+/* ---- site: entrance and identification sign ---------------------------- */
+
+.trs-site { display: grid; gap: 0.18rem; max-width: calc(72 * var(--trs-inch)); container-type: inline-size; }
+.trs-site-title {
+  margin: 0;
+  font-family: var(--trs-font-sign);
+  font-size: clamp(1.6rem, 7cqi, 3.2rem);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--trs-white);
+}
+.trs-site-sub {
+  margin: 0;
+  font-family: var(--trs-font-site);
+  font-size: clamp(1.05rem, 4.4cqi, 2rem);
+  font-weight: 400;
+  letter-spacing: 0.18em;
+  color: var(--trs-white);
+}
+.trs-site-band {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: clamp(0.75rem, 3cqi, 1.5rem);
+  padding-block: 0.8rem;
+  padding-inline: calc(var(--trs-inset) + var(--trs-border) + 1rem);
+  text-align: left;
+}
+.trs-site-band .trs-arrowhead { width: clamp(3rem, 11cqi, 5.5rem); }
+.trs-site-band p { margin: 0; font-family: var(--trs-font-site); font-size: clamp(1.1rem, 4.2cqi, 2rem); line-height: 1.2; letter-spacing: 0.04em; font-weight: 400; color: var(--trs-white); }
+
+/* ---- type -------------------------------------------------------------- */
+
+.trs-title {
+  margin: 0;
+  font-family: var(--trs-font-sign);
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--trs-heading);
+}
+.trs-title--xl { font-size: clamp(2.6rem, 9vw, 5rem); }
+.trs-title--lg { font-size: clamp(2rem, 6vw, 3rem); }
+.trs-title--md { font-size: clamp(1.4rem, 4vw, 1.9rem); }
+.trs-copy { max-width: 40rem; color: var(--trs-fg); }
+.trs-muted { color: var(--trs-fg-muted); }
+
+/* ---- table ------------------------------------------------------------- */
+
+.trs-table { width: 100%; border-collapse: collapse; color: var(--trs-fg); border-bottom: 2px solid var(--trs-rule); }
+.trs-table caption { caption-side: top; padding: 0 0 0.5rem; text-align: left; font: 600 1.1rem var(--trs-font-sign); color: var(--trs-heading); }
+.trs-table th, .trs-table td { padding: 0.55rem 0.9rem; text-align: left; border-top: 1px solid var(--trs-rule); }
+.trs-table thead th { background: var(--trs-sign); color: var(--trs-white); font-family: var(--trs-font-sign); font-weight: 600; border-top: 0; }
+.trs-table tbody th { font-weight: 600; }
+.trs-table td { font-variant-numeric: tabular-nums; }
+.trs-table .trs-num { text-align: right; }
+.trs-table-wrap { overflow-x: auto; }
+
+/* ---- controls ---------------------------------------------------------- */
+
+/* A button is a small sign: brown, white inset line. */
+.trs-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.3rem;
+  font: 600 1.05rem/1 var(--trs-font-sign);
+  text-decoration: none;
+  cursor: pointer;
+  color: var(--trs-white);
+  background: var(--trs-sign);
+  border: 0;
+  border-radius: 0.4rem;
+  box-shadow: inset 0 0 0 3px var(--trs-sign), inset 0 0 0 5px var(--trs-white);
+}
+.trs-button:hover { background: var(--trs-sign-deep); box-shadow: inset 0 0 0 3px var(--trs-sign-deep), inset 0 0 0 5px var(--trs-gold); }
+.trs-button:active { background: var(--trs-sign-deep); }
+.trs-button:focus-visible { outline: 3px solid var(--trs-focus); outline-offset: 3px; }
+.trs-button[disabled], .trs-button[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.trs-button--ghost { color: var(--trs-ink); background: transparent; box-shadow: inset 0 0 0 2px var(--trs-line); }
+.trs-button--ghost:hover { background: transparent; box-shadow: inset 0 0 0 2px var(--trs-ink); }
+.trs-button--block { display: flex; width: 100%; }
+
+.trs-field { display: grid; gap: 0.3rem; }
+.trs-field > label { font-weight: 600; color: var(--trs-fg); }
+.trs-input, .trs-select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.8rem;
+  font: 1rem/1.3 var(--trs-font-body);
+  color: var(--trs-text);
+  background: var(--trs-surface);
+  border: 1px solid var(--trs-line);
+  border-radius: 0.4rem;
+}
+.trs-input::placeholder { color: var(--trs-muted); opacity: 1; }
+.trs-input:focus-visible, .trs-select:focus-visible { outline: 3px solid var(--trs-focus); outline-offset: 1px; border-color: var(--trs-ink); }
+.trs-input[aria-invalid="true"] { border-color: var(--trs-ink); box-shadow: inset 4px 0 0 var(--trs-ink); }
+
+/* ---- badge, divider ---------------------------------------------------- */
+
+/* a mile marker: for an exception such as Closed or Detour, not a normal state */
+.trs-badge {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  font: 600 0.85rem/1.5 var(--trs-font-sign);
+  color: var(--trs-white);
+  background: var(--trs-sign);
+  border-radius: 0.3rem;
+}
+.trs-badge--route { color: var(--trs-on-gold); background: var(--trs-gold); }
+
+/* the trail: a dashed line */
+.trs-divider { height: 0; margin: 1.5rem 0; border: 0; border-top: 3px dashed var(--trs-line); }
+
+@media (prefers-reduced-motion: reduce) { .trs * { transition: none; } }
+@media print {
+  .trs-sign, .trs-badge, .trs-table thead th, .trs-arrowhead, .trs-arrow { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
