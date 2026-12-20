@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, itemMarkdown, itemCsv, itemJson, itemFileName, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, linkParts, itemMarkdown, itemCsv, itemJson, itemFileName, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
@@ -1708,4 +1708,18 @@ test("one item over time: choices, newest first, filled days only, per type, and
   assert.deepEqual(JSON.parse(itemJson("Done", itemHistory(days, "c", "2027-01-04").filter((r) => r.date <= "2027-01-02"))), { item: "Done", days: [{ date: "2027-01-02", lines: ["12:00 PM first", "12:00 PM second"] }, { date: "2027-01-01", lines: [] }] }, "JSON: the item and its days, a missed day with no lines");
   assert.equal(itemFileName("🦷 Brush, Floss", "csv", T0), "deckard-item-brush-floss-2027-01-01.csv");
   assert.equal(itemFileName("🦷", "md", T0), "deckard-item-item-2027-01-01.md");
+});
+
+test("links in text: http and https only, with sentence punctuation and unopened brackets left outside", () => {
+  assert.deepEqual(linkParts("no links here"), [{ text: "no links here" }]);
+  assert.deepEqual(linkParts(""), []);
+  assert.deepEqual(linkParts("https://example.com"), [{ text: "https://example.com", url: "https://example.com" }], "an entry that is all link");
+  assert.deepEqual(linkParts("see https://example.com/a?b=1#c, then go"), [{ text: "see " }, { text: "https://example.com/a?b=1#c", url: "https://example.com/a?b=1#c" }, { text: ", then go" }], "a comma after the link is not part of it");
+  assert.deepEqual(linkParts("(read https://example.com/x.)"), [{ text: "(read " }, { text: "https://example.com/x", url: "https://example.com/x" }, { text: ".)" }], "a closing bracket the link did not open, and the full stop before it, stay outside");
+  assert.equal(linkParts("https://en.wikipedia.org/wiki/Deckard_(film)")[0].url, "https://en.wikipedia.org/wiki/Deckard_(film)", "a bracket the link opened stays in");
+  assert.deepEqual(linkParts("a https://x.io b HTTP://Y.IO/z c").filter((p) => p.url).map((p) => p.url), ["https://x.io", "HTTP://Y.IO/z"], "several links, any case of the scheme");
+  assert.deepEqual(linkParts("javascript:alert(1) ftp://x.io mailto:a@b.c data:text/html,hi"), [{ text: "javascript:alert(1) ftp://x.io mailto:a@b.c data:text/html,hi" }], "no other scheme is a link");
+  assert.deepEqual(linkParts("https:// alone"), [{ text: "https:// alone" }], "a scheme with no host is not a link");
+  assert.deepEqual(linkParts('say "https://x.io" now').filter((p) => p.url).map((p) => p.url), ["https://x.io"], "a quote ends the link");
+  assert.deepEqual(linkParts("a\nhttps://x.io\nb").map((p) => p.text).join(""), "a\nhttps://x.io\nb", "the pieces always add back up to the text");
 });

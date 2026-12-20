@@ -3,7 +3,7 @@
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
   INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
-  parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, itemMarkdown, itemCsv, itemJson, itemFileName, stats, stampExportName, todayKey, uid,
+  parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, linkParts, itemMarkdown, itemCsv, itemJson, itemFileName, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { MODES, renderView } from "/deckard/views.js";
@@ -661,22 +661,42 @@ function renderCounter(item) {
   return box;
 }
 
+/**
+ * A single line or text area. While you write, and while it is empty, it is the box. Once you leave it with something in it, it shows as plain words with their
+ * links live, like a multi entry: a link opens, the words or the pencil bring the box back.
+ * @param {import("./logic.js").Item} item @param {"line" | "text"} kind
+ */
+function textField(item, kind) {
+  const id = "t-" + item.id;
+  const get = () => getValue(currentDay(), item);
+  const wrap = h("div", { class: "item" });
+  let editing = false;
+  const draw = () => {
+    const v = get();
+    const copy = copyLabel(item, id, get);
+    if (!editing && v.trim()) {
+      const edit = () => { editing = true; draw(); };
+      wrap.replaceChildren(copy, h("div", { class: "rich field" }, ...linkedText(v, edit, `Edit ${item.label || "text"}`), pencil(`Edit ${item.label || "text"}`, edit)));
+      return;
+    }
+    const box = /** @type {HTMLInputElement | HTMLTextAreaElement} */ (kind === "line" ? h("input", { type: "text", id, value: v, autocomplete: "off" }) : h("textarea", { id, value: v }));
+    box.addEventListener("input", () => userEdit(editValue(currentDay(), item, box.value, Date.now(), offsetNow(), lastInputType), false));
+    box.addEventListener("blur", () => { editing = false; if (get().trim()) draw(); });
+    wrap.replaceChildren(copy, box);
+    if (editing) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
+  };
+  draw();
+  return wrap;
+}
+
 /** @param {import("./logic.js").Item} item */
 function renderItem(item) {
   const get = () => getValue(currentDay(), item);
   const set = (/** @type {any} */ v, /** @type {boolean} */ immediate = true) => userEdit(editValue(currentDay(), item, v, Date.now(), offsetNow(), lastInputType), immediate);
   const name = h("div", { class: "label" }, label(item));
   switch (item.type) {
-    case "line": {
-      const id = "t-" + item.id;
-      return h("div", { class: "item" }, copyLabel(item, id, get),
-        h("input", { type: "text", id, value: get(), autocomplete: "off", oninput: (/** @type {any} */ e) => set(e.target.value, false) }));
-    }
-    case "text": {
-      const id = "t-" + item.id;
-      return h("div", { class: "item" }, copyLabel(item, id, get),
-        h("textarea", { id, value: get(), oninput: (/** @type {any} */ e) => set(e.target.value, false) }));
-    }
+    case "line": return textField(item, "line");
+    case "text": return textField(item, "text");
     case "checkbox":
       return h("div", { class: "item" }, h("label", { class: "check" },
         h("input", { type: "checkbox", checked: get(), onchange: (/** @type {any} */ e) => set(e.target.checked) }), label(item)));
@@ -701,7 +721,11 @@ function renderItem(item) {
         input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
         /** The text of an entry: tap it to edit in place. Enter or leaving the box saves, Escape goes back, and blank text changes nothing. @param {import("./logic.js").Entry} e */
         const text = (e) => {
-          if (editing !== e.id) return h("button", { class: "entry-text", "aria-label": "Edit entry: " + e.text, onclick: () => { editing = e.id; draw(); } }, e.text);
+          if (editing !== e.id) {
+            const edit = () => { editing = e.id; draw(); };
+            // A link opens; the words around it edit the entry, and so does the pencil (an entry that is all link has no words to tap).
+            return h("span", { class: "rich entry-rich" }, ...linkedText(e.text, edit, "Edit entry: " + e.text), pencil("Edit entry: " + e.text, edit));
+          }
           const box2 = h("input", { type: "text", class: "entry-edit", value: e.text, "aria-label": "Edit entry" });
           let done = false;
           const finish = (/** @type {boolean} */ save) => {
@@ -719,7 +743,11 @@ function renderItem(item) {
         box.replaceChildren(name.cloneNode(true),
           h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
           h("div", { style: "margin-top:.35rem" }, ...[...get()].sort((/** @type {import("./logic.js").Entry} */ a, /** @type {import("./logic.js").Entry} */ b) => b.at - a.at).map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, copyTime(e), text(e),
-            h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, onclick: () => { userEdit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw(); } }, "✕")))));
+            // Deleting asks first, since the entry cannot be brought back.
+            h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, title: "Remove", onclick: () => {
+              if (!confirm(`Remove this entry?\n\n${e.text.length > 80 ? e.text.slice(0, 80) + "…" : e.text}`)) return;
+              userEdit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw();
+            } }, "✕")))));
         if (editing) { const el = /** @type {HTMLInputElement} */ (box.querySelector(".entry-edit")); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
       };
       draw();
@@ -886,6 +914,10 @@ function flash(el, note) {
 async function copyAndSay(el, text) {
   flash(el, !text.trim() ? "nothing to copy" : (await copyText(text)) ? "copied" : "could not copy");
 }
+/** Text shown as words with its web links live: a link opens in a new tab, the words call `edit`. The caller adds the pencil. @param {string} text @param {() => void} edit @param {string} aria */
+const linkedText = (text, edit, aria) => linkParts(text).map((x) => (x.url ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.text)
+  : h("span", { class: "part", role: "button", tabindex: "0", "aria-label": aria, onclick: edit, onkeydown: (/** @type {any} */ k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); edit(); } } }, x.text)));
+const pencil = (/** @type {string} */ aria, /** @type {() => void} */ edit) => h("button", { class: "ghost small pencil", "aria-label": aria, title: "Edit", onclick: edit }, "✎");
 /** The title of a line or text item: tap it to copy what is written there (it no longer moves the cursor into the box). @param {import("./logic.js").Item} item @param {string} id @param {() => string} get */
 const copyLabel = (item, id, get) => h("label", { for: id, class: "copy", title: "Tap to copy", onclick: (/** @type {any} */ e) => { e.preventDefault(); copyAndSay(e.currentTarget, get()); } }, label(item));
 /** The time of an entry: tap it to copy the entry's text. A span, not a button, so it still works on a card that is locked. @param {import("./logic.js").Entry} e */

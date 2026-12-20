@@ -1064,6 +1064,30 @@ export function itemType(days, itemId) {
   for (const day of [...days].sort((a, b) => (a.id < b.id ? 1 : -1))) { const i = allItems(day.stamp).find((x) => x.id === itemId); if (i) return i.type; }
   return undefined;
 }
+/**
+ * Text split into plain pieces and web links (http or https only), so a page can show the links as links. Punctuation that ends a sentence, and a closing bracket the link did not open, stay outside the link.
+ * @param {string} text @returns {{ text: string, url?: string }[]}
+ */
+export function linkParts(text) {
+  /** @type {{ text: string, url?: string }[]} */
+  const out = [];
+  let at = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"]+/gi)) {
+    let url = m[0];
+    for (;;) {
+      const last = url.at(-1) ?? "";
+      const open = { ")": "(", "]": "[", "}": "{" }[last];
+      if (/[.,;:!?'*_]/.test(last) || (open && url.split(last).length > url.split(open).length)) url = url.slice(0, -1); else break;
+    }
+    if (!/^https?:\/\/[^/?#\s]+/i.test(url)) continue;
+    if (m.index > at) out.push({ text: text.slice(at, m.index) });
+    out.push({ text: url, url });
+    at = m.index + url.length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at) });
+  return out;
+}
+
 /** The items a card could be reviewed by: every item on any card (reference notes aside), once per id, named as on the newest card that has it, in stamp order (the newest card's items first, then any only older cards had). @param {Day[]} days @returns {{ id: string, label: string }[]} */
 export function itemChoices(days) {
   /** @type {Map<string, string>} */
