@@ -663,7 +663,7 @@ function renderCounter(item) {
 
 /**
  * A single line or text area. While you write, and while it is empty, it is the box. Once you leave it with something in it, it shows as plain words with their
- * links live, like a multi entry: a link opens, the words or the pencil bring the box back.
+ * links live, like a multi entry: a link opens, the words or the pencil bring the box back. Enter closes a single line.
  * @param {import("./logic.js").Item} item @param {"line" | "text"} kind
  */
 function textField(item, kind) {
@@ -682,6 +682,8 @@ function textField(item, kind) {
     const box = /** @type {HTMLInputElement | HTMLTextAreaElement} */ (kind === "line" ? h("input", { type: "text", id, value: v, autocomplete: "off" }) : h("textarea", { id, value: v }));
     box.addEventListener("input", () => userEdit(editValue(currentDay(), item, box.value, Date.now(), offsetNow(), lastInputType), false));
     box.addEventListener("blur", () => { editing = false; if (get().trim()) draw(); });
+    // Enter on a single line closes it, as leaving the box does. (A text area keeps Enter for a new line. Enter during composing, as for a keyboard that builds characters, is left alone.)
+    if (kind === "line") box.addEventListener("keydown", (k) => { if (k.key === "Enter" && !k.isComposing) { k.preventDefault(); box.blur(); } });
     wrap.replaceChildren(copy, box);
     if (editing) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
   };
