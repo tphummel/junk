@@ -1,18 +1,18 @@
-import { HANDS, SUITS, RANKS, MIN_BET, MAX_BET, handInfo, cardName } from '/video-poker/game.js';
-import { describeHold, playInfo } from '/video-poker/coach.js';
+import { HANDS, SUITS, RANKS, MIN_BET, MAX_BET, handInfo, cardName } from '/jacks-or-better/game.js';
+import { describeHold, playInfo } from '/jacks-or-better/coach.js';
 import {
   UNITS, MAX_MONEY, MAX_COINS, startLive, addMoney, setHands, setNote, setPayoutNote, endLive, openLive, liveTotals, allTime, coinsToMoney,
   buildPhoto, buildEntry, sessionEntries, removeLive, parseBackup, mergeNewer, toBackup, parseWhole, judgeHold,
-} from '/video-poker/journal.js';
+} from '/jacks-or-better/journal.js';
 
-const NAME = 'video-poker-journal';
+const NAME = 'jacks-or-better-journal';
 const $ = (id) => document.getElementById(id);
 
-/** @type {import('/video-poker/journal.js').Live[]} */
+/** @type {import('/jacks-or-better/journal.js').Live[]} */
 let sessions = [];
-/** @type {import('/video-poker/journal.js').Entry[]} */
+/** @type {import('/jacks-or-better/journal.js').Entry[]} */
 let entries = [];
-/** @type {import('/video-poker/journal.js').Photo[]} */
+/** @type {import('/jacks-or-better/journal.js').Photo[]} */
 let photos = [];
 /** The session whose logged hands and photo are shown: the one picked, else the open one, else the latest. */
 let viewId = null;

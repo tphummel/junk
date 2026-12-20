@@ -1,5 +1,5 @@
 // Coach: scores which cards you held against the optimal Jacks or Better strategy (full pay, five coins).
-// api/video-poker.test.mjs tests it. Cards are 0-51 as in game.js: rank = c % 13 (0 = 2 ... 12 = ace), suit = floor(c / 13).
+// api/jacks-or-better.test.mjs tests it. Cards are 0-51 as in game.js: rank = c % 13 (0 = 2 ... 12 = ace), suit = floor(c / 13).
 import { evaluate, HANDS, heldFromMask } from './game.js';
 
 /**

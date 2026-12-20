@@ -131,15 +131,15 @@
     small#version { display: block; margin-top: 2.5rem; color: var(--muted); }
   </style>
   <meta name="theme-color" content="#111111">
-  <link rel="icon" href="/video-poker/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/video-poker/apple-touch-icon.png">
-  <link rel="manifest" href="/video-poker/manifest.webmanifest">
+  <link rel="icon" href="/jacks-or-better/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/jacks-or-better/apple-touch-icon.png">
+  <link rel="manifest" href="/jacks-or-better/manifest.webmanifest">
 </head>
 <body>
 <main class="wrap">
   <header>
     <h1>Jacks or Better <span aria-hidden="true">🃏</span></h1>
-    <p class="sub">9/6 paytable, $1 a coin, bet 1 to 5 coins. <a href="/video-poker/journal/">Live play journal</a></p>
+    <p class="sub">9/6 paytable, $1 a coin, bet 1 to 5 coins. <a href="/jacks-or-better/journal/">Live play journal</a></p>
   </header>
 
   <div id="banner" class="banner" hidden>
@@ -264,13 +264,13 @@
     </ul>
   </dialog>
 
-  <small id="version">2026-12-20T05:04:07Z</small>
+  <small id="version">2026-12-20T12:26:14Z</small>
 </main>
-<script type="module" src="/video-poker/app.js"></script>
+<script type="module" src="/jacks-or-better/app.js"></script>
 <script>
   if ('serviceWorker' in navigator) {
     addEventListener('load', () => {
-      navigator.serviceWorker.register('/video-poker/sw.js', { scope: '/video-poker/' }).catch(() => {});
+      navigator.serviceWorker.register('/jacks-or-better/sw.js', { scope: '/jacks-or-better/' }).catch(() => {});
     });
   }
 </script>

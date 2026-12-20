@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import {
   APP, SCHEMA, UNITS, startLive, addMoney, setHands, setNote, setPayoutNote, endLive, openLive, liveTotals, allTime, coinsToMoney,
   cleanCards, buildPhoto, buildEntry, sessionEntries, removeLive, parseBackup, mergeNewer, toBackup, parseWhole,
-} from '../web/video-poker/journal.js';
-import { judge } from '../web/video-poker/coach.js';
+} from '../web/jacks-or-better/journal.js';
+import { judge } from '../web/jacks-or-better/coach.js';
 
 const card = (s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]);
 const cards = (s) => s.split(' ').map(card);
@@ -119,7 +119,7 @@ test('sessionEntries lists one session newest first and removeLive drops a sessi
 });
 
 test('parseBackup rebuilds each hand and drops bad records', () => {
-  const data = JSON.parse(readFileSync(new URL('./video-poker-journal-fixtures/schema-1.json', import.meta.url), 'utf8'));
+  const data = JSON.parse(readFileSync(new URL('./jacks-or-better-journal-fixtures/schema-1.json', import.meta.url), 'utf8'));
   const out = parseBackup(data);
   assert.deepEqual(out.sessions.map((s) => s.id), ['live-a', 'live-b']);
   assert.equal(out.sessions[0].out, 75); assert.equal(out.sessions[1].out, null);

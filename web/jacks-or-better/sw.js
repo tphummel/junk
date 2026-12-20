@@ -1,21 +1,21 @@
 // Offline support: cache the page's own files, never the requests the page sends.
 // Bump CACHE_NAME when a file is removed or renamed so the old entries are deleted on activate.
-const CACHE_NAME = 'video-poker-v6';
-const SCOPE_PATH = '/video-poker/';
+const CACHE_NAME = 'jacks-or-better-v1';
+const SCOPE_PATH = '/jacks-or-better/';
 
 const PRECACHE = [
-  '/video-poker/',
-  '/video-poker/app.js',
-  '/video-poker/game.js',
-  '/video-poker/coach.js',
-  '/video-poker/journal.js',
-  '/video-poker/journal/',
-  '/video-poker/journal/app.js',
-  '/video-poker/manifest.webmanifest',
-  '/video-poker/icon.svg',
-  '/video-poker/icon-192.png',
-  '/video-poker/icon-512.png',
-  '/video-poker/apple-touch-icon.png',
+  '/jacks-or-better/',
+  '/jacks-or-better/app.js',
+  '/jacks-or-better/game.js',
+  '/jacks-or-better/coach.js',
+  '/jacks-or-better/journal.js',
+  '/jacks-or-better/journal/',
+  '/jacks-or-better/journal/app.js',
+  '/jacks-or-better/manifest.webmanifest',
+  '/jacks-or-better/icon.svg',
+  '/jacks-or-better/icon-192.png',
+  '/jacks-or-better/icon-512.png',
+  '/jacks-or-better/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', event => {
@@ -34,7 +34,7 @@ self.addEventListener('activate', event => {
 
 // Network first so updates show up; the cache is the offline fallback.
 // A page that calls APIs or user URLs must not have those cached: its own fetch() calls to other URLs (and to same-origin paths
-// outside /video-poker/, such as /api/*) pass through untouched: never cached, never replayed.
+// outside /jacks-or-better/, such as /api/*) pass through untouched: never cached, never replayed.
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;

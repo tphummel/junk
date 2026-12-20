@@ -1,10 +1,10 @@
 // Live play journal: notes kept while playing a real machine. Pure logic, no DOM: the journal page imports it and
-// api/video-poker-journal.test.mjs tests it. Cards are 0-51 as in game.js. Money is whole dollars.
+// api/jacks-or-better-journal.test.mjs tests it. Cards are 0-51 as in game.js. Money is whole dollars.
 
 import { MIN_BET, MAX_BET, HANDS, heldMask } from './game.js';
 import { judge } from './coach.js';
 
-export const APP = 'video-poker-journal';
+export const APP = 'jacks-or-better-journal';
 export const SCHEMA = 1;
 /** The machine's coin values in cents, as the player reads them off the machine. */
 export const UNITS = [25, 50, 100, 200, 500];
