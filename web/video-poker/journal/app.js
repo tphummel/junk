@@ -257,7 +257,7 @@ function renderDetail() {
   $('detailTitle').textContent = `Session ${when(s.at)}`;
   const paid = $('detailPayout');
   paid.hidden = !s.payoutNote;
-  paid.textContent = s.payoutNote ? `Payout: ${s.payoutNote}` : '';
+  paid.textContent = s.payoutNote ? `Pay table note: ${s.payoutNote}` : '';
   const photo = photos.find((p) => p.id === s.id);
   const img = $('photoImg');
   img.hidden = !photo;
