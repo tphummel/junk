@@ -703,10 +703,11 @@ function renderItem(item) {
         const text = (e) => {
           if (editing !== e.id) {
             const edit = () => { editing = e.id; draw(); };
-            // A link opens; the words around it edit the entry (so does the pencil at the right, which an entry that is all link needs).
+            // A link opens; the words around it edit the entry, and so does the pencil (an entry that is all link has no words to tap).
             return h("span", { class: "entry-rich" },
               ...linkParts(e.text).map((x) => (x.url ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.text)
-                : h("span", { class: "part", role: "button", tabindex: "0", "aria-label": "Edit entry: " + e.text, onclick: edit, onkeydown: (/** @type {any} */ k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); edit(); } } }, x.text))));
+                : h("span", { class: "part", role: "button", tabindex: "0", "aria-label": "Edit entry: " + e.text, onclick: edit, onkeydown: (/** @type {any} */ k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); edit(); } } }, x.text))),
+              h("button", { class: "ghost small pencil", "aria-label": "Edit entry: " + e.text, title: "Edit", onclick: edit }, "✎"));
           }
           const box2 = h("input", { type: "text", class: "entry-edit", value: e.text, "aria-label": "Edit entry" });
           let done = false;
@@ -725,13 +726,11 @@ function renderItem(item) {
         box.replaceChildren(name.cloneNode(true),
           h("div", { class: "row" }, input, h("button", { onclick: add }, "Add")),
           h("div", { style: "margin-top:.35rem" }, ...[...get()].sort((/** @type {import("./logic.js").Entry} */ a, /** @type {import("./logic.js").Entry} */ b) => b.at - a.at).map((/** @type {import("./logic.js").Entry} */ e) => h("div", { class: "entry" }, copyTime(e), text(e),
-            // At the right margin: the pencil above the delete. Deleting asks first, since the entry cannot be brought back.
-            h("div", { class: "entry-acts" },
-              editing !== e.id && h("button", { class: "ghost small", "aria-label": "Edit entry: " + e.text, title: "Edit", onclick: () => { editing = e.id; draw(); } }, "✎"),
-              h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, title: "Remove", onclick: () => {
-                if (!confirm(`Remove this entry?\n\n${e.text.length > 80 ? e.text.slice(0, 80) + "…" : e.text}`)) return;
-                userEdit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw();
-              } }, "✕"))))));
+            // Deleting asks first, since the entry cannot be brought back.
+            h("button", { class: "ghost small", "aria-label": "Remove entry " + e.text, title: "Remove", onclick: () => {
+              if (!confirm(`Remove this entry?\n\n${e.text.length > 80 ? e.text.slice(0, 80) + "…" : e.text}`)) return;
+              userEdit(removeEntry(currentDay(), item, e.id, Date.now(), offsetNow()), true); draw();
+            } }, "✕")))));
         if (editing) { const el = /** @type {HTMLInputElement} */ (box.querySelector(".entry-edit")); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
       };
       draw();
