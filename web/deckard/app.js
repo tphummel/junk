@@ -900,7 +900,7 @@ function pictureRow() {
 /** "3/5" (done of required) for a card that required something. @param {import("./logic.js").Day} day */
 function requiredText(day) {
   const c = completion(day);
-  return c.total ? `· ${c.done}/${c.total} ` : "";
+  return c.total ? `${c.done}/${c.total}` : "";
 }
 
 /** Say something short next to a tapped thing, then take it away. @param {HTMLElement} el @param {string} note */
@@ -1113,7 +1113,11 @@ function historyBody() {
     renderCalendar(historyStarredOnly ? new Set(days.map((d) => d.id)) : null, historyStarredOnly ? "Lit days are starred. Tap a day to open its card." : undefined),
     h("div", { class: "list" }, days.map((d) => {
       const s = stats(d);
-      return h("button", { class: "day", onclick: () => openDay(d.id) }, h("span", {}, h("span", { class: "emo" }, d.emoji ?? ""), dayLabel(d.id)), h("span", { class: "muted" }, d.starred && "★ ", `${s.richness.toLocaleString()} · ${plural(s.edits, "edit")} `, requiredText(d), d.meta.stampId && sid(d.meta.stampId)));
+      // Two lines: the date with its stamp chip, then how much is on the card (characters, edits, time on it, required items done).
+      const numbers = [d.starred && "★", `${s.richness.toLocaleString()} chars`, plural(s.edits, "edit"), d.meta.timeMs > 0 && duration(d.meta.timeMs), requiredText(d)].filter(Boolean).join(" · ");
+      return h("button", { class: "day stack", onclick: () => openDay(d.id) },
+        h("span", { class: "l1" }, h("span", {}, h("span", { class: "emo" }, d.emoji ?? ""), dayLabel(d.id)), d.meta.stampId && sid(d.meta.stampId)),
+        h("span", { class: "muted" }, numbers));
     })),
     !days.length && h("p", { class: "muted" }, historyStarredOnly ? "No starred cards yet." : "No cards yet."),
   ];
