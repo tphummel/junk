@@ -3,7 +3,7 @@
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
   INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
-  parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, linkParts, itemMarkdown, itemCsv, itemJson, itemFileName, stats, stampExportName, todayKey, uid,
+  parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, linkParts, sectionChoices, sectionHistory, isSectionKey, sectionMarkdown, sectionCsv, sectionJson, itemMarkdown, itemCsv, itemJson, itemFileName, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { MODES, renderView } from "/deckard/views.js";
@@ -1048,10 +1048,13 @@ function renderCalendar(/** @type {Set<string> | null} */ lit = null, note = "Ta
 function renderHistory() {
   const all = [...state.days.values()].sort((a, b) => (a.id < b.id ? 1 : -1));
   const items = itemChoices(all);
+  const sections = sectionChoices(all);
   const search = h("input", { type: "search", id: "hsearch", value: historySearch, placeholder: "Search all cards", "aria-label": "Search all cards", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search",
     oninput: (/** @type {any} */ e) => { historySearch = e.target.value; if (historySearch.trim()) historyItem = ""; syncItemPick(); updateHistoryBody(); } });
-  const itemPick = h("select", { id: "hitem", "aria-label": "Review one item across all cards", onchange: (/** @type {any} */ e) => { historyItem = e.target.value; if (historyItem) { historySearch = ""; search.value = ""; } updateHistoryBody(); } },
-    h("option", { value: "" }, "Review one item"), items.map((it) => h("option", { value: it.id, selected: it.id === historyItem }, it.label)));
+  const itemPick = h("select", { id: "hitem", "aria-label": "Review one item or section across all cards", onchange: (/** @type {any} */ e) => { historyItem = e.target.value; if (historyItem) { historySearch = ""; search.value = ""; } updateHistoryBody(); } },
+    h("option", { value: "" }, "Review one item"),
+    sections.length > 0 && h("optgroup", { label: "Sections" }, sections.map((it) => h("option", { value: it.id, selected: it.id === historyItem }, it.label))),
+    h("optgroup", { label: "Items" }, items.map((it) => h("option", { value: it.id, selected: it.id === historyItem }, it.label))));
   return [
     h("h2", {}, "History"),
     h("div", { class: "row hfind" }, search, itemPick),
@@ -1060,6 +1063,12 @@ function renderHistory() {
 }
 
 /** The search box and item picker are modes of one area: matches for the words typed, else one item's days, else the list of days and the calendar. */
+/** What a review shows for one item on a day: its picture, then its lines, a multi entry line with its time bold. @param {{ lines: string[], times?: string[], img?: { data: string, w: number, h: number } }} r @param {string} alt */
+const reviewLines = (r, alt) => [
+  r.img && h("img", { class: "pic pic-r", src: r.img.data, width: r.img.w, height: r.img.h, alt, loading: "lazy" }),
+  ...r.lines.map((l, i) => h("span", { class: "ln" }, r.times && l.startsWith(r.times[i]) ? [h("time", {}, r.times[i]), l.slice(r.times[i].length)] : l)),
+];
+
 /** The row under the search box: the starred-only box (when the plain list is showing) and a Clear link that drops the search, the item and the box. */
 function clearRow(/** @type {boolean} */ withStarred) {
   const clear = () => { historySearch = ""; historyItem = ""; historyStarredOnly = false; render(); };
@@ -1083,6 +1092,31 @@ function historyBody() {
         r.more > 0 && h("span", { class: "muted" }, `and ${r.more} more`)))),
     ];
   }
+  if (historyItem && isSectionKey(historyItem)) {
+    const label = sectionChoices(all).find((c) => c.id === historyItem)?.label ?? "";
+    const rows = sectionHistory(all, historyItem, state.today);
+    const doneCount = rows.filter((r) => r.items.length).length;
+    const save = (/** @type {string} */ ext, /** @type {string} */ type, /** @type {string} */ text) => download(new File([text], itemFileName(label, ext, Date.now(), "section"), { type: `${type};charset=utf-8` }));
+    const lit = new Set(rows.filter((r) => r.items.length).map((r) => r.date));
+    return [
+      clearRow(false),
+      h("div", { class: "row" }, h("b", { style: "flex:1" }, `${label}: ${doneCount} of ${plural(rows.length, "day")}`),
+        rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("md", "text/markdown", sectionMarkdown(label, rows)) }, "MD"),
+        rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("csv", "text/csv", sectionCsv(rows)) }, "CSV"),
+        rows.length > 0 && h("button", { class: "ghost small", onclick: () => save("json", "application/json", sectionJson(label, rows)) }, "JSON")),
+      !rows.length && h("p", { class: "muted" }, "No card has this section yet."),
+      rows.length > 0 && renderCalendar(lit, "Lit days have a value in at least one item of this section. Tap a day to open its card."),
+      h("div", { class: "list" }, rows.map((r) => {
+        const done = r.items.length > 0;
+        // Each item with a value: its label and what is in it; a checkbox is just its box and label.
+        const kids = [h("span", {}, done ? "✓ " : "", dayLabel(r.date)),
+          ...r.items.map((x) => (x.type === "checkbox" ? h("span", { class: "hit" }, h("span", { class: "tick" }, "☑ "), x.label)
+            : h("span", { class: "hit sec" }, h("b", {}, x.label), ...reviewLines(x, x.label))))];
+        return r.card ? h("button", { class: `day found${done ? "" : " missed"}`, onclick: () => openDay(r.date) }, ...kids)
+          : h("div", { class: "day found missed" }, ...kids);
+      })),
+    ];
+  }
   if (historyItem) {
     const label = itemChoices(all).find((c) => c.id === historyItem)?.label ?? "";
     const rows = itemHistory(all, historyItem, state.today);
@@ -1101,7 +1135,7 @@ function historyBody() {
       h("div", { class: "list" }, rows.map((r) => {
         const done = r.lines.length > 0;
         // A checkbox item is shown as a box, lit up when ticked, with no "Yes" beside it; anything else has a check and its text.
-        const kids = [h("span", {}, box ? h("span", { class: done ? "tick" : "" }, done ? "☑ " : "☐ ") : done ? "✓ " : "", dayLabel(r.date)), done && !box && h("span", { class: "hit" }, r.img && h("img", { class: "pic pic-r", src: r.img.data, width: r.img.w, height: r.img.h, alt: label, loading: "lazy" }), ...r.lines.map((l, i) => h("span", { class: "ln" }, r.times && l.startsWith(r.times[i]) ? [h("time", {}, r.times[i]), l.slice(r.times[i].length)] : l)))];
+        const kids = [h("span", {}, box ? h("span", { class: done ? "tick" : "" }, done ? "☑ " : "☐ ") : done ? "✓ " : "", dayLabel(r.date)), done && !box && h("span", { class: "hit" }, ...reviewLines(r, label))];
         return r.card ? h("button", { class: `day found${r.lines.length ? "" : " missed"}`, onclick: () => openDay(r.date) }, ...kids)
           : h("div", { class: "day found missed" }, ...kids); // no card that day: shown dark, nothing to open
       })),
