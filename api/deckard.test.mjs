@@ -1616,6 +1616,10 @@ test("image items: a small stored picture, kept out of the edit log, checked on 
   // text exports say so; the checksum covers the picture
   assert.ok(cardText(d).includes("photo, 0 KB, 1 × 1") && !cardText(d).includes("base64"));
   assert.notEqual(cardChecksum(d), cardChecksum(gone));
+  // the item review gets the picture itself, only on a day that has one
+  const rows = itemHistory([d, makeDay("2027-01-02", stamp, T0, 0)], "p", d.id);
+  assert.deepEqual(rows.find((r) => r.date === d.id)?.img, v, "a day with a picture carries it");
+  assert.equal(rows.find((r) => r.date !== d.id)?.img, undefined, "a missed day has none");
   // a backup round trip keeps it; a stored picture that is too big or not a picture is dropped
   const back = parseImport(JSON.stringify(buildExport(stamp, [d], T0))).days[0];
   assert.deepEqual(getValue(back, item), v);

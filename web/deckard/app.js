@@ -1101,7 +1101,7 @@ function historyBody() {
       h("div", { class: "list" }, rows.map((r) => {
         const done = r.lines.length > 0;
         // A checkbox item is shown as a box, lit up when ticked, with no "Yes" beside it; anything else has a check and its text.
-        const kids = [h("span", {}, box ? h("span", { class: done ? "tick" : "" }, done ? "☑ " : "☐ ") : done ? "✓ " : "", dayLabel(r.date)), done && !box && h("span", { class: "hit" }, ...r.lines.map((l, i) => h("span", { class: "ln" }, r.times && l.startsWith(r.times[i]) ? [h("time", {}, r.times[i]), l.slice(r.times[i].length)] : l)))];
+        const kids = [h("span", {}, box ? h("span", { class: done ? "tick" : "" }, done ? "☑ " : "☐ ") : done ? "✓ " : "", dayLabel(r.date)), done && !box && h("span", { class: "hit" }, r.img && h("img", { class: "pic pic-r", src: r.img.data, width: r.img.w, height: r.img.h, alt: label, loading: "lazy" }), ...r.lines.map((l, i) => h("span", { class: "ln" }, r.times && l.startsWith(r.times[i]) ? [h("time", {}, r.times[i]), l.slice(r.times[i].length)] : l)))];
         return r.card ? h("button", { class: `day found${r.lines.length ? "" : " missed"}`, onclick: () => openDay(r.date) }, ...kids)
           : h("div", { class: "day found missed" }, ...kids); // no card that day: shown dark, nothing to open
       })),
