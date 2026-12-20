@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Live play journal</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2D7AD2 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #2C77CE;
+      --support: #5B799C;
+      --accent:  #D22D4A;
+      --bg: #FFFFFF;
+      --surface: #F2F6FB;
+      --line: #D3DDEA;
+      --text: #121A26;
+      --muted: #4B5A6E;
+      --red: #B3261E;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #317DD3;
+        --support: #617EA2;
+        --accent:  #D84861;
+        --bg: #111111;
+        --surface: #1B2028;
+        --line: #333D4A;
+        --text: #EAF0F7;
+        --muted: #A9B6C7;
+        --red: #FF8F86;
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    .wrap { max-width: 40rem; margin: 0 auto; padding: 0 1rem 4rem; }
+    header { padding: 1.25rem 0 0.25rem; }
+    h1 { font-size: 1.9rem; margin: 0; letter-spacing: -0.02em; color: var(--primary); }
+    h2 { font-size: 1.1rem; margin: 2rem 0 0.5rem; color: var(--primary); }
+    .sub, .muted { color: var(--muted); }
+    .sub { margin: 0.1rem 0 0; }
+    a { color: var(--primary); }
+    button, input, select { font: inherit; color: var(--text); }
+    button { background: var(--surface); border: 1px solid var(--support); border-radius: 0.6rem; padding: 0.55rem 0.9rem; cursor: pointer; min-height: 2.75rem; }
+    @media (hover: hover) { button:hover:not(:disabled) { border-color: var(--primary); } }
+    button:disabled { opacity: 0.55; cursor: default; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+    button.main { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+    input[type=text], input[type=number], select { min-height: 2.75rem; background: var(--surface); border: 1px solid var(--support); border-radius: 0.6rem; padding: 0 0.6rem; }
+    input[type=number] { width: 6rem; }
+    input[type=text] { width: 100%; max-width: 20rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    .grow { flex: 1; }
+    .field { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
+    .field > span:first-child { min-width: 7rem; color: var(--muted); }
+    .seg { display: inline-flex; border: 1px solid var(--support); border-radius: 0.6rem; overflow: hidden; }
+    .seg button { border: 0; border-radius: 0; background: transparent; min-width: 2.75rem; padding: 0.55rem 0.7rem; }
+    .seg button[aria-pressed=true] { background: var(--primary); color: var(--bg); font-weight: 700; }
+
+    dl.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.75rem 1rem; margin: 0.5rem 0; }
+    dl.facts div { border-top: 1px solid var(--line); padding-top: 0.35rem; }
+    dl.facts dt { color: var(--muted); font-size: 0.9rem; }
+    dl.facts dd { margin: 0; font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    #handsPlayed { font-size: 2.4rem; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 4rem; text-align: center; }
+    #photoImg { display: block; max-width: 100%; max-height: 28rem; border: 1px solid var(--line); border-radius: 0.4rem; margin: 0.5rem 0; }
+
+    .cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; margin: 0.5rem 0; }
+    .card { aspect-ratio: 5 / 7; width: 100%; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: var(--surface); border: 2px solid var(--line); border-radius: 0.7rem; font-weight: 700; line-height: 1; font-size: clamp(1.3rem, 6.5vw, 2.2rem); }
+    .card .s { font-size: 1.15em; }
+    .card.red { color: var(--red); }
+    .card.empty { border-style: dashed; color: var(--muted); font-size: 0.9rem; font-weight: 400; }
+    .card[aria-pressed=true], .card.active { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
+    .pad { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.35rem; margin: 0.5rem 0; }
+    .pad.suits { grid-template-columns: repeat(4, 1fr); }
+    .pad button { padding: 0.4rem 0; font-weight: 700; }
+    .pad button.red { color: var(--red); }
+    .pad button[aria-pressed=true] { background: var(--primary); color: var(--bg); border-color: var(--primary); }
+    #verdict { margin: 0.5rem 0; min-height: 1.5rem; font-weight: 600; }
+    #verdict.bad { color: var(--accent); }
+
+    ol.list { list-style: none; margin: 0; padding: 0; }
+    .list li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    .list .when { color: var(--muted); font-size: 0.85rem; }
+    .list .r, .r { color: var(--red); }
+    #sessions button.pick { display: flex; width: 100%; gap: 0.75rem; justify-content: space-between; text-align: left; background: transparent; border: 0; border-radius: 0; font-variant-numeric: tabular-nums; }
+    #sessions button.pick[aria-pressed=true] { background: var(--surface); box-shadow: inset 4px 0 0 var(--primary); }
+    .net { font-weight: 700; white-space: nowrap; }
+    .entry .line { display: grid; grid-template-columns: 6rem 1fr; gap: 0.5rem; }
+    .entry .lbl { color: var(--muted); }
+    .entry button { min-height: 2.25rem; padding: 0.25rem 0.7rem; margin-top: 0.35rem; }
+
+    .banner { border-left: 4px solid var(--accent); padding: 0.5rem 0.75rem; margin: 1rem 0; background: var(--surface); }
+    .banner p { margin: 0 0 0.5rem; }
+    .msg { min-height: 1.5rem; margin: 0.5rem 0 0; }
+    .msg.err { color: var(--accent); font-weight: 600; }
+    small#version { display: block; margin-top: 2.5rem; color: var(--muted); }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/video-poker/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/video-poker/apple-touch-icon.png">
+  <link rel="manifest" href="/video-poker/manifest.webmanifest">
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>Live play journal <span aria-hidden="true">🃏</span></h1>
+    <p class="sub"><a href="/video-poker/">Practice game</a></p>
+  </header>
+
+  <div id="banner" class="banner" hidden>
+    <p id="bannerText"></p>
+    <div class="row">
+      <button id="bannerExport" type="button">Export</button>
+      <button id="bannerLater" type="button">Remind me tomorrow</button>
+    </div>
+  </div>
+
+  <h2>Session</h2>
+  <form id="startForm">
+    <div class="field"><label for="unit"><span>Coin value</span></label>
+      <select id="unit"></select></div>
+    <div class="field"><label for="startIn"><span>Money in</span></label>
+      <input id="startIn" type="number" inputmode="numeric" min="0" step="1" placeholder="0"></div>
+    <div class="field"><label for="startNote"><span>Note</span></label>
+      <input id="startNote" type="text" maxlength="200" autocomplete="off"></div>
+    <button id="start" class="main" type="submit">Start session</button>
+    <p id="startMsg" class="msg" role="status"></p>
+  </form>
+
+  <div id="live" hidden>
+    <dl class="facts" id="liveFacts"></dl>
+    <div class="row">
+      <button id="handsDown" type="button" aria-label="One fewer hand">−1</button>
+      <output id="handsPlayed" aria-label="Hands played">0</output>
+      <button id="handsUp" class="main" type="button" aria-label="One more hand">+1 hand</button>
+      <button id="handsTen" type="button" aria-label="Ten more hands">+10</button>
+    </div>
+    <div class="field"><label for="addIn"><span>Add money in</span></label>
+      <input id="addIn" type="number" inputmode="numeric" min="1" step="1">
+      <button id="addInBtn" type="button">Add</button></div>
+    <div class="field"><label for="liveNote"><span>Note</span></label>
+      <input id="liveNote" type="text" maxlength="200" autocomplete="off"></div>
+    <div class="field"><span>Payout sheet</span>
+      <label class="photoPick"><input id="photoFile" type="file" accept="image/*" capture="environment" hidden>
+        <button id="photoBtn" type="button">Take photo</button></label>
+      <button id="photoRemove" type="button" hidden>Remove photo</button></div>
+    <div class="field"><label for="moneyOut"><span>Money out</span></label>
+      <input id="moneyOut" type="number" inputmode="numeric" min="0" step="1">
+      <button id="endBtn" type="button">End session</button></div>
+    <p id="liveMsg" class="msg" role="status"></p>
+  </div>
+
+  <div id="logger" hidden>
+    <h2>Log a hand</h2>
+    <div class="row">
+      <span class="muted" id="betLabel">Bet</span>
+      <div class="seg" role="group" aria-labelledby="betLabel" id="bets"></div>
+    </div>
+    <p class="muted" id="dealtLabel">Dealt</p>
+    <div class="cards" id="dealt" role="group" aria-labelledby="dealtLabel"></div>
+    <div class="pad" id="ranks" role="group" aria-label="Rank"></div>
+    <div class="pad suits" id="suits" role="group" aria-label="Suit"></div>
+    <div id="holdBox" hidden>
+      <p class="muted" id="holdLabel">Held</p>
+      <div class="cards" id="held" role="group" aria-labelledby="holdLabel"></div>
+      <button id="check" type="button">Check hold</button>
+      <p id="verdict" role="status" aria-live="polite"></p>
+    </div>
+    <div class="field"><label for="result"><span>Result</span></label>
+      <select id="result"></select></div>
+    <div class="field"><label for="handNote"><span>Note</span></label>
+      <input id="handNote" type="text" maxlength="200" autocomplete="off"></div>
+    <div class="row">
+      <button id="save" class="main" type="button">Save hand</button>
+      <button id="clear" type="button">Clear</button>
+    </div>
+    <p id="logMsg" class="msg" role="status"></p>
+  </div>
+
+  <div id="detail" hidden>
+    <h2 id="detailTitle">Logged hands</h2>
+    <img id="photoImg" alt="Payout sheet photo" hidden>
+    <ol id="entries" class="list"></ol>
+    <p id="entriesEmpty" class="muted">No hands logged.</p>
+    <button id="deleteSession" type="button">Delete session</button>
+  </div>
+
+  <h2>Sessions</h2>
+  <ol id="sessions" class="list"></ol>
+  <p id="sessionsEmpty" class="muted">No sessions yet. Start one above.</p>
+
+  <h2>All time</h2>
+  <dl class="facts" id="totals"></dl>
+
+  <h2>Backup</h2>
+  <p class="muted" id="lastBackup"></p>
+  <div class="row">
+    <button id="export" type="button">Export</button>
+  </div>
+  <p class="muted">The journal and photos stay on this device. Export to move them to another one.</p>
+  <div class="row">
+    <input id="file" type="file" accept="application/json,.json" aria-label="Backup file">
+    <button id="merge" type="button">Merge</button>
+    <button id="replace" type="button">Replace</button>
+  </div>
+  <p id="importMsg" class="msg" role="status"></p>
+
+  <small id="version">2026-12-20T05:04:07Z</small>
+</main>
+<script type="module" src="/video-poker/journal/app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => {
+      navigator.serviceWorker.register('/video-poker/sw.js', { scope: '/video-poker/' }).catch(() => {});
+    });
+  }
+</script>
+</body>
+</html>
