@@ -1113,26 +1113,68 @@ function valueLines(day, item) {
 }
 
 /**
+ * What the review shows for one item on one day: its lines, for a multi entry item where each line's time ends (the clock text depends on the device's locale, so the page cannot guess), and for a picture item the picture itself.
+ * @param {Day} day @param {Item} item
+ * @returns {{ lines: string[], times?: string[], img?: { data: string, w: number, h: number } }}
+ */
+function valueParts(day, item) {
+  const lines = valueLines(day, item);
+  const times = item.type === "entries" && lines.length ? getValue(day, item).map((/** @type {Entry} */ e) => clock(e.at, e.offset)) : undefined;
+  const img = item.type === "image" && lines.length ? getValue(day, item) : undefined;
+  return { lines, ...(times && { times }), ...(img && { img }) };
+}
+
+/**
  * Every day from the first card that has the item through today, newest first. A day with something in the item has its lines; a missed day has none
  * (`card` says whether a card exists for it). Each card's own stamp decides whether the item was on it.
+ * `times` is there for a multi entry item: the time of day that starts each line. `img` is there for a picture item: the stored picture.
  * @param {Day[]} days @param {string} itemId @param {string} today
- * `times` is there for a multi entry item: the time of day that starts each line.
- * @returns {{ date: string, lines: string[], card: boolean, times?: string[] }[]}
+ * @returns {{ date: string, lines: string[], card: boolean, times?: string[], img?: { data: string, w: number, h: number } }[]}
  */
 export function itemHistory(days, itemId, today) {
   const byId = new Map(days.map((d) => [d.id, d]));
   const first = days.filter((d) => allItems(d.stamp).some((i) => i.id === itemId)).map((d) => d.id).sort()[0];
-  /** @type {{ date: string, lines: string[], card: boolean, times?: string[] }[]} */
+  /** @type {{ date: string, lines: string[], card: boolean, times?: string[], img?: { data: string, w: number, h: number } }[]} */
   const out = [];
   if (!first) return out;
   const last = days.reduce((m, d) => (d.id > m ? d.id : m), today);
   for (let key = last; key >= first; key = addDays(key, -1)) {
     const day = byId.get(key);
     const item = day && allItems(day.stamp).find((i) => i.id === itemId);
-    const lines = day && item ? valueLines(day, item) : [];
-    // An entries item also says where each line's time ends, so the page can bold it (the clock text depends on the device's locale).
-    const times = day && item && item.type === "entries" && lines.length ? getValue(day, item).map((/** @type {Entry} */ e) => clock(e.at, e.offset)) : undefined;
-    out.push({ date: key, lines, card: !!day, ...(times && { times }) });
+    out.push({ date: key, card: !!day, ...(day && item ? valueParts(day, item) : { lines: [] }) });
+  }
+  return out;
+}
+
+/** Sections (the groups of items on a stamp) a card could be reviewed by, once per id, titled as on the newest card that has them, in that stamp's order, then any only older cards had. The ids start with SECTION_PREFIX so they cannot be mistaken for an item's. @param {Day[]} days @returns {{ id: string, label: string }[]} */
+export function sectionChoices(days) {
+  /** @type {Map<string, string>} */
+  const seen = new Map();
+  for (const day of [...days].sort((a, b) => (a.id < b.id ? 1 : -1))) for (const sec of day.stamp.sections) if (!seen.has(sec.id) && sec.items.some((i) => i.type !== "note")) seen.set(sec.id, sec.title || "(untitled)");
+  return [...seen].map(([id, label]) => ({ id: SECTION_PREFIX + id, label }));
+}
+export const SECTION_PREFIX = "section:";
+export const isSectionKey = (/** @type {string} */ k) => k.startsWith(SECTION_PREFIX);
+
+/**
+ * A section across all cards: every day from the first card that has it through today, newest first. A day lists the section's items that have a value (reference notes aside),
+ * each with its label, type and what itemHistory gives; a day where none has a value is a missed day with no items.
+ * @param {Day[]} days @param {string} key a SECTION_PREFIX id @param {string} today
+ * @returns {{ date: string, card: boolean, items: { label: string, type: string, lines: string[], times?: string[], img?: { data: string, w: number, h: number } }[] }[]}
+ */
+export function sectionHistory(days, key, today) {
+  const id = key.slice(SECTION_PREFIX.length);
+  const byId = new Map(days.map((d) => [d.id, d]));
+  const first = days.filter((d) => d.stamp.sections.some((sec) => sec.id === id)).map((d) => d.id).sort()[0];
+  /** @type {ReturnType<typeof sectionHistory>} */
+  const out = [];
+  if (!first) return out;
+  const last = days.reduce((m, d) => (d.id > m ? d.id : m), today);
+  for (let date = last; date >= first; date = addDays(date, -1)) {
+    const day = byId.get(date);
+    const sec = day?.stamp.sections.find((x) => x.id === id);
+    const items = day && sec ? sec.items.filter((i) => i.type !== "note").map((i) => ({ label: i.label || "(untitled)", type: i.type, ...valueParts(day, i) })).filter((x) => x.lines.length) : [];
+    out.push({ date, card: !!day, items });
   }
   return out;
 }
@@ -1144,6 +1186,21 @@ export function itemMarkdown(label, rows) {
   return [`# ${label}`, ...body].join("\n\n") + "\n";
 }
 
+/** @param {string} label @param {ReturnType<typeof sectionHistory>} rows */
+export function sectionMarkdown(label, rows) {
+  const quote = (/** @type {string} */ t) => t.split("\n").map((l) => `> ${l}`).join("\n");
+  const body = (/** @type {string[]} */ lines) => (lines.length === 1 ? (lines[0].includes("\n") ? quote(lines[0]) : lines[0]) : lines.map((l) => `- ${l}`).join("\n"));
+  const day = (/** @type {ReturnType<typeof sectionHistory>[number]} */ r) => `## ${longDate(r.date)}\n\n` + (r.items.length ? r.items.map((x) => (x.type === "checkbox" ? `- [x] ${x.label}` : `### ${x.label}\n\n${body(x.lines)}`)).join("\n\n") : "_Not entered_");
+  return [`# ${label}`, ...rows.map(day)].join("\n\n") + "\n";
+}
+/** One row per item per day; a missed day is one row with an empty item and value. @param {ReturnType<typeof sectionHistory>} rows */
+export function sectionCsv(rows) {
+  const cell = (/** @type {string} */ t) => `"${t.replace(/"/g, '""')}"`;
+  return ["date,item,value", ...rows.flatMap((r) => (r.items.length ? r.items.map((x) => `${r.date},${cell(x.label)},${cell(x.lines.join("\n"))}`) : [`${r.date},"",""`]))].join("\r\n") + "\r\n";
+}
+/** @param {string} label @param {ReturnType<typeof sectionHistory>} rows */
+export const sectionJson = (label, rows) => JSON.stringify({ section: label, days: rows.map((r) => ({ date: r.date, items: r.items.map((x) => ({ item: x.label, lines: x.lines })) })) }, null, 2) + "\n";
+
 /** The item's days as CSV (date, item, value), newest first; a day's lines share one cell. @param {string} label @param {{ date: string, lines: string[] }[]} rows */
 export function itemCsv(label, rows) {
   const cell = (/** @type {string} */ t) => `"${t.replace(/"/g, '""')}"`;
@@ -1153,7 +1210,7 @@ export function itemCsv(label, rows) {
 /** One item's days as JSON: the item's name and every day newest first with its lines (empty for a missed day). @param {string} label @param {{ date: string, lines: string[] }[]} rows */
 export const itemJson = (label, rows) => JSON.stringify({ item: label, days: rows.map((r) => ({ date: r.date, lines: r.lines })) }, null, 2) + "\n";
 /** @param {string} label @param {string} ext @param {number} now */
-export const itemFileName = (label, ext, now) => `${APP}-item-${fold(label).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "item"}-${new Date(now).toISOString().slice(0, 10)}.${ext}`;
+export const itemFileName = (label, ext, now, kind = "item") => `${APP}-${kind}-${fold(label).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "item"}-${new Date(now).toISOString().slice(0, 10)}.${ext}`;
 
 /** Should the weekly backup banner show? @param {{ hasData: boolean, lastBackupAt: number | null, remindAfter: number | null, now: number }} s */
 export function backupDue({ hasData, lastBackupAt, remindAfter, now }) {
