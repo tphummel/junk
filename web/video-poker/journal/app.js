@@ -18,8 +18,12 @@ let photos = [];
 let viewId = null;
 let saveBroken = false;
 /** The hand being logged: five dealt cards (null while empty), the slot being filled, the hold and its verdict. */
-const blank = () => ({ dealt: [null, null, null, null, null], slot: 0, rank: null, held: [false, false, false, false, false], verdict: null });
+const blank = () => ({ dealt: [null, null, null, null, null], slot: 0, rank: null, held: [false, false, false, false, false], verdict: null, editing: true });
 let draft = blank();
+/** Which view is showing: the session at the machine, the history, or the backup. */
+let tab = 'now';
+/** Which kind of hand is being logged: a hold to check, or a win to record. */
+let mode = 'check';
 let bet = MAX_BET;
 
 const money = (n) => (n < 0 ? '−' : '') + '$' + Math.abs(n).toLocaleString();
@@ -141,77 +145,94 @@ function fact(dl, name, value) {
   dl.append(d);
 }
 
-function renderSession() {
+function renderTabs() {
+  const cur = openLive(sessions);
+  $('tabNow').textContent = cur ? 'Session' : 'Start';
+  for (const [id, name] of [['tabNow', 'now'], ['tabHistory', 'history'], ['tabBackup', 'backup']]) {
+    $(id).setAttribute('aria-pressed', String(tab === name));
+  }
+  $('viewNow').hidden = tab !== 'now';
+  $('viewHistory').hidden = tab !== 'history';
+  $('viewBackup').hidden = tab !== 'backup';
+}
+
+function renderNow() {
   const cur = openLive(sessions);
   $('startForm').hidden = !!cur;
   $('live').hidden = !cur;
-  $('logger').hidden = !cur;
   if (!cur) return;
   const t = liveTotals(cur, Date.now());
-  const dl = $('liveFacts');
-  dl.replaceChildren();
-  fact(dl, 'Started', when(cur.at));
-  fact(dl, 'Length', length(t.ms));
-  fact(dl, 'Money in', money(t.moneyIn));
-  fact(dl, 'Coin value', unitName(cur.unit));
+  $('liveSummary').textContent = `Started ${when(cur.at)} · ${length(t.ms)} · ${money(t.moneyIn)} in · ${unitName(cur.unit)} coins`
+    + (cur.note ? ` · ${cur.note}` : '');
   $('handsPlayed').textContent = String(cur.hands);
   $('handsDown').disabled = cur.hands === 0;
-  if (document.activeElement !== $('liveNote')) $('liveNote').value = cur.note;
   if (document.activeElement !== $('payoutNote')) $('payoutNote').value = cur.payoutNote;
   const photo = photos.find((p) => p.id === cur.id);
   $('photoBtn').textContent = photo ? 'Retake photo' : 'Take photo';
   $('photoLib').textContent = photo ? 'Choose another' : 'Choose photo';
   $('photoRemove').hidden = !photo;
+  const thumb = $('photoThumb');
+  thumb.hidden = !photo;
+  if (photo) thumb.src = photo.data; else thumb.removeAttribute('src');
+  renderLogger();
+  const list = sessionEntries(entries, cur.id);
+  $('liveEntries').replaceChildren(...list.map((e) => entryEl(e, cur.unit)));
+  $('liveEntriesEmpty').hidden = list.length > 0;
 }
 
-function renderDraft() {
+const heldMaskOf = (held) => held.reduce((m, h, i) => (h ? m | (1 << i) : m), 0);
+
+function renderLogger() {
   const d = draft;
-  const row = $('dealt');
-  row.replaceChildren();
-  d.dealt.forEach((c, i) => {
-    const b = cardEl(c, 'button');
-    b.type = 'button';
-    b.setAttribute('aria-label', c === null ? `Card ${i + 1}, empty` : `Card ${i + 1}, ${cardName(c)}`);
-    if (d.slot === i) b.classList.add('active');
-    b.addEventListener('click', () => { d.slot = i; d.rank = null; render(); });
-    row.append(b);
-  });
-  const used = new Set(d.dealt.filter((c) => c !== null));
-  for (const b of $('ranks').children) b.setAttribute('aria-pressed', String(Number(b.dataset.rank) === d.rank));
-  for (const b of $('suits').children) {
-    const c = d.rank === null ? null : d.rank + 13 * Number(b.dataset.suit);
-    b.disabled = d.rank === null || (used.has(c) && d.dealt[d.slot] !== c);
-  }
+  for (const b of $('bets').children) b.setAttribute('aria-pressed', String(Number(b.dataset.bet) === bet));
+  $('modeCheck').setAttribute('aria-pressed', String(mode === 'check'));
+  $('modeWin').setAttribute('aria-pressed', String(mode === 'win'));
+  $('checkPane').hidden = mode !== 'check';
+  $('winPane').hidden = mode !== 'win';
   const full = d.dealt.every((c) => c !== null);
-  $('holdBox').hidden = !full;
-  if (full) {
-    const held = $('held');
-    held.replaceChildren();
+  if (mode === 'check') {
+    const row = $('cardRow');
+    row.replaceChildren();
+    $('dealtLabel').textContent = d.editing ? 'Dealt' : 'Held';
     d.dealt.forEach((c, i) => {
       const b = cardEl(c, 'button');
       b.type = 'button';
-      b.setAttribute('aria-pressed', String(d.held[i]));
-      b.setAttribute('aria-label', `${cardName(c)}, ${d.held[i] ? 'held' : 'not held'}`);
-      b.addEventListener('click', () => { d.held[i] = !d.held[i]; d.verdict = null; render(); });
-      held.append(b);
+      if (d.editing) {
+        b.setAttribute('aria-label', c === null ? `Card ${i + 1}, empty` : `Card ${i + 1}, ${cardName(c)}`);
+        if (d.slot === i) b.classList.add('active');
+        b.addEventListener('click', () => { d.slot = i; d.rank = null; render(); });
+      } else {
+        b.setAttribute('aria-pressed', String(d.held[i]));
+        b.setAttribute('aria-label', `${cardName(c)}, ${d.held[i] ? 'held' : 'not held'}`);
+        b.addEventListener('click', () => { d.held[i] = !d.held[i]; d.verdict = null; render(); });
+      }
+      row.append(b);
     });
-  }
-  const v = $('verdict');
-  v.className = '';
-  v.textContent = '';
-  if (d.verdict) {
-    if (d.verdict.ok) v.textContent = `Optimal: ${playInfo(d.verdict.play).name}.`;
-    else {
-      v.className = 'bad';
-      v.textContent = `Better hold: ${describeHold(d.dealt, d.verdict.best, cardName)} (${playInfo(d.verdict.play).name}). You held ${describeHold(d.dealt, heldMaskOf(d.held), cardName)}.`;
+    $('picker').hidden = !d.editing;
+    const used = new Set(d.dealt.filter((c) => c !== null));
+    for (const b of $('ranks').children) b.setAttribute('aria-pressed', String(Number(b.dataset.rank) === d.rank));
+    for (const b of $('suits').children) {
+      const c = d.rank === null ? null : d.rank + 13 * Number(b.dataset.suit);
+      b.disabled = d.rank === null || (used.has(c) && d.dealt[d.slot] !== c);
     }
-    if (d.verdict.alt) v.textContent += ` Rare exception: ${playInfo(d.verdict.alt).name} is slightly better than the list play.`;
+    $('check').hidden = d.editing;
+    $('changeCards').hidden = d.editing;
+    const v = $('verdict');
+    v.className = '';
+    v.textContent = '';
+    if (d.verdict) {
+      if (d.verdict.ok) v.textContent = `Optimal: ${playInfo(d.verdict.play).name}.`;
+      else {
+        v.className = 'bad';
+        v.textContent = `Better hold: ${describeHold(d.dealt, d.verdict.best, cardName)} (${playInfo(d.verdict.play).name}). You held ${describeHold(d.dealt, heldMaskOf(d.held), cardName)}.`;
+      }
+      if (d.verdict.alt) v.textContent += ` Rare exception: ${playInfo(d.verdict.alt).name} is slightly better than the list play.`;
+    }
+    $('save').disabled = !full;
+  } else {
+    $('save').disabled = !($('result').value || $('handWon').value.trim() !== '');
   }
-  for (const b of $('bets').children) b.setAttribute('aria-pressed', String(Number(b.dataset.bet) === bet));
-  $('save').disabled = !(full || $('result').value || $('handWon').value.trim() !== '');
-  $('check').disabled = !full;
 }
-const heldMaskOf = (held) => held.reduce((m, h, i) => (h ? m | (1 << i) : m), 0);
 
 function entryEl(e, unit) {
   const li = document.createElement('li');
@@ -250,54 +271,7 @@ function entryEl(e, unit) {
   return li;
 }
 
-function renderDetail() {
-  const s = shown();
-  $('detail').hidden = !s;
-  if (!s) return;
-  $('detailTitle').textContent = `Session ${when(s.at)}`;
-  const paid = $('detailPayout');
-  paid.hidden = !s.payoutNote;
-  paid.textContent = s.payoutNote ? `Pay table note: ${s.payoutNote}` : '';
-  const photo = photos.find((p) => p.id === s.id);
-  const img = $('photoImg');
-  img.hidden = !photo;
-  if (photo) img.src = photo.data; else img.removeAttribute('src');
-  const list = sessionEntries(entries, s.id);
-  const ol = $('entries');
-  ol.replaceChildren(...list.map((e) => entryEl(e, s.unit)));
-  $('entriesEmpty').hidden = list.length > 0;
-  $('deleteSession').disabled = false;
-}
-
-function renderSessions() {
-  const ol = $('sessions');
-  ol.replaceChildren();
-  const rows = [...sessions].sort((a, b) => b.at - a.at);
-  $('sessionsEmpty').hidden = rows.length > 0;
-  const cur = shown();
-  for (const s of rows.slice(0, 50)) {
-    const t = liveTotals(s, Date.now());
-    const li = document.createElement('li');
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'pick';
-    b.setAttribute('aria-pressed', String(!!cur && cur.id === s.id));
-    const a = document.createElement('span');
-    a.textContent = `${when(s.at)}${s.endedAt ? '' : ' (in progress)'}`;
-    const m = document.createElement('span');
-    m.className = 'muted';
-    m.textContent = `${t.hands} hands, in ${money(t.moneyIn)}${t.moneyOut === null ? '' : `, out ${money(t.moneyOut)}`}`;
-    const n = document.createElement('span');
-    n.className = 'net';
-    n.textContent = t.net === null ? '' : signed(t.net);
-    b.append(a, m, n);
-    b.addEventListener('click', () => commit(() => { viewId = s.id; }));
-    li.append(b);
-    ol.append(li);
-  }
-}
-
-function renderTotals() {
+function renderHistory() {
   const a = allTime(sessions, entries);
   const dl = $('totals');
   dl.replaceChildren();
@@ -309,6 +283,59 @@ function renderTotals() {
   fact(dl, 'Net', a.ended ? signed(a.net) : 'n/a');
   fact(dl, 'Hands logged', a.logged.toLocaleString());
   fact(dl, 'Held right', a.judged ? `${Math.round((100 * a.optimal) / a.judged)}% of ${a.judged}` : 'n/a');
+
+  const ol = $('sessions');
+  ol.replaceChildren();
+  const rows = [...sessions].sort((x, y) => y.at - x.at);
+  $('sessionsEmpty').hidden = rows.length > 0;
+  const cur = shown();
+  for (const s of rows.slice(0, 50)) {
+    const t = liveTotals(s, Date.now());
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pick';
+    b.setAttribute('aria-pressed', String(!!cur && cur.id === s.id));
+    const x = document.createElement('span');
+    x.textContent = `${when(s.at)}${s.endedAt ? '' : ' (in progress)'}`;
+    const m = document.createElement('span');
+    m.className = 'muted';
+    m.textContent = `${t.hands} hands`;
+    const n = document.createElement('span');
+    n.className = 'net';
+    n.textContent = t.net === null ? '' : signed(t.net);
+    b.append(x, m, n);
+    b.addEventListener('click', () => commit(() => { viewId = s.id; }));
+    li.append(b);
+    ol.append(li);
+  }
+
+  const s = cur;
+  $('detail').hidden = !s;
+  if (!s) return;
+  const t = liveTotals(s, Date.now());
+  $('detailTitle').textContent = `Session ${when(s.at)}`;
+  const f = $('detailFacts');
+  f.replaceChildren();
+  fact(f, 'Hands', String(t.hands));
+  fact(f, 'Length', length(t.ms));
+  fact(f, 'Money in', money(t.moneyIn));
+  fact(f, 'Money out', t.moneyOut === null ? 'n/a' : money(t.moneyOut));
+  fact(f, 'Net', t.net === null ? 'n/a' : signed(t.net));
+  fact(f, 'Coin value', unitName(s.unit));
+  const where = $('detailWhere');
+  where.hidden = !s.note;
+  where.textContent = s.note ? `Where: ${s.note}` : '';
+  const paid = $('detailPayout');
+  paid.hidden = !s.payoutNote;
+  paid.textContent = s.payoutNote ? `Pay table note: ${s.payoutNote}` : '';
+  const photo = photos.find((p) => p.id === s.id);
+  const img = $('photoImg');
+  img.hidden = !photo;
+  if (photo) img.src = photo.data; else img.removeAttribute('src');
+  const list = sessionEntries(entries, s.id);
+  $('entries').replaceChildren(...list.map((e) => entryEl(e, s.unit)));
+  $('entriesEmpty').hidden = list.length > 0;
 }
 
 const DAY = 86400000;
@@ -327,13 +354,13 @@ function renderBackup() {
   $('lastBackup').textContent = Number.isFinite(at) ? `Last backup: ${new Date(at).toLocaleString()} (${ago(at)})` : 'Last backup: never';
   const stale = !Number.isFinite(at) || Date.now() - at > 7 * DAY;
   const snoozed = Number(ls.get('remindAfter')) > Date.now();
-  $('banner').hidden = !(sessions.length > 0 && stale && !snoozed);
-  $('bannerText').textContent = Number.isFinite(at) ? `Last backup: ${ago(at)}. Export now.` : 'Last backup: never. Export now.';
-  if (saveBroken) $('liveMsg').textContent = 'Saving is off in this browser. Export to keep your journal.';
+  $('banner').hidden = !(sessions.length > 0 && stale && !snoozed && tab !== 'backup');
+  $('bannerText').textContent = Number.isFinite(at) ? `Last backup: ${ago(at)}.` : 'Last backup: never.';
+  if (saveBroken) $('endMsg').textContent = 'Saving is off in this browser. Export to keep your journal.';
 }
 
 function render() {
-  renderSession(); renderDraft(); renderDetail(); renderSessions(); renderTotals(); renderBackup();
+  renderTabs(); renderNow(); renderHistory(); renderBackup();
 }
 
 function say(id, text, err = false) {
@@ -344,6 +371,10 @@ function say(id, text, err = false) {
 
 // ---- actions -------------------------------------------------------------------------------
 
+for (const [id, name] of [['tabNow', 'now'], ['tabHistory', 'history'], ['tabBackup', 'backup']]) {
+  $(id).addEventListener('click', () => { tab = name; render(); });
+}
+
 $('startForm').addEventListener('submit', (ev) => {
   ev.preventDefault();
   const raw = $('startIn').value.trim();
@@ -353,7 +384,7 @@ $('startForm').addEventListener('submit', (ev) => {
   const s = startLive(Date.now(), uid(), offset(), { unit: Number($('unit').value), note: $('startNote').value, moneyIn, inId: uid() });
   ls.set('unit', String(s.unit));
   $('startIn').value = ''; $('startNote').value = '';
-  commit(() => { sessions = upsert(sessions, [s]); viewId = s.id; draft = blank(); }, { sessions: [s] });
+  commit(() => { sessions = upsert(sessions, [s]); viewId = s.id; draft = blank(); tab = 'now'; }, { sessions: [s] });
 });
 
 function change(fn) {
@@ -365,12 +396,11 @@ function change(fn) {
 $('handsUp').addEventListener('click', () => change((s, now) => setHands(s, now, s.hands + 1)));
 $('handsTen').addEventListener('click', () => change((s, now) => setHands(s, now, s.hands + 10)));
 $('handsDown').addEventListener('click', () => change((s, now) => setHands(s, now, s.hands - 1)));
-$('liveNote').addEventListener('change', () => change((s, now) => setNote(s, now, $('liveNote').value)));
 $('payoutNote').addEventListener('change', () => change((s, now) => setPayoutNote(s, now, $('payoutNote').value)));
 $('addInBtn').addEventListener('click', () => {
   const n = parseWhole($('addIn').value, 1, MAX_MONEY);
-  if (n === null) return say('liveMsg', 'Add a whole number of dollars, 1 or more.', true);
-  say('liveMsg', '');
+  if (n === null) return say('addMsg', 'Add a whole number of dollars, 1 or more.', true);
+  say('addMsg', `Added ${money(n)}.`);
   $('addIn').value = '';
   change((s, now) => addMoney(s, now, uid(), n));
 });
@@ -378,12 +408,13 @@ $('endBtn').addEventListener('click', () => {
   const cur = openLive(sessions);
   if (!cur) return;
   const out = parseWhole($('moneyOut').value, 0, MAX_MONEY);
-  if (out === null) return say('liveMsg', 'Enter the money out in whole dollars, 0 or more.', true);
+  if (out === null) return say('endMsg', 'Enter the money out in whole dollars, 0 or more.', true);
   const t = liveTotals(cur, Date.now());
   if (!confirm(`End the session with ${money(out)} out? Money in is ${money(t.moneyIn)}, so the net is ${signed(out - t.moneyIn)}.`)) return;
-  say('liveMsg', '');
+  say('endMsg', '');
   $('moneyOut').value = '';
-  change((s, now) => endLive(s, now, out));
+  const next = endLive(cur, Date.now(), out);
+  commit(() => { sessions = upsert(sessions, [next]); viewId = cur.id; tab = 'history'; draft = blank(); }, { sessions: [next] });
 });
 
 /** Shrink a photo so the journal stays small: at most 1280 px on the long side, saved as JPEG. */
@@ -405,10 +436,10 @@ async function takePhoto(input) {
   const cur = openLive(sessions);
   if (!f || !cur) return;
   let data;
-  try { data = await shrink(f); } catch { return say('liveMsg', 'That photo could not be read. Try another.', true); }
+  try { data = await shrink(f); } catch { return say('photoMsg', 'That photo could not be read. Try another.', true); }
   const p = buildPhoto(cur.id, Date.now(), data);
-  if (!p) return say('liveMsg', 'That photo is too large. Try a smaller one.', true);
-  say('liveMsg', 'Photo saved.');
+  if (!p) return say('photoMsg', 'That photo is too large. Try a smaller one.', true);
+  say('photoMsg', 'Photo saved.');
   commit(() => { photos = upsert(photos, [p]); }, { photos: [p] });
 }
 $('photoFile').addEventListener('change', () => takePhoto($('photoFile')));
@@ -416,6 +447,7 @@ $('photoPick').addEventListener('change', () => takePhoto($('photoPick')));
 $('photoRemove').addEventListener('click', () => {
   const cur = openLive(sessions);
   if (!cur || !confirm('Remove the pay table photo?')) return;
+  say('photoMsg', '');
   commit(() => { photos = photos.filter((p) => p.id !== cur.id); }, { remove: { photos: [cur.id] } });
 });
 
@@ -445,7 +477,7 @@ for (const [i, s] of SUITS.entries()) {
     draft.dealt[draft.slot] = draft.rank + 13 * i;
     draft.rank = null; draft.verdict = null;
     const next = draft.dealt.findIndex((c) => c === null);
-    if (next !== -1) draft.slot = next;
+    if (next !== -1) draft.slot = next; else draft.editing = false;
     render();
   });
   $('suits').append(b);
@@ -456,26 +488,34 @@ for (let n = MIN_BET; n <= MAX_BET; n++) {
   b.addEventListener('click', () => { bet = n; ls.set('bet', String(n)); render(); });
   $('bets').append(b);
 }
+$('modeCheck').addEventListener('click', () => { mode = 'check'; say('logMsg', ''); render(); });
+$('modeWin').addEventListener('click', () => { mode = 'win'; say('logMsg', ''); render(); });
 const resultSel = $('result');
 resultSel.append(new Option('No result yet', ''));
 for (const h of HANDS) resultSel.append(new Option(h.name, h.key));
 resultSel.addEventListener('change', render);
 $('handWon').addEventListener('input', render);
 $('check').addEventListener('click', () => { draft.verdict = judgeHold(draft.dealt, draft.held); render(); });
-$('clear').addEventListener('click', () => { draft = blank(); $('result').value = ''; $('handWon').value = ''; $('handNote').value = ''; say('logMsg', ''); render(); });
+$('changeCards').addEventListener('click', () => { draft.editing = true; draft.slot = 0; draft.rank = null; draft.verdict = null; render(); });
+function clearLogger() { draft = blank(); $('result').value = ''; $('handWon').value = ''; $('handNote').value = ''; }
+$('clear').addEventListener('click', () => { clearLogger(); say('logMsg', ''); render(); });
 $('save').addEventListener('click', () => {
   const cur = openLive(sessions);
   if (!cur) return;
-  const full = draft.dealt.every((c) => c !== null);
-  const rawWon = $('handWon').value.trim();
-  const won = rawWon === '' ? null : parseWhole(rawWon, 0, MAX_COINS);
-  if (rawWon !== '' && won === null) return say('logMsg', `Coins paid is a whole number, 0 to ${MAX_COINS.toLocaleString()}.`, true);
-  const e = buildEntry({ sessionId: cur.id, now: Date.now(), id: uid(), offset: offset(), bet,
-    dealt: full ? draft.dealt : null, held: full && draft.verdict ? draft.held : null,
-    rank: $('result').value || null, won, note: $('handNote').value });
-  if (!e) return say('logMsg', 'Enter the dealt cards, a result or the coins paid first.', true);
+  let input;
+  if (mode === 'check') {
+    if (!draft.dealt.every((c) => c !== null)) return say('logMsg', 'Enter all five dealt cards first.', true);
+    input = { dealt: draft.dealt, held: draft.verdict ? draft.held : null };
+  } else {
+    const rawWon = $('handWon').value.trim();
+    const won = rawWon === '' ? null : parseWhole(rawWon, 0, MAX_COINS);
+    if (rawWon !== '' && won === null) return say('logMsg', `Coins paid is a whole number, 0 to ${MAX_COINS.toLocaleString()}.`, true);
+    input = { rank: $('result').value || null, won };
+  }
+  const e = buildEntry({ sessionId: cur.id, now: Date.now(), id: uid(), offset: offset(), bet, note: $('handNote').value, ...input });
+  if (!e) return say('logMsg', mode === 'check' ? 'Enter all five dealt cards first.' : 'Enter a result or the coins paid first.', true);
   say('logMsg', 'Hand saved.');
-  commit(() => { entries = upsert(entries, [e]); viewId = cur.id; draft = blank(); $('result').value = ''; $('handWon').value = ''; $('handNote').value = ''; }, { entries: [e] });
+  commit(() => { entries = upsert(entries, [e]); viewId = cur.id; clearLogger(); }, { entries: [e] });
 });
 
 // ---- backup --------------------------------------------------------------------------------

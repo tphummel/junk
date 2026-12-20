@@ -55,7 +55,7 @@
     .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
     .grow { flex: 1; }
     .field { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
-    .field > span:first-child { min-width: 7rem; color: var(--muted); }
+    .field > span:first-child, .field > label > span { min-width: 7rem; color: var(--muted); display: inline-block; }
     .seg { display: inline-flex; border: 1px solid var(--support); border-radius: 0.6rem; overflow: hidden; }
     .seg button { border: 0; border-radius: 0; background: transparent; min-width: 2.75rem; padding: 0.55rem 0.7rem; }
     .seg button[aria-pressed=true] { background: var(--primary); color: var(--bg); font-weight: 700; }
@@ -66,6 +66,14 @@
     dl.facts dd { margin: 0; font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
     #handsPlayed { font-size: 2.4rem; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 4rem; text-align: center; }
     #photoImg { display: block; max-width: 100%; max-height: 28rem; border: 1px solid var(--line); border-radius: 0.4rem; margin: 0.5rem 0; }
+    #photoThumb { display: block; max-width: 100%; max-height: 10rem; border: 1px solid var(--line); border-radius: 0.4rem; margin: 0.5rem 0; }
+    .tabs { display: flex; width: 100%; margin: 0.75rem 0 0; }
+    .tabs button { flex: 1; }
+    #liveSummary { margin: 0.75rem 0 0.5rem; font-variant-numeric: tabular-nums; }
+    details.fold { border-top: 1px solid var(--line); margin-top: 0.75rem; }
+    details.fold > summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; color: var(--primary); }
+    section.block { border-top: 1px solid var(--line); margin-top: 0.75rem; padding-top: 0.25rem; }
+    section.block h2, #viewHistory h2 { margin: 1rem 0 0.25rem; }
 
     .cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; margin: 0.5rem 0; }
     .card { aspect-ratio: 5 / 7; width: 100%; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -93,8 +101,9 @@
     .entry .lbl { color: var(--muted); }
     .entry button { min-height: 2.25rem; padding: 0.25rem 0.7rem; margin-top: 0.35rem; }
 
-    .banner { border-left: 4px solid var(--accent); padding: 0.5rem 0.75rem; margin: 1rem 0; background: var(--surface); }
-    .banner p { margin: 0 0 0.5rem; }
+    .banner { border-left: 4px solid var(--accent); padding: 0.4rem 0.75rem; margin: 0.75rem 0; background: var(--surface); display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
+    .banner p { margin: 0; }
+    .banner button { min-height: 2.25rem; padding: 0.25rem 0.7rem; }
     .msg { min-height: 1.5rem; margin: 0.5rem 0 0; }
     .msg.err { color: var(--accent); font-weight: 600; }
     small#version { display: block; margin-top: 2.5rem; color: var(--muted); }
@@ -108,8 +117,13 @@
 <main class="wrap">
   <header>
     <h1>Live play journal <span aria-hidden="true">🃏</span></h1>
-    <p class="sub"><a href="/video-poker/">Practice game</a></p>
   </header>
+
+  <div class="seg tabs" role="group" aria-label="View">
+    <button id="tabNow" type="button" aria-pressed="true">Start</button>
+    <button id="tabHistory" type="button" aria-pressed="false">History</button>
+    <button id="tabBackup" type="button" aria-pressed="false">Backup</button>
+  </div>
 
   <div id="banner" class="banner" hidden>
     <p id="bannerText"></p>
@@ -119,104 +133,143 @@
     </div>
   </div>
 
-  <h2>Session</h2>
-  <form id="startForm">
-    <div class="field"><label for="unit"><span>Coin value</span></label>
-      <select id="unit"></select></div>
-    <div class="field"><label for="startIn"><span>Money in</span></label>
-      <input id="startIn" type="number" inputmode="numeric" min="0" step="1" placeholder="0"></div>
-    <div class="field"><label for="startNote"><span>Note</span></label>
-      <input id="startNote" type="text" maxlength="200" autocomplete="off"></div>
-    <button id="start" class="main" type="submit">Start session</button>
-    <p id="startMsg" class="msg" role="status"></p>
-  </form>
+  <div id="viewNow">
+    <form id="startForm">
+      <div class="field"><label for="unit"><span>Coin value</span></label>
+        <select id="unit"></select></div>
+      <div class="field"><label for="startIn"><span>Money in</span></label>
+        <input id="startIn" type="number" inputmode="numeric" min="0" step="1" placeholder="0"></div>
+      <div class="field"><label for="startNote"><span>Where</span></label>
+        <input id="startNote" type="text" maxlength="200" autocomplete="off"></div>
+      <button id="start" class="main" type="submit">Start session</button>
+      <p id="startMsg" class="msg" role="status"></p>
+    </form>
 
-  <div id="live" hidden>
-    <dl class="facts" id="liveFacts"></dl>
+    <div id="live" hidden>
+      <p id="liveSummary"></p>
+      <div class="row">
+        <button id="handsDown" type="button" aria-label="One fewer hand">−1</button>
+        <output id="handsPlayed" aria-label="Hands played">0</output>
+        <button id="handsUp" class="main" type="button" aria-label="One more hand">+1 hand</button>
+        <button id="handsTen" type="button" aria-label="Ten more hands">+10</button>
+      </div>
+
+      <details id="addBox" class="fold">
+        <summary>Add money in</summary>
+        <div class="field"><label for="addIn"><span>Amount</span></label>
+          <input id="addIn" type="number" inputmode="numeric" min="1" step="1">
+          <button id="addInBtn" type="button">Add</button></div>
+        <p id="addMsg" class="msg" role="status"></p>
+      </details>
+
+      <details id="logBox" class="fold">
+        <summary>Log a hand</summary>
+        <div class="row">
+          <span class="muted" id="betLabel">Bet</span>
+          <div class="seg" role="group" aria-labelledby="betLabel" id="bets"></div>
+        </div>
+        <div class="row" style="margin-top:0.5rem">
+          <div class="seg" role="group" aria-label="Kind of hand">
+            <button id="modeCheck" type="button" aria-pressed="true">Check a hold</button>
+            <button id="modeWin" type="button" aria-pressed="false">Record a win</button>
+          </div>
+        </div>
+        <div id="checkPane">
+          <p class="muted" id="dealtLabel">Dealt</p>
+          <div class="cards" id="cardRow" role="group" aria-labelledby="dealtLabel"></div>
+          <div id="picker">
+            <div class="pad" id="ranks" role="group" aria-label="Rank"></div>
+            <div class="pad suits" id="suits" role="group" aria-label="Suit"></div>
+          </div>
+          <div class="row">
+            <button id="check" type="button">Check hold</button>
+            <button id="changeCards" type="button" hidden>Change cards</button>
+          </div>
+          <p id="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div id="winPane" hidden>
+          <div class="field"><label for="result"><span>Result</span></label>
+            <select id="result"></select></div>
+          <div class="field"><label for="handWon"><span>Coins paid</span></label>
+            <input id="handWon" type="number" inputmode="numeric" min="0" step="1"></div>
+        </div>
+        <div class="field"><label for="handNote"><span>Note</span></label>
+          <input id="handNote" type="text" maxlength="200" autocomplete="off"></div>
+        <div class="row">
+          <button id="save" class="main" type="button">Save hand</button>
+          <button id="clear" type="button">Clear</button>
+        </div>
+        <p id="logMsg" class="msg" role="status"></p>
+      </details>
+
+      <section class="block" aria-labelledby="ptTitle">
+        <h2 id="ptTitle">Pay table</h2>
+        <img id="photoThumb" alt="Pay table photo" hidden>
+        <div class="row">
+          <input id="photoFile" type="file" accept="image/*" capture="environment" hidden>
+          <input id="photoPick" type="file" accept="image/*" hidden>
+          <button id="photoBtn" type="button">Take photo</button>
+          <button id="photoLib" type="button">Choose photo</button>
+          <button id="photoRemove" type="button" hidden>Remove photo</button>
+        </div>
+        <div class="field"><label for="payoutNote"><span>Pay table note</span></label>
+          <input id="payoutNote" type="text" maxlength="500" autocomplete="off"></div>
+        <p id="photoMsg" class="msg" role="status"></p>
+      </section>
+
+      <section class="block" aria-labelledby="coTitle">
+        <h2 id="coTitle">Cash out</h2>
+        <div class="field"><label for="moneyOut"><span>Money out</span></label>
+          <input id="moneyOut" type="number" inputmode="numeric" min="0" step="1">
+          <button id="endBtn" type="button">End session</button></div>
+        <p id="endMsg" class="msg" role="status"></p>
+      </section>
+
+      <section class="block" aria-labelledby="lhTitle">
+        <h2 id="lhTitle">Hands logged</h2>
+        <ol id="liveEntries" class="list"></ol>
+        <p id="liveEntriesEmpty" class="muted">No hands logged.</p>
+      </section>
+    </div>
+  </div>
+
+  <div id="viewHistory" hidden>
+    <h2>All time</h2>
+    <dl class="facts" id="totals"></dl>
+
+    <h2>Sessions</h2>
+    <ol id="sessions" class="list"></ol>
+    <p id="sessionsEmpty" class="muted">No sessions yet.</p>
+
+    <div id="detail" hidden>
+      <h2 id="detailTitle">Session</h2>
+      <dl class="facts" id="detailFacts"></dl>
+      <p id="detailWhere" hidden></p>
+      <p id="detailPayout" hidden></p>
+      <img id="photoImg" alt="Pay table photo" hidden>
+      <ol id="entries" class="list"></ol>
+      <p id="entriesEmpty" class="muted">No hands logged.</p>
+      <button id="deleteSession" type="button">Delete session</button>
+    </div>
+  </div>
+
+  <div id="viewBackup" hidden>
+    <h2>Backup</h2>
+    <p class="muted" id="lastBackup"></p>
     <div class="row">
-      <button id="handsDown" type="button" aria-label="One fewer hand">−1</button>
-      <output id="handsPlayed" aria-label="Hands played">0</output>
-      <button id="handsUp" class="main" type="button" aria-label="One more hand">+1 hand</button>
-      <button id="handsTen" type="button" aria-label="Ten more hands">+10</button>
+      <button id="export" type="button">Export</button>
     </div>
-    <div class="field"><label for="addIn"><span>Add money in</span></label>
-      <input id="addIn" type="number" inputmode="numeric" min="1" step="1">
-      <button id="addInBtn" type="button">Add</button></div>
-    <div class="field"><label for="liveNote"><span>Note</span></label>
-      <input id="liveNote" type="text" maxlength="200" autocomplete="off"></div>
-    <div class="field"><span>Pay table</span>
-      <input id="photoFile" type="file" accept="image/*" capture="environment" hidden>
-      <input id="photoPick" type="file" accept="image/*" hidden>
-      <button id="photoBtn" type="button">Take photo</button>
-      <button id="photoLib" type="button">Choose photo</button>
-      <button id="photoRemove" type="button" hidden>Remove photo</button></div>
-    <div class="field"><label for="payoutNote"><span>Pay table note</span></label>
-      <input id="payoutNote" type="text" maxlength="500" autocomplete="off"></div>
-    <div class="field"><label for="moneyOut"><span>Money out</span></label>
-      <input id="moneyOut" type="number" inputmode="numeric" min="0" step="1">
-      <button id="endBtn" type="button">End session</button></div>
-    <p id="liveMsg" class="msg" role="status"></p>
-  </div>
-
-  <div id="logger" hidden>
-    <h2>Log a hand</h2>
+    <p class="muted">The journal and photos stay on this device. Export to move them to another one.</p>
     <div class="row">
-      <span class="muted" id="betLabel">Bet</span>
-      <div class="seg" role="group" aria-labelledby="betLabel" id="bets"></div>
+      <input id="file" type="file" accept="application/json,.json" aria-label="Backup file">
+      <button id="merge" type="button">Merge</button>
+      <button id="replace" type="button">Replace</button>
     </div>
-    <p class="muted" id="dealtLabel">Dealt</p>
-    <div class="cards" id="dealt" role="group" aria-labelledby="dealtLabel"></div>
-    <div class="pad" id="ranks" role="group" aria-label="Rank"></div>
-    <div class="pad suits" id="suits" role="group" aria-label="Suit"></div>
-    <div id="holdBox" hidden>
-      <p class="muted" id="holdLabel">Held</p>
-      <div class="cards" id="held" role="group" aria-labelledby="holdLabel"></div>
-      <button id="check" type="button">Check hold</button>
-      <p id="verdict" role="status" aria-live="polite"></p>
-    </div>
-    <div class="field"><label for="result"><span>Result</span></label>
-      <select id="result"></select></div>
-    <div class="field"><label for="handWon"><span>Coins paid</span></label>
-      <input id="handWon" type="number" inputmode="numeric" min="0" step="1"></div>
-    <div class="field"><label for="handNote"><span>Note</span></label>
-      <input id="handNote" type="text" maxlength="200" autocomplete="off"></div>
-    <div class="row">
-      <button id="save" class="main" type="button">Save hand</button>
-      <button id="clear" type="button">Clear</button>
-    </div>
-    <p id="logMsg" class="msg" role="status"></p>
+    <p id="importMsg" class="msg" role="status"></p>
   </div>
 
-  <div id="detail" hidden>
-    <h2 id="detailTitle">Logged hands</h2>
-    <p id="detailPayout" hidden></p>
-    <img id="photoImg" alt="Pay table photo" hidden>
-    <ol id="entries" class="list"></ol>
-    <p id="entriesEmpty" class="muted">No hands logged.</p>
-    <button id="deleteSession" type="button">Delete session</button>
-  </div>
-
-  <h2>Sessions</h2>
-  <ol id="sessions" class="list"></ol>
-  <p id="sessionsEmpty" class="muted">No sessions yet. Start one above.</p>
-
-  <h2>All time</h2>
-  <dl class="facts" id="totals"></dl>
-
-  <h2>Backup</h2>
-  <p class="muted" id="lastBackup"></p>
-  <div class="row">
-    <button id="export" type="button">Export</button>
-  </div>
-  <p class="muted">The journal and photos stay on this device. Export to move them to another one.</p>
-  <div class="row">
-    <input id="file" type="file" accept="application/json,.json" aria-label="Backup file">
-    <button id="merge" type="button">Merge</button>
-    <button id="replace" type="button">Replace</button>
-  </div>
-  <p id="importMsg" class="msg" role="status"></p>
-
-  <small id="version">2026-12-20T06:59:44Z</small>
+  <p class="sub"><a href="/video-poker/">Practice game</a></p>
+  <small id="version">2026-12-20T07:05:19Z</small>
 </main>
 <script type="module" src="/video-poker/journal/app.js"></script>
 <script>
