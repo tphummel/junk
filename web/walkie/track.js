@@ -18,10 +18,33 @@ export function distanceBetween(a, b) {
   return 2 * EARTH * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** Total meters along a track. @param {Point[]} track */
+/** Fixes further apart in time than this are a gap: tracking was interrupted (phone locked, app in the background, no signal). */
+export const GAP_MS = 5000;
+
+/** Index where each unbroken stretch of the track begins; the first is 0. @param {Point[]} track */
+export function segmentStarts(track) {
+  const starts = track.length ? [0] : [];
+  for (let i = 1; i < track.length; i++) if (track[i][0] - track[i - 1][0] > GAP_MS) starts.push(i);
+  return starts;
+}
+
+/** The track as unbroken stretches. @param {Point[]} track */
+export function segments(track) {
+  const starts = segmentStarts(track);
+  return starts.map((from, i) => track.slice(from, starts[i + 1] ?? track.length));
+}
+
+/** Milliseconds the track was interrupted for in total. @param {Point[]} track */
+export function gapTime(track) {
+  let sum = 0;
+  for (let i = 1; i < track.length; i++) if (track[i][0] - track[i - 1][0] > GAP_MS) sum += track[i][0] - track[i - 1][0];
+  return sum;
+}
+
+/** Total meters along a track. Gaps add nothing, since nothing says how the walker got across them. @param {Point[]} track */
 export function trackDistance(track) {
   let sum = 0;
-  for (let i = 1; i < track.length; i++) sum += distanceBetween(track[i - 1], track[i]);
+  for (let i = 1; i < track.length; i++) if (track[i][0] - track[i - 1][0] <= GAP_MS) sum += distanceBetween(track[i - 1], track[i]);
   return sum;
 }
 
@@ -42,7 +65,10 @@ export function elevationGain(track) {
 export function walkStats(w) {
   const duration = Math.max(0, w.endedAt - w.startedAt);
   const distance = trackDistance(w.track);
-  return { duration, distance, points: w.track.length, gain: elevationGain(w.track), secondsPerMeter: distance > 0 ? duration / 1000 / distance : null };
+  const gapMs = gapTime(w.track);
+  const gaps = Math.max(0, segmentStarts(w.track).length - 1);
+  // Pace counts only the time that was tracked, since the distance leaves the gaps out.
+  return { duration, distance, points: w.track.length, gain: elevationGain(w.track), gaps, gapMs, secondsPerMeter: distance > 0 ? Math.max(0, duration - gapMs) / 1000 / distance : null };
 }
 
 /** "Morning walk" and so on, from the local hour where the walk started. @param {number} startedAt @param {number} offset minutes east of UTC */
@@ -159,10 +185,14 @@ export function toGeoJSON(walks, device) {
   const features = exportable(walks).map((w) => {
     const s = walkStats(w);
     const withAlt = w.track.every((p) => p[3] !== null);
-    const coordinates = w.track.map((p) => (withAlt ? [p[2], p[1], p[3]] : [p[2], p[1]]));
+    const coord = (/** @type {Point} */ p) => (withAlt ? [p[2], p[1], p[3]] : [p[2], p[1]]);
+    // After a gap the track becomes a MultiLineString, one line per stretch; a stretch of one fix is doubled to stay a valid line.
+    const parts = segments(w.track).map((seg) => (seg.length === 1 ? [seg[0], seg[0]] : seg));
+    const multi = parts.length > 1;
+    const shape = (/** @type {(p: Point) => any} */ f) => (multi ? parts.map((seg) => seg.map(f)) : w.track.map(f));
     /** @type {Record<string, any>} */
-    const coordinateProperties = { times: w.track.map((p) => iso(w, p)) };
-    if (w.track.some((p) => p[4] !== null)) coordinateProperties.accuracies = w.track.map((p) => p[4]);
+    const coordinateProperties = { times: shape((p) => iso(w, p)) };
+    if (w.track.some((p) => p[4] !== null)) coordinateProperties.accuracies = shape((p) => p[4]);
     return {
       type: 'Feature',
       id: w.id,
@@ -176,7 +206,8 @@ export function toGeoJSON(walks, device) {
         ...(w.deviceId ? { deviceId: w.deviceId } : {}),
         coordinateProperties,
       },
-      geometry: coordinates.length === 1 ? { type: 'Point', coordinates: coordinates[0] } : { type: 'LineString', coordinates },
+      geometry: multi ? { type: 'MultiLineString', coordinates: parts.map((seg) => seg.map(coord)) }
+        : w.track.length === 1 ? { type: 'Point', coordinates: coord(w.track[0]) } : { type: 'LineString', coordinates: w.track.map(coord) },
     };
   });
   return { type: 'FeatureCollection', ...(device ? { device } : {}), features };
@@ -186,8 +217,11 @@ export function toGeoJSON(walks, device) {
 export function toGPX(walks) {
   const list = exportable(walks);
   const trks = list.map((w) => {
-    const pts = w.track.map((p) => `      <trkpt lat="${p[1]}" lon="${p[2]}">${p[3] !== null ? `<ele>${p[3]}</ele>` : ''}<time>${iso(w, p)}</time></trkpt>`).join('\n');
-    return `  <trk>\n    <name>${xml(w.name)}</name>\n    <trkseg>\n${pts}\n    </trkseg>\n  </trk>`;
+    const segs = segments(w.track).map((seg) => {
+      const pts = seg.map((p) => `      <trkpt lat="${p[1]}" lon="${p[2]}">${p[3] !== null ? `<ele>${p[3]}</ele>` : ''}<time>${iso(w, p)}</time></trkpt>`).join('\n');
+      return `    <trkseg>\n${pts}\n    </trkseg>`;
+    }).join('\n');
+    return `  <trk>\n    <name>${xml(w.name)}</name>\n${segs}\n  </trk>`;
   });
   const time = list.length ? `<time>${isoAt(Math.min(...list.map((w) => w.startedAt)))}</time>` : '';
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Walkie" xmlns="http://www.topografix.com/GPX/1/1">\n  <metadata><name>Walkie</name>${time}</metadata>\n${trks.join('\n')}\n</gpx>\n`;
@@ -197,9 +231,13 @@ export function toGPX(walks) {
 export function toKML(walks) {
   const marks = exportable(walks).map((w) => {
     const s = walkStats(w);
-    const whens = w.track.map((p) => `        <when>${iso(w, p)}</when>`).join('\n');
-    const coords = w.track.map((p) => `        <gx:coord>${p[2]} ${p[1]} ${p[3] ?? 0}</gx:coord>`).join('\n');
-    return `    <Placemark>\n      <name>${xml(w.name)}</name>\n      <description>${xml(`${Math.round(s.distance)} m in ${Math.round(s.duration / 1000)} s`)}</description>\n      <TimeSpan><begin>${isoAt(w.startedAt)}</begin><end>${isoAt(w.endedAt)}</end></TimeSpan>\n      <gx:Track>\n${whens}\n${coords}\n      </gx:Track>\n    </Placemark>`;
+    const tracks = segments(w.track).map((seg) => {
+      const whens = seg.map((p) => `        <when>${iso(w, p)}</when>`).join('\n');
+      const coords = seg.map((p) => `        <gx:coord>${p[2]} ${p[1]} ${p[3] ?? 0}</gx:coord>`).join('\n');
+      return `      <gx:Track>\n${whens}\n${coords}\n      </gx:Track>`;
+    });
+    const geometry = tracks.length > 1 ? `      <gx:MultiTrack>\n${tracks.join('\n')}\n      </gx:MultiTrack>` : tracks[0];
+    return `    <Placemark>\n      <name>${xml(w.name)}</name>\n      <description>${xml(`${Math.round(s.distance)} m in ${Math.round(s.duration / 1000)} s`)}</description>\n      <TimeSpan><begin>${isoAt(w.startedAt)}</begin><end>${isoAt(w.endedAt)}</end></TimeSpan>\n${geometry}\n    </Placemark>`;
   });
   return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">\n  <Document>\n    <name>Walkie</name>\n${marks.join('\n')}\n  </Document>\n</kml>\n`;
 }
@@ -209,11 +247,14 @@ export function toTCX(walks) {
   const acts = exportable(walks).map((w) => {
     const s = walkStats(w);
     let run = 0;
-    const pts = w.track.map((p, i) => {
-      if (i > 0) run += distanceBetween(w.track[i - 1], p);
-      return `            <Trackpoint><Time>${iso(w, p)}</Time><Position><LatitudeDegrees>${p[1]}</LatitudeDegrees><LongitudeDegrees>${p[2]}</LongitudeDegrees></Position>${p[3] !== null ? `<AltitudeMeters>${p[3]}</AltitudeMeters>` : ''}<DistanceMeters>${round(run, 1)}</DistanceMeters></Trackpoint>`;
+    const pts = segments(w.track).map((seg) => {
+      const rows = seg.map((p, i) => {
+        if (i > 0) run += distanceBetween(seg[i - 1], p);
+        return `            <Trackpoint><Time>${iso(w, p)}</Time><Position><LatitudeDegrees>${p[1]}</LatitudeDegrees><LongitudeDegrees>${p[2]}</LongitudeDegrees></Position>${p[3] !== null ? `<AltitudeMeters>${p[3]}</AltitudeMeters>` : ''}<DistanceMeters>${round(run, 1)}</DistanceMeters></Trackpoint>`;
+      }).join('\n');
+      return `        <Track>\n${rows}\n        </Track>`;
     }).join('\n');
-    return `    <Activity Sport="Other">\n      <Id>${isoAt(w.startedAt)}</Id>\n      <Lap StartTime="${isoAt(w.startedAt)}">\n        <TotalTimeSeconds>${Math.round(s.duration / 1000)}</TotalTimeSeconds>\n        <DistanceMeters>${round(s.distance, 1)}</DistanceMeters>\n        <Calories>0</Calories>\n        <Intensity>Active</Intensity>\n        <TriggerMethod>Manual</TriggerMethod>\n        <Track>\n${pts}\n        </Track>\n      </Lap>\n      <Notes>${xml(w.name)}</Notes>\n    </Activity>`;
+    return `    <Activity Sport="Other">\n      <Id>${isoAt(w.startedAt)}</Id>\n      <Lap StartTime="${isoAt(w.startedAt)}">\n        <TotalTimeSeconds>${Math.round(s.duration / 1000)}</TotalTimeSeconds>\n        <DistanceMeters>${round(s.distance, 1)}</DistanceMeters>\n        <Calories>0</Calories>\n        <Intensity>Active</Intensity>\n        <TriggerMethod>Manual</TriggerMethod>\n${pts}\n      </Lap>\n      <Notes>${xml(w.name)}</Notes>\n    </Activity>`;
   });
   return `<?xml version="1.0" encoding="UTF-8"?>\n<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">\n  <Activities>\n${acts.join('\n')}\n  </Activities>\n</TrainingCenterDatabase>\n`;
 }
@@ -223,9 +264,11 @@ const csv = (v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
 /** @param {Walk[]} walks */
 export function toCSV(walks) {
-  const rows = ['walk_id,walk_name,time,elapsed_seconds,latitude,longitude,altitude_meters,accuracy_meters'];
+  const rows = ['walk_id,walk_name,time,elapsed_seconds,latitude,longitude,altitude_meters,accuracy_meters,segment'];
   for (const w of exportable(walks)) {
-    for (const p of w.track) rows.push([csv(w.id), csv(w.name), iso(w, p), round(p[0] / 1000, 3), p[1], p[2], p[3] ?? '', p[4] ?? ''].join(','));
+    segments(w.track).forEach((seg, n) => {
+      for (const p of seg) rows.push([csv(w.id), csv(w.name), iso(w, p), round(p[0] / 1000, 3), p[1], p[2], p[3] ?? '', p[4] ?? '', n + 1].join(','));
+    });
   }
   return rows.join('\n') + '\n';
 }

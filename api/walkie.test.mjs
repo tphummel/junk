@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  cleanPoint, defaultName, distanceBetween, elevationGain, exportable, fitTrack, formatClock, formatDistance, formatPace, scaleBar, toCSV, toGeoJSON, toGPX,
-  toKML, toTCX, trackDistance, walkStats,
+  cleanPoint, defaultName, distanceBetween, elevationGain, exportable, fitTrack, formatClock, formatDistance, formatPace, gapTime, scaleBar, segmentStarts,
+  segments, toCSV, toGeoJSON, toGPX, toKML, toTCX, trackDistance, walkStats,
 } from "../web/walkie/track.js";
 
 const T0 = Date.UTC(2026, 11, 20, 14, 0, 0);
@@ -95,7 +95,43 @@ test("GPX, KML, TCX and CSV carry every point and escape names", () => {
   assert.ok(tcx.includes("<TotalTimeSeconds>3</TotalTimeSeconds>"));
   const rows = toCSV([walk]).trim().split("\n");
   assert.equal(rows.length, 5);
-  assert.equal(rows[1], 'w1,Lunch <loop> & back,2026-12-20T14:00:00.000Z,0,40,-75,10,5');
+  assert.equal(rows[1], 'w1,Lunch <loop> & back,2026-12-20T14:00:00.000Z,0,40,-75,10,5,1');
   assert.ok(toCSV([{ ...walk, name: 'a,"b"' }]).includes('"a,""b"""'));
   for (const text of [gpx, kml, tcx]) assert.ok(text.startsWith('<?xml version="1.0"'));
+});
+
+// A walk with the phone locked for a minute in the middle: two stretches of two fixes, 60 s apart.
+/** @type {import("../web/walkie/track.js").Walk} */
+const gappy = {
+  ...walk, id: "g1", endedAt: T0 + 63000,
+  track: [[0, 40.0, -75.0, 10, 5], [1000, 40.0005, -75.0, 12, 5], [61000, 40.01, -75.0, 12, 5], [62000, 40.0105, -75.0, 12, 5]],
+};
+
+test("gaps: found from the time between fixes, left out of distance, and out of pace", () => {
+  assert.deepEqual(segmentStarts(gappy.track), [0, 2]);
+  assert.deepEqual(segmentStarts([]), []);
+  assert.deepEqual(segments(gappy.track).map((s) => s.length), [2, 2]);
+  assert.equal(gapTime(gappy.track), 60000);
+  assert.equal(segmentStarts(walk.track).length, 1, "fixes one second apart are not a gap");
+  const s = walkStats(gappy);
+  assert.equal(s.gaps, 1);
+  assert.equal(s.gapMs, 60000);
+  assert.ok(Math.abs(s.distance - 111.2) < 1, "only the two short stretches count, not the 1.1 km between them");
+  assert.ok(Math.abs((s.secondsPerMeter ?? 0) * s.distance - 3) < 0.01, "pace uses the 3 s that were tracked");
+});
+
+test("gaps split the track in every export format", () => {
+  const g = toGeoJSON([gappy]).features[0];
+  assert.equal(g.geometry.type, "MultiLineString");
+  assert.equal(g.geometry.coordinates.length, 2);
+  assert.equal(g.properties.coordinateProperties.times.length, 2, "times follow the same nesting");
+  assert.equal(toGeoJSON([{ ...gappy, track: [gappy.track[0], gappy.track[2], gappy.track[3]] }]).features[0].geometry.coordinates[0].length, 2, "a lone fix is doubled so the line stays valid");
+  assert.equal(toGPX([gappy]).match(/<trkseg>/g)?.length, 2);
+  assert.equal(toKML([gappy]).match(/<gx:Track>/g)?.length, 2);
+  assert.ok(toKML([gappy]).includes("<gx:MultiTrack>"));
+  assert.equal(toKML([walk]).includes("MultiTrack"), false);
+  const tcx = toTCX([gappy]);
+  assert.equal(tcx.match(/<Track>/g)?.length, 2);
+  assert.ok(!tcx.includes("<DistanceMeters>1112"), "TCX distance does not count the gap");
+  assert.deepEqual(toCSV([gappy]).trim().split("\n").slice(1).map((r) => r.split(",").pop()), ["1", "1", "2", "2"]);
 });

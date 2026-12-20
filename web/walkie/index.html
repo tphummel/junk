@@ -55,6 +55,7 @@
     .stats span { color: var(--support); font-size: .9rem; }
     .map { display: block; width: 100%; height: auto; background: var(--panel); border-radius: 8px; }
     .map .line { fill: none; stroke: var(--primary); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+    .map .gap { stroke: var(--support); stroke-width: 3; stroke-dasharray: 3 9; stroke-linecap: round; }
     .map .grid { stroke: var(--support); stroke-opacity: .3; fill: none; }
     .map .begin { fill: var(--primary); stroke: var(--bg); stroke-width: 2; }
     .map .here { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
@@ -89,7 +90,7 @@
   </div>
   <div id="banner"></div>
   <main id="panel" role="tabpanel"></main>
-  <small id="version">2026-12-20T07:16:22Z</small>
+  <small id="version">2026-12-20T07:22:30Z</small>
   <script type="module" src="/walkie/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

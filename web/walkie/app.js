@@ -1,7 +1,7 @@
 // Walkie: record a walk with a timer and a GPS track, look back at past walks, export them. Walks live in IndexedDB.
 import {
   FORMATS, MAX_ACCURACY, cleanPoint, defaultName, exportable, fitTrack, formatClock, formatDistance, formatElevation, formatPace, render as renderExport,
-  scaleBar, trackDistance, walkStats,
+  gapTime, scaleBar, segmentStarts, trackDistance, walkStats,
 } from './track.js';
 import {
   DEVICE_LABEL_MAX, backupAgo, backupDue, backupLastText, backupProblem, backupRemindAfter, cleanDeviceId, deviceBackupName, deviceInfo, deviceSlug, loadDevice,
@@ -211,7 +211,14 @@ async function stop() {
 function mapSvg(track, { message = '', live = false } = {}) {
   const W = 600, H = 400;
   const { points, metersPerUnit } = fitTrack(track, W, H);
-  const line = points.length > 1 ? `<polyline class="line" points="${points.map((p) => p.join(',')).join(' ')}"/>` : '';
+  // One line per unbroken stretch; a dashed line joins the end of one to the start of the next so the gap shows.
+  const starts = segmentStarts(track);
+  const lines = starts.map((from, i) => {
+    const seg = points.slice(from, starts[i + 1] ?? points.length);
+    const gap = i > 0 ? `<line class="gap" x1="${points[from - 1][0]}" y1="${points[from - 1][1]}" x2="${points[from][0]}" y2="${points[from][1]}"/>` : '';
+    return gap + (seg.length > 1 ? `<polyline class="line" points="${seg.map((p) => p.join(',')).join(' ')}"/>` : '');
+  }).join('');
+  const line = lines;
   const first = points[0];
   const lastPt = points[points.length - 1];
   const markers = first ? `<circle class="begin" cx="${first[0]}" cy="${first[1]}" r="7"/>${live || points.length > 1 ? `<circle class="here" cx="${lastPt[0]}" cy="${lastPt[1]}" r="7"/>` : ''}` : '';
@@ -249,7 +256,7 @@ function recordView() {
   const elapsed = Date.now() - active.startedAt;
   const d = trackDistance(active.track);
   return `<div class="timer" id="timer">${formatClock(elapsed)}</div>
-    <div class="stats"><div><b id="dist">${formatDistance(d, units())}</b><span>Distance</span></div><div><b id="pace">${formatPace(d > 0 ? elapsed / 1000 / d : null, units())}</b><span>Pace</span></div></div>
+    <div class="stats"><div><b id="dist">${formatDistance(d, units())}</b><span>Distance</span></div><div><b id="pace">${formatPace(d > 0 ? Math.max(0, elapsed - gapTime(active.track)) / 1000 / d : null, units())}</b><span>Pace</span></div></div>
     <button class="primary big" data-act="stop">Stop walk</button>
     <div id="live-map">${mapSvg(active.track, { live: true, message: active.track.length ? '' : active.locate ? 'Waiting for location' : 'Time only' })}</div>
     <p class="muted" id="geo">${esc(geoText())}</p>
@@ -262,7 +269,7 @@ function updateLive() {
   const elapsed = Date.now() - active.startedAt;
   const set = (/** @type {string} */ id, /** @type {string} */ html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
   set('dist', formatDistance(d, units()));
-  set('pace', formatPace(d > 0 ? elapsed / 1000 / d : null, units()));
+  set('pace', formatPace(d > 0 ? Math.max(0, elapsed - gapTime(active.track)) / 1000 / d : null, units()));
   set('geo', esc(geoText()));
   set('live-map', mapSvg(active.track, { live: true, message: active.track.length ? '' : active.locate ? 'Waiting for location' : 'Time only' }));
 }
@@ -311,6 +318,7 @@ function detailView(w) {
       <div><dt>Pace</dt><dd>${formatPace(s.secondsPerMeter, u)}</dd></div>
       ${hasAlt ? `<div><dt>Climb</dt><dd>${formatElevation(s.gain, u)}</dd></div>` : ''}
     </dl>
+    ${s.gaps ? `<p>Tracking was interrupted ${s.gaps === 1 ? 'once' : `${s.gaps} times`}, ${formatClock(s.gapMs)} in all. Dashed lines on the map mark the gaps; they are left out of distance and pace.</p>` : ''}
     ${place}
     ${exports}
     <div class="row"><button data-act="rename" data-id="${esc(w.id)}">Rename</button><button data-act="delete" data-id="${esc(w.id)}">Delete walk</button></div>`;
