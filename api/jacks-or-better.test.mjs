@@ -8,8 +8,8 @@ import {
   roundToJson, roundFromJson, SESSION_GAP, heldFromMask, upgrade, SCHEMA, startsSession, endIfStale,
   parseCap, endIfFull, sessionHandCount, flaggedHands, removeSession,
   parseBankroll, sessionBuyIns, assignBuyIns,
-} from '../web/video-poker/game.js';
-import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, missedHands, reviewHands, describeHold, playInfo } from '../web/video-poker/coach.js';
+} from '../web/jacks-or-better/game.js';
+import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, missedHands, reviewHands, describeHold, playInfo } from '../web/jacks-or-better/coach.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
 const card = (s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]);
@@ -158,7 +158,7 @@ test('held cards convert between the array and the saved mask', () => {
 });
 
 test('the schema 1 fixture upgrades to the current schema and imports', () => {
-  const fixture = JSON.parse(readFileSync(new URL('./video-poker-fixtures/schema-1.json', import.meta.url), 'utf8'));
+  const fixture = JSON.parse(readFileSync(new URL('./jacks-or-better-fixtures/schema-1.json', import.meta.url), 'utf8'));
   const up = upgrade(fixture);
   assert.equal(up.schema, SCHEMA);
   assert.deepEqual(up.sessions, []);
@@ -314,7 +314,7 @@ test('a round survives storage and bad stored rounds are refused', () => {
 });
 
 test('the schema 2 fixture upgrades: its session loads with the coach off', () => {
-  const fixture = JSON.parse(readFileSync(new URL('./video-poker-fixtures/schema-2.json', import.meta.url), 'utf8'));
+  const fixture = JSON.parse(readFileSync(new URL('./jacks-or-better-fixtures/schema-2.json', import.meta.url), 'utf8'));
   assert.equal(upgrade(fixture).schema, SCHEMA);
   const out = parseBackup(fixture);
   assert.equal(out.sessions.length, 1);
@@ -552,7 +552,7 @@ test('parseBackup keeps a valid limit on a session and drops an invalid one', ()
 });
 
 test('the schema 3 fixture upgrades: its session loads with no hand limit and keeps the coach', () => {
-  const fixture = JSON.parse(readFileSync(new URL('./video-poker-fixtures/schema-3.json', import.meta.url), 'utf8'));
+  const fixture = JSON.parse(readFileSync(new URL('./jacks-or-better-fixtures/schema-3.json', import.meta.url), 'utf8'));
   assert.equal(upgrade(fixture).schema, SCHEMA);
   const out = parseBackup(fixture);
   assert.equal(out.sessions[0].cap, null);
@@ -581,7 +581,7 @@ test('flaggedHands returns only flagged hands, newest first', () => {
 });
 
 test('the schema 4 fixture upgrades: its session keeps its limit and its hand is not flagged', () => {
-  const fixture = JSON.parse(readFileSync(new URL('./video-poker-fixtures/schema-4.json', import.meta.url), 'utf8'));
+  const fixture = JSON.parse(readFileSync(new URL('./jacks-or-better-fixtures/schema-4.json', import.meta.url), 'utf8'));
   assert.equal(upgrade(fixture).schema, SCHEMA);
   const out = parseBackup(fixture);
   assert.equal(out.sessions[0].cap, 50);
@@ -622,7 +622,7 @@ test("parseBackup keeps a buy-in's session and ignores one that is not text", ()
 });
 
 test('the schema 5 fixture upgrades: each buy-in goes to the session it falls in or the next one to start', () => {
-  const fixture = JSON.parse(readFileSync(new URL('./video-poker-fixtures/schema-5.json', import.meta.url), 'utf8'));
+  const fixture = JSON.parse(readFileSync(new URL('./jacks-or-better-fixtures/schema-5.json', import.meta.url), 'utf8'));
   assert.equal(upgrade(fixture).schema, SCHEMA);
   const out = parseBackup(fixture);
   const home = Object.fromEntries(out.buyIns.map((b) => [b.id, b.sessionId]));

@@ -3,17 +3,18 @@ import {
   handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent, endIfStale,
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
   startsSession, cardName, heldFromMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands, removeSession,
-} from '/video-poker/game.js';
-import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold } from '/video-poker/coach.js';
+} from '/jacks-or-better/game.js';
+import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold } from '/jacks-or-better/coach.js';
 
+/** Prefix for this page's localStorage keys and database name. It predates the page's move to /jacks-or-better/ and stays so saved hands are found. */
 const NAME = 'video-poker';
 const $ = (id) => document.getElementById(id);
 
-/** @type {import('/video-poker/game.js').Hand[]} */
+/** @type {import('/jacks-or-better/game.js').Hand[]} */
 let hands = [];
-/** @type {import('/video-poker/game.js').BuyIn[]} */
+/** @type {import('/jacks-or-better/game.js').BuyIn[]} */
 let buyIns = [];
-/** @type {import('/video-poker/game.js').Session[]} */
+/** @type {import('/jacks-or-better/game.js').Session[]} */
 let sessions = [];
 /** Which hands the stats cover: all of them, or one session (the one picked in `viewId`, else the open one). */
 let scope = 'session';

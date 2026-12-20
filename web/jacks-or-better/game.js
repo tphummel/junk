@@ -1,5 +1,5 @@
 // Jacks or Better video poker, 9/6 paytable. Pure logic, no DOM: the page imports it and
-// api/video-poker.test.mjs tests it. Cards are 0-51: rank = c % 13 (0 = 2 ... 12 = ace), suit = floor(c / 13).
+// api/jacks-or-better.test.mjs tests it. Cards are 0-51: rank = c % 13 (0 = 2 ... 12 = ace), suit = floor(c / 13).
 
 export const SUITS = ['♣', '♦', '♥', '♠'];
 export const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
@@ -156,6 +156,7 @@ export function computeStats(hands, buyIns) {
 export const SCHEMA = 6;
 /** A hand dealt this long after the previous one starts a new session. */
 export const SESSION_GAP = 6 * 3600 * 1000;
+/** The id in backup files. It predates the page's move to /jacks-or-better/ and stays so old backups still import. */
 export const APP = 'video-poker';
 
 const isCard = (c) => Number.isInteger(c) && c >= 0 && c < 52;

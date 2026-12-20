@@ -1,0 +1,23 @@
+{
+  "app": "jacks-or-better-journal",
+  "schema": 1,
+  "exportedAt": "2026-12-20T05:00:00.000Z",
+  "sessions": [
+    { "id": "live-a", "at": 1766200000000, "offset": -480, "endedAt": 1766207200000, "updatedAt": 1766207200000, "unit": 25,
+      "note": "Test machine", "payoutNote": "Hand pay of one thousand dollars, ticket 77", "hands": 120,
+      "ins": [ { "id": "in-a1", "at": 1766200000000, "amount": 40 }, { "id": "in-a2", "at": 1766203000000, "amount": 20 } ], "out": 75 },
+    { "id": "live-b", "at": 1766300000000, "offset": -480, "endedAt": null, "updatedAt": 1766300000000, "unit": 100,
+      "note": "", "hands": 7, "ins": [ { "id": "in-b1", "at": 1766300000000, "amount": 100 } ], "out": null }
+  ],
+  "entries": [
+    { "id": "e1", "sessionId": "live-a", "at": 1766201000000, "offset": -480, "updatedAt": 1766201000000, "bet": 5,
+      "dealt": [0, 18, 35, 24, 37], "held": 24, "verdict": null, "rank": "four", "won": 120, "note": "Big win" },
+    { "id": "e2", "sessionId": "gone", "at": 1766201000000, "offset": -480, "updatedAt": 1766201000000, "bet": 5,
+      "dealt": null, "held": null, "verdict": null, "rank": "royal", "won": 4000, "note": "No such session" }
+  ],
+  "photos": [
+    { "id": "live-a", "at": 1766207000000, "updatedAt": 1766207000000, "data": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==" },
+    { "id": "gone", "at": 1766207000000, "updatedAt": 1766207000000, "data": "data:image/jpeg;base64,AAAA" },
+    { "id": "live-b", "at": 1766307000000, "updatedAt": 1766307000000, "data": "not an image" }
+  ]
+}
