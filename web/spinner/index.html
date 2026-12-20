@@ -127,6 +127,7 @@
     <button class="act" id="export" type="button">Export</button>
     <label class="quiet" style="cursor:pointer">Import <input type="file" id="import-file" accept="application/json,.json" hidden></label>
     <button class="quiet" id="sound" type="button">Sound on</button>
+    <button class="quiet" id="haptics" type="button" hidden>Haptics on</button>
   </div>
   <p id="last-backup" class="muted"></p>
   <p id="backup-status" role="status" aria-live="polite"></p>
@@ -148,7 +149,7 @@
     </form>
   </dialog>
 
-  <small id="version">2026-12-20T01:23:53Z</small>
+  <small id="version">2026-12-20T01:34:53Z</small>
   <script type="module" src="/spinner/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

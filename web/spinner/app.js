@@ -114,6 +114,10 @@ let lastResult = null;
 let lastFrame = 0;
 let raf = 0;
 let soundOn = read("sound") !== "off";
+let hapticsOn = read("haptics") !== "off";
+/** Only touch devices with the Vibration API can buzz (Android); desktop Chrome has the API but no motor, so the control is hidden there too. */
+const canVibrate = typeof navigator.vibrate === "function" && matchMedia("(pointer: coarse)").matches;
+let lastBuzz = 0;
 /** @type {AudioContext | null} */
 let audio = null;
 
@@ -126,7 +130,17 @@ function paint() {
   flapper?.setAttribute("transform", `rotate(${(-lift * 16).toFixed(2)} 0 -50)`);
 }
 
+/** One short buzz per click, at most every 40 ms: a motor cannot follow a fast wheel click for click. */
+function buzz() {
+  if (!canVibrate || !hapticsOn) return;
+  const now = performance.now();
+  if (now - lastBuzz < 40) return;
+  lastBuzz = now;
+  try { navigator.vibrate(8); } catch { /* blocked: the clicks are still counted */ }
+}
+
 function tick() {
+  buzz();
   if (!soundOn) return;
   try {
     audio ??= new AudioContext();
@@ -394,6 +408,9 @@ function renderBackup() {
   /** @type {HTMLInputElement} */ ($("device-label")).value = device.label;
   $("device-code").textContent = device.id.slice(0, 6);
   /** @type {HTMLButtonElement} */ ($("sound")).textContent = soundOn ? "Sound on" : "Sound off";
+  const h = /** @type {HTMLButtonElement} */ ($("haptics"));
+  h.hidden = !canVibrate;
+  h.textContent = hapticsOn ? "Haptics on" : "Haptics off";
 }
 
 /** @param {string} msg */
@@ -402,7 +419,7 @@ function say(msg) { $("backup-status").textContent = msg; }
 async function exportBackup() {
   const now = new Date();
   const text = JSON.stringify({
-    app: APP, schema: SCHEMA, exportedAt: now.toISOString(), device: deviceInfo(device), settings: { sound: soundOn }, spins,
+    app: APP, schema: SCHEMA, exportedAt: now.toISOString(), device: deviceInfo(device), settings: { sound: soundOn, haptics: hapticsOn }, spins,
   });
   const result = await saveBackupFile(deviceBackupName(APP, now.toISOString().slice(0, 10), device), text);
   if (result !== "cancelled") {
@@ -462,6 +479,7 @@ $("import-merge").addEventListener("click", () => finishImport(false));
 $("import-replace").addEventListener("click", () => finishImport(true));
 $("import-export-first").addEventListener("click", exportBackup);
 $("import-cancel").addEventListener("click", () => { pending = null; });
+$("haptics").addEventListener("click", () => { hapticsOn = !hapticsOn; write("haptics", hapticsOn ? "on" : "off"); renderBackup(); if (hapticsOn) buzz(); });
 $("sound").addEventListener("click", () => { soundOn = !soundOn; write("sound", soundOn ? "on" : "off"); renderBackup(); });
 
 // ---- start ----
