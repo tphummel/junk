@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, linkParts, itemMarkdown, itemCsv, itemJson, itemFileName, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, linkParts, sectionChoices, sectionHistory, isSectionKey, sectionMarkdown, sectionCsv, sectionJson, itemMarkdown, itemCsv, itemJson, itemFileName, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
@@ -1726,4 +1726,35 @@ test("links in text: http and https only, with sentence punctuation and unopened
   assert.deepEqual(linkParts("https:// alone"), [{ text: "https:// alone" }], "a scheme with no host is not a link");
   assert.deepEqual(linkParts('say "https://x.io" now').filter((p) => p.url).map((p) => p.url), ["https://x.io"], "a quote ends the link");
   assert.deepEqual(linkParts("a\nhttps://x.io\nb").map((p) => p.text).join(""), "a\nhttps://x.io\nb", "the pieces always add back up to the text");
+});
+
+test("review a section: its items with a value per day, any item lights the day, stamps may differ", () => {
+  const stamp = normalizeStamp({ sections: [
+    { id: "am", title: "Morning", items: [{ id: "w", type: "checkbox", label: "Weigh" }, { id: "j", type: "text", label: "Journal" }, { id: "r", type: "note", label: "Ref", text: "x" }] },
+    { id: "pm", title: "Evening", items: [{ id: "e", type: "entries", label: "Done" }] },
+    { id: "nt", title: "Notes only", items: [{ id: "n", type: "note", label: "Ref", text: "y" }] }] });
+  const [weigh, journal] = stamp.sections[0].items;
+  const done = stamp.sections[1].items[0];
+  let d1 = makeDay("2027-03-01", stamp, T0, 0);
+  d1 = setValue(setValue(d1, "w", true, T0 + 1), "j", "slept well\nwoke early", T0 + 2);
+  let d2 = makeDay("2027-03-02", stamp, T0, 0);
+  d2 = addEntry(d2, done, "walked", T0 + 3, 0);
+  const d3 = makeDay("2027-03-03", stamp, T0, 0);
+  // a later card renames the section, drops its journal and adds an item
+  const later = normalizeStamp({ sections: [{ id: "am", title: "AM", items: [{ id: "w", type: "checkbox", label: "Weigh" }, { id: "x", type: "line", label: "Extra" }] }] });
+  let d4 = makeDay("2027-03-04", later, T0, 0); d4 = setValue(d4, "x", "hello", T0 + 4);
+  const days = [d1, d2, d3, d4];
+  assert.deepEqual(sectionChoices(days), [{ id: "section:am", label: "AM" }, { id: "section:pm", label: "Evening" }], "titled as on the newest card that has it, in stamp order, a notes-only section left out");
+  assert.ok(isSectionKey("section:am") && !isSectionKey("am"));
+  const rows = sectionHistory(days, "section:am", "2027-03-04");
+  assert.deepEqual(rows.map((r) => [r.date, r.items.map((x) => x.label)]), [["2027-03-04", ["Extra"]], ["2027-03-03", []], ["2027-03-02", []], ["2027-03-01", ["Weigh", "Journal"]]], "newest first, only the items with a value, each card's own stamp decides which items are there");
+  assert.deepEqual(rows[3].items.map((x) => [x.type, x.lines]), [["checkbox", ["Yes"]], ["text", ["slept well\nwoke early"]]]);
+  assert.deepEqual(sectionHistory(days, "section:pm", "2027-03-04").map((r) => r.items.length), [0, 0, 1, 0], "the evening section: only 03-02 has a value, and the later stamp no longer has the section");
+  assert.deepEqual(sectionHistory(days, "section:nope", "2027-03-04"), []);
+  const md = sectionMarkdown("AM", rows);
+  assert.ok(md.startsWith("# AM\n\n## Thursday, March 4, 2027\n\n### Extra\n\nhello") && md.includes("_Not entered_") && md.includes("- [x] Weigh") && md.includes("### Journal\n\n> slept well\n> woke early"));
+  assert.equal(sectionCsv(rows), 'date,item,value\r\n2027-03-04,"Extra","hello"\r\n2027-03-03,"",""\r\n2027-03-02,"",""\r\n2027-03-01,"Weigh","Yes"\r\n2027-03-01,"Journal","slept well\nwoke early"\r\n');
+  const j = JSON.parse(sectionJson("AM", rows));
+  assert.equal(j.section, "AM"); assert.deepEqual(j.days[3], { date: "2027-03-01", items: [{ item: "Weigh", lines: ["Yes"] }, { item: "Journal", lines: ["slept well\nwoke early"] }] });
+  assert.equal(itemFileName("AM", "csv", T0, "section"), "deckard-section-am-2027-01-01.csv");
 });
