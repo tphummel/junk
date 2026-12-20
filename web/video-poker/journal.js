@@ -1,7 +1,7 @@
 // Live play journal: notes kept while playing a real machine. Pure logic, no DOM: the journal page imports it and
 // api/video-poker-journal.test.mjs tests it. Cards are 0-51 as in game.js. Money is whole dollars.
 
-import { MIN_BET, MAX_BET, HANDS, payout, heldMask } from './game.js';
+import { MIN_BET, MAX_BET, HANDS, heldMask } from './game.js';
 import { judge } from './coach.js';
 
 export const APP = 'video-poker-journal';
@@ -13,6 +13,8 @@ export const MAX_MONEY = 1000000;
 export const MAX_HANDS = 1000000;
 /** The longest a saved photo's data URL can be, about 1.5 MB. The page shrinks photos well under this. */
 export const MAX_PHOTO = 2000000;
+/** The most coins a logged hand can record as paid. */
+export const MAX_COINS = 1000000;
 
 /**
  * @typedef {{ id: string, at: number, amount: number }} MoneyIn
@@ -112,23 +114,25 @@ export function cleanCards(cards) {
 export const judgeHold = (dealt, held) => judge(dealt, held);
 
 /**
- * A logged hand, built from what the player entered. Needs the dealt cards, a result, or both. A hold is only
- * judged when the dealt cards are there. The win in coins comes from the result and the bet, never typed in.
+ * A logged hand, built from what the player entered. Needs the dealt cards, a result, a payout, or any of them. A hold
+ * is only judged when the dealt cards are there. `won` is the coins the machine paid, as the player read them off it:
+ * it is kept as entered and never worked out from the result, the bet or a paytable.
  * @param {{ sessionId: string, now: number, id: string, offset?: number, bet: number, dealt?: number[] | null,
- *   held?: boolean[] | null, rank?: string | null, note?: string }} x
+ *   held?: boolean[] | null, rank?: string | null, won?: number | null, note?: string }} x
  * @returns {Entry | null} null when there is nothing worth keeping
  */
-export function buildEntry({ sessionId, now, id, offset = 0, bet, dealt = null, held = null, rank = null, note = '' }) {
+export function buildEntry({ sessionId, now, id, offset = 0, bet, dealt = null, held = null, rank = null, won = null, note = '' }) {
   if (!whole(bet, MIN_BET, MAX_BET)) return null;
   const cards = dealt === null ? null : cleanCards(dealt);
   if (dealt !== null && !cards) return null;
   const validRank = rank !== null && HANDS.some((h) => h.key === rank) ? rank : null;
-  if (!cards && !validRank) return null;
+  const coins = whole(won, 0, MAX_COINS) ? won : null;
+  if (!cards && !validRank && coins === null) return null;
   const hold = cards && Array.isArray(held) && held.length === 5 ? held : null;
   return {
     id, sessionId, at: now, offset, updatedAt: now, bet, dealt: cards,
     held: hold ? heldMask(hold) : null, verdict: cards && hold ? judgeHold(cards, hold) : null,
-    rank: validRank, won: validRank ? payout(validRank, bet) : null, note: String(note).trim().slice(0, 200),
+    rank: validRank, won: coins, note: String(note).trim().slice(0, 200),
   };
 }
 
@@ -170,7 +174,7 @@ function cleanEntry(x) {
   if (!x || typeof x.id !== 'string' || !x.id || typeof x.sessionId !== 'string' || !x.sessionId || !Number.isFinite(x.at)) return null;
   const e = buildEntry({ sessionId: x.sessionId, now: x.at, id: x.id, offset: Number.isFinite(x.offset) ? x.offset : 0, bet: x.bet,
     dealt: x.dealt ?? null, held: Number.isInteger(x.held) && x.dealt ? [0, 1, 2, 3, 4].map((i) => (x.held & (1 << i)) !== 0) : null,
-    rank: typeof x.rank === 'string' ? x.rank : null, note: typeof x.note === 'string' ? x.note : '' });
+    rank: typeof x.rank === 'string' ? x.rank : null, won: x.won ?? null, note: typeof x.note === 'string' ? x.note : '' });
   return e ? { ...e, updatedAt: Number.isFinite(x.updatedAt) ? x.updatedAt : x.at } : null;
 }
 
@@ -190,7 +194,7 @@ export function upgrade(data) {
 
 /**
  * Validate a backup file before anything is written. Throws a message fit to show the player. Malformed records
- * are dropped; each logged hand's win and verdict are recomputed from its cards and result.
+ * are dropped; each logged hand's verdict is recomputed from its cards, and its payout is kept as entered.
  * @param {any} data parsed JSON
  * @returns {{ sessions: Live[], entries: Entry[], photos: Photo[], dropped: number }}
  */

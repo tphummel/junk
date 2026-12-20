@@ -76,7 +76,7 @@ test('cleanCards needs five different cards', () => {
   for (const bad of [[0, 1, 2, 3], [0, 0, 1, 2, 3], [0, 1, 2, 3, 52], [0, 1, 2, 3, 1.5], null, 'x']) assert.equal(cleanCards(bad), null);
 });
 
-test('buildEntry judges a hold the way the coach does and pays a result from the bet', () => {
+test('buildEntry judges a hold the way the coach does and keeps the payout as entered', () => {
   const dealt = cards('2c 7d Js Ks Kd');
   const held = [false, false, true, false, false];
   const e = buildEntry({ sessionId: 's', now: 5, id: 'e', offset: -60, bet: 5, dealt, held });
@@ -84,12 +84,15 @@ test('buildEntry judges a hold the way the coach does and pays a result from the
   assert.equal(e.verdict.ok, false);
   assert.equal(e.held, 0b00100);
   assert.equal(e.rank, null); assert.equal(e.won, null);
-  const win = buildEntry({ sessionId: 's', now: 5, id: 'w', bet: 5, rank: 'four' });
-  assert.equal(win.won, 125); assert.equal(win.dealt, null); assert.equal(win.verdict, null);
-  assert.equal(buildEntry({ sessionId: 's', now: 5, id: 'r', bet: 5, rank: 'royal' }).won, 4000);
-  assert.equal(buildEntry({ sessionId: 's', now: 5, id: 'r', bet: 3, rank: 'royal' }).won, 750);
-  const both = buildEntry({ sessionId: 's', now: 5, id: 'b', bet: 1, dealt: cards('Ah Kh Qh Jh 2c'), held: [true, true, true, true, false], rank: 'royal' });
-  assert.equal(both.verdict.ok, true); assert.equal(both.won, 250);
+  const win = buildEntry({ sessionId: 's', now: 5, id: 'w', bet: 5, rank: 'four', won: 120 });
+  assert.equal(win.won, 120, 'what the machine paid is kept, not worked out from the paytable');
+  assert.equal(win.dealt, null); assert.equal(win.verdict, null);
+  assert.equal(buildEntry({ sessionId: 's', now: 5, id: 'r', bet: 5, rank: 'four' }).won, null, 'a result alone pays nothing');
+  assert.equal(buildEntry({ sessionId: 's', now: 5, id: 'r', bet: 5, won: 0 }).won, 0);
+  assert.equal(buildEntry({ sessionId: 's', now: 5, id: 'r', bet: 5, won: 4000 }).rank, null);
+  const both = buildEntry({ sessionId: 's', now: 5, id: 'b', bet: 1, dealt: cards('Ah Kh Qh Jh 2c'), held: [true, true, true, true, false], rank: 'royal', won: 245 });
+  assert.equal(both.verdict.ok, true); assert.equal(both.won, 245);
+  for (const bad of [-1, 1.5, '12', 1000001]) assert.equal(buildEntry({ sessionId: 's', now: 5, id: 'x', bet: 5, rank: 'four', won: bad }).won, null);
 });
 
 test('buildEntry refuses empty or invalid entries and judges nothing without a hold', () => {
@@ -123,7 +126,7 @@ test('parseBackup rebuilds each hand and drops bad records', () => {
   assert.equal(out.sessions[0].ins.length, 2);
   assert.equal(out.sessions[0].payoutNote, 'Hand pay of one thousand dollars, ticket 77'); assert.equal(out.sessions[1].payoutNote, '');
   assert.equal(out.entries.length, 1);
-  assert.equal(out.entries[0].won, 125, 'the win is recomputed from the result and bet, not trusted');
+  assert.equal(out.entries[0].won, 120, 'the payout is kept as entered');
   assert.ok(out.entries[0].verdict);
   assert.deepEqual(out.photos.map((p) => p.id), ['live-a'], 'a photo needs its session and a real image');
   assert.equal(out.dropped, 3, 'the hand with no session and the two bad photos are dropped');

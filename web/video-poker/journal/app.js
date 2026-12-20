@@ -1,7 +1,7 @@
 import { HANDS, SUITS, RANKS, MIN_BET, MAX_BET, handInfo, cardName } from '/video-poker/game.js';
 import { describeHold, playInfo } from '/video-poker/coach.js';
 import {
-  UNITS, MAX_MONEY, startLive, addMoney, setHands, setNote, setPayoutNote, endLive, openLive, liveTotals, allTime, coinsToMoney,
+  UNITS, MAX_MONEY, MAX_COINS, startLive, addMoney, setHands, setNote, setPayoutNote, endLive, openLive, liveTotals, allTime, coinsToMoney,
   buildPhoto, buildEntry, sessionEntries, removeLive, parseBackup, mergeNewer, toBackup, parseWhole, judgeHold,
 } from '/video-poker/journal.js';
 
@@ -207,7 +207,7 @@ function renderDraft() {
     if (d.verdict.alt) v.textContent += ` Rare exception: ${playInfo(d.verdict.alt).name} is slightly better than the list play.`;
   }
   for (const b of $('bets').children) b.setAttribute('aria-pressed', String(Number(b.dataset.bet) === bet));
-  $('save').disabled = !(full || $('result').value);
+  $('save').disabled = !(full || $('result').value || $('handWon').value.trim() !== '');
   $('check').disabled = !full;
 }
 const heldMaskOf = (held) => held.reduce((m, h, i) => (h ? m | (1 << i) : m), 0);
@@ -233,7 +233,10 @@ function entryEl(e, unit) {
       }
     }
   }
-  if (e.rank) li.append(line('Result', `${handInfo(e.rank).name}, ${e.won} coins (${coinsToMoney(e.won, unit)})`));
+  if (e.rank || e.won !== null) {
+    const paid = e.won === null ? null : `${e.won.toLocaleString()} coins (${coinsToMoney(e.won, unit)})`;
+    li.append(line('Result', [e.rank ? handInfo(e.rank).name : null, paid].filter(Boolean).join(', ')));
+  }
   if (e.note) li.append(line('Note', e.note));
   const del = document.createElement('button');
   del.type = 'button';
@@ -452,18 +455,22 @@ const resultSel = $('result');
 resultSel.append(new Option('No result yet', ''));
 for (const h of HANDS) resultSel.append(new Option(h.name, h.key));
 resultSel.addEventListener('change', render);
+$('handWon').addEventListener('input', render);
 $('check').addEventListener('click', () => { draft.verdict = judgeHold(draft.dealt, draft.held); render(); });
-$('clear').addEventListener('click', () => { draft = blank(); $('result').value = ''; $('handNote').value = ''; say('logMsg', ''); render(); });
+$('clear').addEventListener('click', () => { draft = blank(); $('result').value = ''; $('handWon').value = ''; $('handNote').value = ''; say('logMsg', ''); render(); });
 $('save').addEventListener('click', () => {
   const cur = openLive(sessions);
   if (!cur) return;
   const full = draft.dealt.every((c) => c !== null);
+  const rawWon = $('handWon').value.trim();
+  const won = rawWon === '' ? null : parseWhole(rawWon, 0, MAX_COINS);
+  if (rawWon !== '' && won === null) return say('logMsg', `Coins paid is a whole number, 0 to ${MAX_COINS.toLocaleString()}.`, true);
   const e = buildEntry({ sessionId: cur.id, now: Date.now(), id: uid(), offset: offset(), bet,
     dealt: full ? draft.dealt : null, held: full && draft.verdict ? draft.held : null,
-    rank: $('result').value || null, note: $('handNote').value });
-  if (!e) return say('logMsg', 'Enter the dealt cards or a result first.', true);
+    rank: $('result').value || null, won, note: $('handNote').value });
+  if (!e) return say('logMsg', 'Enter the dealt cards, a result or the coins paid first.', true);
   say('logMsg', 'Hand saved.');
-  commit(() => { entries = upsert(entries, [e]); viewId = cur.id; draft = blank(); $('result').value = ''; $('handNote').value = ''; }, { entries: [e] });
+  commit(() => { entries = upsert(entries, [e]); viewId = cur.id; draft = blank(); $('result').value = ''; $('handWon').value = ''; $('handNote').value = ''; }, { entries: [e] });
 });
 
 // ---- backup --------------------------------------------------------------------------------

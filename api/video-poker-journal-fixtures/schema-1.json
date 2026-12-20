@@ -11,7 +11,7 @@
   ],
   "entries": [
     { "id": "e1", "sessionId": "live-a", "at": 1766201000000, "offset": -480, "updatedAt": 1766201000000, "bet": 5,
-      "dealt": [0, 18, 35, 24, 37], "held": 24, "verdict": null, "rank": "four", "won": 999, "note": "Big win" },
+      "dealt": [0, 18, 35, 24, 37], "held": 24, "verdict": null, "rank": "four", "won": 120, "note": "Big win" },
     { "id": "e2", "sessionId": "gone", "at": 1766201000000, "offset": -480, "updatedAt": 1766201000000, "bet": 5,
       "dealt": null, "held": null, "verdict": null, "rank": "royal", "won": 4000, "note": "No such session" }
   ],
