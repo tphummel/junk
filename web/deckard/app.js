@@ -703,11 +703,9 @@ function renderItem(item) {
         const text = (e) => {
           if (editing !== e.id) {
             const edit = () => { editing = e.id; draw(); };
-            const parts = linkParts(e.text);
-            if (!parts.some((x) => x.url)) return h("button", { class: "entry-text", "aria-label": "Edit entry: " + e.text, onclick: edit }, e.text);
-            // An entry with a link: the link opens it, the words around it edit the entry, and a pencil edits an entry that is all link.
+            // A link opens; the words around it edit the entry, and so does the pencil (an entry that is all link has no words to tap).
             return h("span", { class: "entry-rich" },
-              ...parts.map((x) => (x.url ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.text)
+              ...linkParts(e.text).map((x) => (x.url ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.text)
                 : h("span", { class: "part", role: "button", tabindex: "0", "aria-label": "Edit entry: " + e.text, onclick: edit, onkeydown: (/** @type {any} */ k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); edit(); } } }, x.text))),
               h("button", { class: "ghost small pencil", "aria-label": "Edit entry: " + e.text, title: "Edit", onclick: edit }, "✎"));
           }
