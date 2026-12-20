@@ -160,6 +160,7 @@ function renderSession() {
   if (document.activeElement !== $('payoutNote')) $('payoutNote').value = cur.payoutNote;
   const photo = photos.find((p) => p.id === cur.id);
   $('photoBtn').textContent = photo ? 'Retake photo' : 'Take photo';
+  $('photoLib').textContent = photo ? 'Choose another' : 'Choose photo';
   $('photoRemove').hidden = !photo;
 }
 
@@ -396,9 +397,11 @@ async function shrink(file) {
   return c.toDataURL('image/jpeg', 0.7);
 }
 $('photoBtn').addEventListener('click', () => $('photoFile').click());
-$('photoFile').addEventListener('change', async () => {
-  const f = $('photoFile').files[0];
-  $('photoFile').value = '';
+$('photoLib').addEventListener('click', () => $('photoPick').click());
+/** A photo from the camera or the photo library: both are read the same way. */
+async function takePhoto(input) {
+  const f = input.files[0];
+  input.value = '';
   const cur = openLive(sessions);
   if (!f || !cur) return;
   let data;
@@ -407,7 +410,9 @@ $('photoFile').addEventListener('change', async () => {
   if (!p) return say('liveMsg', 'That photo is too large. Try a smaller one.', true);
   say('liveMsg', 'Photo saved.');
   commit(() => { photos = upsert(photos, [p]); }, { photos: [p] });
-});
+}
+$('photoFile').addEventListener('change', () => takePhoto($('photoFile')));
+$('photoPick').addEventListener('change', () => takePhoto($('photoPick')));
 $('photoRemove').addEventListener('click', () => {
   const cur = openLive(sessions);
   if (!cur || !confirm('Remove the pay table photo?')) return;
