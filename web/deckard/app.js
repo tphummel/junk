@@ -3,7 +3,7 @@
 import {
   cardFileName, cardJson, cardMarkdown, cardText, DEFAULT_SIDES, LOCK_DAYS, UNLOCK_MS, isLocked, isUnlocked, addChoice, canonChoice, hasChoices, setChoices, DEFAULT_STAMP, MAX_SIDES, TYPES, addRoll, addTally, undoLast, rollDie, addDays, addEntry, updateEntry, ago, allItems, backupDue, buildExport, buildStampExport, cloneStamp, editValue, exportName, getValue,
   INTERACTIONS, ORIGINS, TRACK_DAYS, addCheckpoint, addDeal, isFilled, makeCheckpoint, emojiFor, setStar, withEmoji, withDevice, withPlace, withSun, stampGroups, stampHue, stampId, addInputType, dateKey, inputSummary, addAttention, inTrackingWindow, markImported, bumpInteraction, recordView, hasContent, makeDevice, makeLoc, withLoc, localOffset, makeDay, mergeDays, move, normalizeDay, normalizeStamp, parseChoices, parseImport,
-  parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, itemMarkdown, itemCsv, itemJson, itemFileName, stats, stampExportName, todayKey, uid,
+  parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, linkParts, itemMarkdown, itemCsv, itemJson, itemFileName, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
 import { MODES, renderView } from "/deckard/views.js";
@@ -701,7 +701,16 @@ function renderItem(item) {
         input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
         /** The text of an entry: tap it to edit in place. Enter or leaving the box saves, Escape goes back, and blank text changes nothing. @param {import("./logic.js").Entry} e */
         const text = (e) => {
-          if (editing !== e.id) return h("button", { class: "entry-text", "aria-label": "Edit entry: " + e.text, onclick: () => { editing = e.id; draw(); } }, e.text);
+          if (editing !== e.id) {
+            const edit = () => { editing = e.id; draw(); };
+            const parts = linkParts(e.text);
+            if (!parts.some((x) => x.url)) return h("button", { class: "entry-text", "aria-label": "Edit entry: " + e.text, onclick: edit }, e.text);
+            // An entry with a link: the link opens it, the words around it edit the entry, and a pencil edits an entry that is all link.
+            return h("span", { class: "entry-rich" },
+              ...parts.map((x) => (x.url ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.text)
+                : h("span", { class: "part", role: "button", tabindex: "0", "aria-label": "Edit entry: " + e.text, onclick: edit, onkeydown: (/** @type {any} */ k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); edit(); } } }, x.text))),
+              h("button", { class: "ghost small pencil", "aria-label": "Edit entry: " + e.text, title: "Edit", onclick: edit }, "✎"));
+          }
           const box2 = h("input", { type: "text", class: "entry-edit", value: e.text, "aria-label": "Edit entry" });
           let done = false;
           const finish = (/** @type {boolean} */ save) => {
