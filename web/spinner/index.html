@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>spinner</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #35D22D cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #22891D;
+      --support: #4F824D;
+      --accent:  #552DD2;
+      --bg: #FFFFFF;
+      --text: #111111;
+      --rule: #C4CCC3;
+      --on-primary: #FFFFFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #35D22D;
+        --support: #62A15F;
+        --accent:  #8468DF;
+        --bg: #111111;
+        --text: #EEEEEE;
+        --rule: #333B33;
+        --on-primary: #111111;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 44rem; padding: 1.25rem 1rem 3rem; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    h1, h2, a { color: var(--primary); }
+    h1 { font-size: 1.6rem; margin: 0 0 .5rem; }
+    h2 { font-size: 1.15rem; margin: 2rem 0 .5rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    .act { background: var(--primary); color: var(--on-primary); border: 0; padding: .45rem .9rem; border-radius: .25rem; }
+    .quiet { background: none; color: var(--primary); border: 1px solid var(--support); padding: .4rem .8rem; border-radius: .25rem; }
+    .muted { color: var(--support); }
+    .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+    .stage { display: grid; justify-items: center; margin: 1rem 0; }
+    /* The wheel follows the hand, so it must not scroll or zoom the page while it is held. */
+    #wheel { width: min(22rem, 86vw); height: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; display: block; }
+    #wheel:active { cursor: grabbing; }
+    .seg { fill: color-mix(in srgb, var(--support) 10%, transparent); stroke: var(--rule); stroke-width: .3; }
+    .seg.odd { fill: color-mix(in srgb, var(--primary) 22%, transparent); }
+    .peg { fill: var(--text); }
+    .hub { fill: var(--primary); }
+    .rim { fill: none; stroke: var(--support); stroke-width: 1; }
+    /* The flapper is the thing that clicks, so it carries the accent. */
+    #flapper { fill: var(--accent); }
+    .state { font-size: 1.1rem; font-weight: 600; margin: 0; }
+    .live { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; text-align: center; width: min(22rem, 86vw); margin: .5rem 0; }
+    .live strong { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .live span { color: var(--support); font-size: .9rem; }
+
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: .15rem 1.25rem; margin: .5rem 0; }
+    dt { color: var(--support); }
+    dd { margin: 0; font-variant-numeric: tabular-nums; }
+    #trace { width: 100%; max-width: 24rem; height: auto; display: block; margin: .5rem 0; }
+    #trace text { fill: var(--support); font-size: 8px; }
+    #trace .axis { stroke: var(--rule); stroke-width: 1; }
+    #trace .click { stroke: var(--accent); stroke-width: .6; }
+    #trace .line { fill: none; stroke: var(--primary); stroke-width: 1.6; stroke-linejoin: round; }
+    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+    th, td { text-align: right; padding: .25rem .4rem; border-bottom: 1px solid var(--rule); }
+    th:first-child { text-align: left; font-weight: normal; }
+    thead th { color: var(--support); font-weight: normal; }
+    .banner { border-left: 4px solid var(--accent); padding: .25rem .75rem; margin: 1rem 0; }
+    dialog { background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: .25rem; }
+    #version { display: block; margin-top: 2rem; color: var(--support); }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/spinner/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/spinner/apple-touch-icon.png">
+  <link rel="manifest" href="/spinner/manifest.webmanifest">
+</head>
+<body>
+  <h1>🎡 spinner</h1>
+
+  <div class="banner" id="banner" hidden>
+    <span>Your spins have not been backed up this week.</span>
+    <button class="quiet" id="banner-export" type="button">Export</button>
+    <button class="quiet" id="banner-later" type="button">Remind me tomorrow</button>
+  </div>
+
+  <section class="stage" aria-label="Wheel">
+    <svg id="wheel" viewBox="-60 -62 120 122" role="img" aria-label="Wheel. Drag around the centre and let go to spin it.">
+      <circle class="rim" r="48"/>
+      <g id="rotor"></g>
+      <path id="flapper" d="M-2.6 -58 L2.6 -58 L0 -46 Z"/>
+    </svg>
+    <p class="state" id="state">Ready</p>
+    <p class="muted" id="hint">Grab the wheel and flick it.</p>
+    <div class="live">
+      <div><strong id="live-speed">0.00</strong><span>turns/s</span></div>
+      <div><strong id="live-clicks">0</strong><span>clicks</span></div>
+      <div><strong id="live-hang">0.0</strong><span>seconds hanging</span></div>
+    </div>
+  </section>
+
+  <section id="result" hidden>
+    <h2>Last spin</h2>
+    <svg id="trace" viewBox="0 0 300 90" role="img"></svg>
+    <dl id="result-facts"></dl>
+  </section>
+
+  <h2>Totals</h2>
+  <p id="totals-empty" class="muted">No spins yet. Flick the wheel.</p>
+  <section id="totals" hidden><dl id="totals-list"></dl></section>
+
+  <h2>Spins</h2>
+  <p id="history-empty" class="muted">No spins yet. Flick the wheel.</p>
+  <table id="history" hidden>
+    <thead><tr><th scope="col">When</th><th scope="col">Launch</th><th scope="col">Clicks</th><th scope="col">Turns</th><th scope="col">Hang</th><th scope="col">Events</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p id="history-count" class="muted"></p>
+
+  <h2>Backup</h2>
+  <p>Spins stay on this device.</p>
+  <div class="row">
+    <button class="act" id="export" type="button">Export</button>
+    <label class="quiet" style="cursor:pointer">Import <input type="file" id="import-file" accept="application/json,.json" hidden></label>
+    <button class="quiet" id="sound" type="button">Sound on</button>
+  </div>
+  <p id="last-backup" class="muted"></p>
+  <p id="backup-status" role="status" aria-live="polite"></p>
+  <div class="row">
+    <label>This device <input id="device-label" maxlength="40" autocomplete="off"></label>
+    <span class="muted">code <span id="device-code"></span></span>
+  </div>
+
+  <dialog id="import-dialog">
+    <form method="dialog">
+      <p id="import-text"></p>
+      <p>Merge adds new spins and keeps what you have. Replace deletes the spins on this device first.</p>
+      <div class="row">
+        <button class="act" id="import-merge" value="merge">Merge</button>
+        <button class="quiet" id="import-replace" value="replace">Replace</button>
+        <button class="quiet" id="import-export-first" type="button">Export current spins first</button>
+        <button class="quiet" id="import-cancel" value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <small id="version">2026-12-20T01:23:53Z</small>
+  <script type="module" src="/spinner/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/spinner/sw.js', { scope: '/spinner/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
