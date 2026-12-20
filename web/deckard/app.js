@@ -661,22 +661,42 @@ function renderCounter(item) {
   return box;
 }
 
+/**
+ * A single line or text area. While you write, and while it is empty, it is the box. Once you leave it with something in it, it shows as plain words with their
+ * links live, like a multi entry: a link opens, the words or the pencil bring the box back.
+ * @param {import("./logic.js").Item} item @param {"line" | "text"} kind
+ */
+function textField(item, kind) {
+  const id = "t-" + item.id;
+  const get = () => getValue(currentDay(), item);
+  const wrap = h("div", { class: "item" });
+  let editing = false;
+  const draw = () => {
+    const v = get();
+    const copy = copyLabel(item, id, get);
+    if (!editing && v.trim()) {
+      const edit = () => { editing = true; draw(); };
+      wrap.replaceChildren(copy, h("div", { class: "rich field" }, ...linkedText(v, edit, `Edit ${item.label || "text"}`), pencil(`Edit ${item.label || "text"}`, edit)));
+      return;
+    }
+    const box = /** @type {HTMLInputElement | HTMLTextAreaElement} */ (kind === "line" ? h("input", { type: "text", id, value: v, autocomplete: "off" }) : h("textarea", { id, value: v }));
+    box.addEventListener("input", () => userEdit(editValue(currentDay(), item, box.value, Date.now(), offsetNow(), lastInputType), false));
+    box.addEventListener("blur", () => { editing = false; if (get().trim()) draw(); });
+    wrap.replaceChildren(copy, box);
+    if (editing) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
+  };
+  draw();
+  return wrap;
+}
+
 /** @param {import("./logic.js").Item} item */
 function renderItem(item) {
   const get = () => getValue(currentDay(), item);
   const set = (/** @type {any} */ v, /** @type {boolean} */ immediate = true) => userEdit(editValue(currentDay(), item, v, Date.now(), offsetNow(), lastInputType), immediate);
   const name = h("div", { class: "label" }, label(item));
   switch (item.type) {
-    case "line": {
-      const id = "t-" + item.id;
-      return h("div", { class: "item" }, copyLabel(item, id, get),
-        h("input", { type: "text", id, value: get(), autocomplete: "off", oninput: (/** @type {any} */ e) => set(e.target.value, false) }));
-    }
-    case "text": {
-      const id = "t-" + item.id;
-      return h("div", { class: "item" }, copyLabel(item, id, get),
-        h("textarea", { id, value: get(), oninput: (/** @type {any} */ e) => set(e.target.value, false) }));
-    }
+    case "line": return textField(item, "line");
+    case "text": return textField(item, "text");
     case "checkbox":
       return h("div", { class: "item" }, h("label", { class: "check" },
         h("input", { type: "checkbox", checked: get(), onchange: (/** @type {any} */ e) => set(e.target.checked) }), label(item)));
@@ -704,10 +724,7 @@ function renderItem(item) {
           if (editing !== e.id) {
             const edit = () => { editing = e.id; draw(); };
             // A link opens; the words around it edit the entry, and so does the pencil (an entry that is all link has no words to tap).
-            return h("span", { class: "entry-rich" },
-              ...linkParts(e.text).map((x) => (x.url ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.text)
-                : h("span", { class: "part", role: "button", tabindex: "0", "aria-label": "Edit entry: " + e.text, onclick: edit, onkeydown: (/** @type {any} */ k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); edit(); } } }, x.text))),
-              h("button", { class: "ghost small pencil", "aria-label": "Edit entry: " + e.text, title: "Edit", onclick: edit }, "✎"));
+            return h("span", { class: "rich entry-rich" }, ...linkedText(e.text, edit, "Edit entry: " + e.text), pencil("Edit entry: " + e.text, edit));
           }
           const box2 = h("input", { type: "text", class: "entry-edit", value: e.text, "aria-label": "Edit entry" });
           let done = false;
@@ -897,6 +914,10 @@ function flash(el, note) {
 async function copyAndSay(el, text) {
   flash(el, !text.trim() ? "nothing to copy" : (await copyText(text)) ? "copied" : "could not copy");
 }
+/** Text shown as words with its web links live: a link opens in a new tab, the words call `edit`. The caller adds the pencil. @param {string} text @param {() => void} edit @param {string} aria */
+const linkedText = (text, edit, aria) => linkParts(text).map((x) => (x.url ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.text)
+  : h("span", { class: "part", role: "button", tabindex: "0", "aria-label": aria, onclick: edit, onkeydown: (/** @type {any} */ k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); edit(); } } }, x.text)));
+const pencil = (/** @type {string} */ aria, /** @type {() => void} */ edit) => h("button", { class: "ghost small pencil", "aria-label": aria, title: "Edit", onclick: edit }, "✎");
 /** The title of a line or text item: tap it to copy what is written there (it no longer moves the cursor into the box). @param {import("./logic.js").Item} item @param {string} id @param {() => string} get */
 const copyLabel = (item, id, get) => h("label", { for: id, class: "copy", title: "Tap to copy", onclick: (/** @type {any} */ e) => { e.preventDefault(); copyAndSay(e.currentTarget, get()); } }, label(item));
 /** The time of an entry: tap it to copy the entry's text. A span, not a button, so it still works on a card that is locked. @param {import("./logic.js").Entry} e */
