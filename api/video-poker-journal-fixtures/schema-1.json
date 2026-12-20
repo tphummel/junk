@@ -4,7 +4,7 @@
   "exportedAt": "2026-12-20T05:00:00.000Z",
   "sessions": [
     { "id": "live-a", "at": 1766200000000, "offset": -480, "endedAt": 1766207200000, "updatedAt": 1766207200000, "unit": 25,
-      "note": "Test machine", "hands": 120,
+      "note": "Test machine", "payoutNote": "Hand pay of one thousand dollars, ticket 77", "hands": 120,
       "ins": [ { "id": "in-a1", "at": 1766200000000, "amount": 40 }, { "id": "in-a2", "at": 1766203000000, "amount": 20 } ], "out": 75 },
     { "id": "live-b", "at": 1766300000000, "offset": -480, "endedAt": null, "updatedAt": 1766300000000, "unit": 100,
       "note": "", "hands": 7, "ins": [ { "id": "in-b1", "at": 1766300000000, "amount": 100 } ], "out": null }

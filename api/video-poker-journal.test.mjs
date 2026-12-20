@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  APP, SCHEMA, UNITS, startLive, addMoney, setHands, setNote, endLive, openLive, liveTotals, allTime, coinsToMoney,
+  APP, SCHEMA, UNITS, startLive, addMoney, setHands, setNote, setPayoutNote, endLive, openLive, liveTotals, allTime, coinsToMoney,
   cleanCards, buildPhoto, buildEntry, sessionEntries, removeLive, parseBackup, mergeNewer, toBackup, parseWhole,
 } from '../web/video-poker/journal.js';
 import { judge } from '../web/video-poker/coach.js';
@@ -12,7 +12,7 @@ const cards = (s) => s.split(' ').map(card);
 
 test('startLive records the start, the coin value and the first money in', () => {
   const s = startLive(1000, 'a', -300, { unit: 25, note: '  Aisle 4 ', moneyIn: 40, inId: 'i1' });
-  assert.deepEqual(s, { id: 'a', at: 1000, offset: -300, endedAt: null, updatedAt: 1000, unit: 25, note: 'Aisle 4', hands: 0,
+  assert.deepEqual(s, { id: 'a', at: 1000, offset: -300, endedAt: null, updatedAt: 1000, unit: 25, note: 'Aisle 4', payoutNote: '', hands: 0,
     ins: [{ id: 'i1', at: 1000, amount: 40 }], out: null });
   assert.deepEqual(startLive(1, 'b', 0).ins, []);
   assert.equal(startLive(1, 'b', 0, { unit: 7 }).unit, 100);
@@ -28,6 +28,9 @@ test('adding money, counting hands, noting and ending change a copy', () => {
   assert.equal(setHands(s, 5, 12).hands, 12);
   assert.equal(setHands(s, 5, -3).hands, 0);
   assert.equal(setNote(s, 5, ' hi ').note, 'hi');
+  const paid = setPayoutNote(s, 6, '  Hand pay $1,200, ticket 77 ');
+  assert.equal(paid.payoutNote, 'Hand pay $1,200, ticket 77'); assert.equal(paid.updatedAt, 6); assert.equal(s.payoutNote, '');
+  assert.deepEqual(liveTotals(paid, 100), liveTotals(s, 100), 'the payout note changes no total');
   const e = endLive(s2, 9000, 80);
   assert.equal(e.endedAt, 9000); assert.equal(e.out, 80); assert.equal(s2.endedAt, null);
   assert.equal(endLive(s, 500, 0).endedAt, 1000);
@@ -118,6 +121,7 @@ test('parseBackup rebuilds each hand and drops bad records', () => {
   assert.deepEqual(out.sessions.map((s) => s.id), ['live-a', 'live-b']);
   assert.equal(out.sessions[0].out, 75); assert.equal(out.sessions[1].out, null);
   assert.equal(out.sessions[0].ins.length, 2);
+  assert.equal(out.sessions[0].payoutNote, 'Hand pay of one thousand dollars, ticket 77'); assert.equal(out.sessions[1].payoutNote, '');
   assert.equal(out.entries.length, 1);
   assert.equal(out.entries[0].won, 125, 'the win is recomputed from the result and bet, not trusted');
   assert.ok(out.entries[0].verdict);

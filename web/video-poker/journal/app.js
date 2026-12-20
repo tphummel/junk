@@ -1,7 +1,7 @@
 import { HANDS, SUITS, RANKS, MIN_BET, MAX_BET, handInfo, cardName } from '/video-poker/game.js';
 import { describeHold, playInfo } from '/video-poker/coach.js';
 import {
-  UNITS, MAX_MONEY, startLive, addMoney, setHands, setNote, endLive, openLive, liveTotals, allTime, coinsToMoney,
+  UNITS, MAX_MONEY, startLive, addMoney, setHands, setNote, setPayoutNote, endLive, openLive, liveTotals, allTime, coinsToMoney,
   buildPhoto, buildEntry, sessionEntries, removeLive, parseBackup, mergeNewer, toBackup, parseWhole, judgeHold,
 } from '/video-poker/journal.js';
 
@@ -157,6 +157,7 @@ function renderSession() {
   $('handsPlayed').textContent = String(cur.hands);
   $('handsDown').disabled = cur.hands === 0;
   if (document.activeElement !== $('liveNote')) $('liveNote').value = cur.note;
+  if (document.activeElement !== $('payoutNote')) $('payoutNote').value = cur.payoutNote;
   const photo = photos.find((p) => p.id === cur.id);
   $('photoBtn').textContent = photo ? 'Retake photo' : 'Take photo';
   $('photoRemove').hidden = !photo;
@@ -250,6 +251,9 @@ function renderDetail() {
   $('detail').hidden = !s;
   if (!s) return;
   $('detailTitle').textContent = `Session ${when(s.at)}`;
+  const paid = $('detailPayout');
+  paid.hidden = !s.payoutNote;
+  paid.textContent = s.payoutNote ? `Payout: ${s.payoutNote}` : '';
   const photo = photos.find((p) => p.id === s.id);
   const img = $('photoImg');
   img.hidden = !photo;
@@ -358,6 +362,7 @@ $('handsUp').addEventListener('click', () => change((s, now) => setHands(s, now,
 $('handsTen').addEventListener('click', () => change((s, now) => setHands(s, now, s.hands + 10)));
 $('handsDown').addEventListener('click', () => change((s, now) => setHands(s, now, s.hands - 1)));
 $('liveNote').addEventListener('change', () => change((s, now) => setNote(s, now, $('liveNote').value)));
+$('payoutNote').addEventListener('change', () => change((s, now) => setPayoutNote(s, now, $('payoutNote').value)));
 $('addInBtn').addEventListener('click', () => {
   const n = parseWhole($('addIn').value, 1, MAX_MONEY);
   if (n === null) return say('liveMsg', 'Add a whole number of dollars, 1 or more.', true);
@@ -402,7 +407,7 @@ $('photoFile').addEventListener('change', async () => {
 });
 $('photoRemove').addEventListener('click', () => {
   const cur = openLive(sessions);
-  if (!cur || !confirm('Remove the payout sheet photo?')) return;
+  if (!cur || !confirm('Remove the pay table photo?')) return;
   commit(() => { photos = photos.filter((p) => p.id !== cur.id); }, { remove: { photos: [cur.id] } });
 });
 

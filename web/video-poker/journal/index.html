@@ -144,10 +144,12 @@
       <button id="addInBtn" type="button">Add</button></div>
     <div class="field"><label for="liveNote"><span>Note</span></label>
       <input id="liveNote" type="text" maxlength="200" autocomplete="off"></div>
-    <div class="field"><span>Payout sheet</span>
+    <div class="field"><span>Pay table</span>
       <label class="photoPick"><input id="photoFile" type="file" accept="image/*" capture="environment" hidden>
         <button id="photoBtn" type="button">Take photo</button></label>
       <button id="photoRemove" type="button" hidden>Remove photo</button></div>
+    <div class="field"><label for="payoutNote"><span>Payout</span></label>
+      <input id="payoutNote" type="text" maxlength="500" autocomplete="off"></div>
     <div class="field"><label for="moneyOut"><span>Money out</span></label>
       <input id="moneyOut" type="number" inputmode="numeric" min="0" step="1">
       <button id="endBtn" type="button">End session</button></div>
@@ -183,7 +185,8 @@
 
   <div id="detail" hidden>
     <h2 id="detailTitle">Logged hands</h2>
-    <img id="photoImg" alt="Payout sheet photo" hidden>
+    <p id="detailPayout" hidden></p>
+    <img id="photoImg" alt="Pay table photo" hidden>
     <ol id="entries" class="list"></ol>
     <p id="entriesEmpty" class="muted">No hands logged.</p>
     <button id="deleteSession" type="button">Delete session</button>
@@ -209,7 +212,7 @@
   </div>
   <p id="importMsg" class="msg" role="status"></p>
 
-  <small id="version">2026-12-20T05:04:07Z</small>
+  <small id="version">2026-12-20T05:06:55Z</small>
 </main>
 <script type="module" src="/video-poker/journal/app.js"></script>
 <script>

@@ -17,12 +17,13 @@ export const MAX_PHOTO = 2000000;
 /**
  * @typedef {{ id: string, at: number, amount: number }} MoneyIn
  * @typedef {{ id: string, at: number, offset: number, endedAt: number | null, updatedAt: number, unit: number,
- *   note: string, hands: number, ins: MoneyIn[], out: number | null }} Live a session at a real machine
+ *   note: string, payoutNote: string, hands: number, ins: MoneyIn[], out: number | null }} Live a session at a real machine;
+ *   `payoutNote` is free text about what was paid out, kept as written and never counted or parsed
  * @typedef {{ ok: boolean, best: number, play: string, mine: string | null, alt?: string }} Verdict
  * @typedef {{ id: string, sessionId: string, at: number, offset: number, updatedAt: number, bet: number,
  *   dealt: number[] | null, held: number | null, verdict: Verdict | null, rank: string | null, won: number | null,
  *   note: string }} Entry one logged hand
- * @typedef {{ id: string, at: number, updatedAt: number, data: string }} Photo the photo of a session's payout sheet;
+ * @typedef {{ id: string, at: number, updatedAt: number, data: string }} Photo the photo of a session's pay table, kept as a picture only;
  *   `id` is the session's id, so a session has at most one, and `data` is an image data URL
  */
 
@@ -38,13 +39,16 @@ export function parseWhole(v, min, max) {
 export function startLive(now, id, offset, { unit = 100, note = '', moneyIn = 0, inId = '' } = {}) {
   return {
     id, at: now, offset, endedAt: null, updatedAt: now, unit: UNITS.includes(unit) ? unit : 100,
-    note: String(note).trim().slice(0, 200), hands: 0,
+    note: String(note).trim().slice(0, 200), payoutNote: '', hands: 0,
     ins: moneyIn > 0 ? [{ id: inId, at: now, amount: moneyIn }] : [], out: null,
   };
 }
 
 /** The session with more money in. @param {Live} s */
 export const addMoney = (s, now, id, amount) => ({ ...s, updatedAt: now, ins: [...s.ins, { id, at: now, amount }] });
+
+/** The session with what was paid out, as the player wrote it. Not parsed and not part of any total. @param {Live} s */
+export const setPayoutNote = (s, now, text) => ({ ...s, updatedAt: now, payoutNote: String(text).trim().slice(0, 500) });
 
 /** The session with its hand count set, never below zero or above the maximum. @param {Live} s */
 export const setHands = (s, now, n) => ({ ...s, updatedAt: now, hands: Math.min(MAX_HANDS, Math.max(0, n)) });
@@ -156,6 +160,7 @@ function cleanLive(x) {
     id: x.id, at: x.at, offset: Number.isFinite(x.offset) ? x.offset : 0, endedAt,
     updatedAt: Number.isFinite(x.updatedAt) ? x.updatedAt : (endedAt ?? x.at),
     unit: UNITS.includes(x.unit) ? x.unit : 100, note: typeof x.note === 'string' ? x.note.slice(0, 200) : '',
+    payoutNote: typeof x.payoutNote === 'string' ? x.payoutNote.slice(0, 500) : '',
     hands: whole(x.hands, 0, MAX_HANDS) ? x.hands : 0, ins,
     out: endedAt !== null && whole(x.out, 0, MAX_MONEY) ? x.out : null,
   };
