@@ -1,4 +1,4 @@
-# 0011: Guest free play mode
+# 0011: Guest free play (demo) mode
 
 - Status: Proposed
 - Date: 2026-12-20
@@ -6,13 +6,13 @@
 
 ## Context
 
-The owner wants to give their children games and fidgets to play without touching their own tracking. Pages keep data in the browser under `<name>:` keys and export it as one file ([ADR 0005](0005-browser-data.md)). Daily games allow one puzzle a day, which suits the owner and not a child who wants to keep playing.
+The owner wants a demo or kiosk mode: a page that can be handed to their children to play as a toy, without touching the owner's own tracking. Pages keep data in the browser under `<name>:` keys and export it as one file ([ADR 0005](0005-browser-data.md)). Daily games allow one puzzle a day, which suits the owner and not a child who wants to keep playing.
 
 ## Decision
 
 Applies only to pages that opt in; most pages will not.
 
-1. **A ghost icon in the upper right** of an opting-in page turns on guest free play mode for that page. The icon shows whether the mode is on, and turning it off returns to the owner's normal page.
+1. **A ghost icon in the upper right** of an opting-in page turns on guest free play mode, a demo or kiosk mode, for that page. The icon shows whether the mode is on, and turning it off returns to the owner's normal page.
 2. **Free play.** In guest mode a daily game drops its one-puzzle-a-day limit and lets the player start another puzzle whenever they like.
 3. **Nothing reaches the owner's data.** Guest mode never writes to the page's normal keys or databases, never updates the owner's scores, streaks, logs or `lastBackupAt`, and never calls routes that write to the owner's account.
 4. **Not in the main export.** The owner's export file contains no guest data, and importing never brings guest data in.
