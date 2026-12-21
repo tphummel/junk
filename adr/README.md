@@ -14,7 +14,7 @@ How the site (`web/`), API (`api/`) and Docker image projects are built and ship
 | [0008](0008-accounts.md) | Passkey accounts for the whole site: server-side sessions, unlock for sensitive actions, backup codes |
 | [0009](0009-docker-images.md) | Docker image projects: one folder and workflow each, tested then built, tagged by metadata-action, pushed to GHCR |
 | [0010](0010-slide-decks.md) | Slide decks: one `web/decks/<name>/` folder with a single-file `index.html` and a `bottom.html` bar of widget slots, no third-party code, a random seed at 7:1 contrast in one mode |
-| [0011](0011-guest-profile.md) | Guest profile: one site-wide switch keeps a disposable guest's browser data apart from the owner's, with no backups, location or account |
+| [0011](0011-guest-profile.md) | Guest free play mode: a ghost icon on opting-in pages lifts daily limits, writes nothing to the owner's data or main export, and keeps any usage record separate |
 
 ## Adding or changing one
 
