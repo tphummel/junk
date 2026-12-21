@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>constraint generator</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #7DD22D cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #4F841C;
+      --support: #647E4A;
+      --accent:  #2D4DD2;
+      --bg: #FFFFFF;
+      --text: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #7DD22D;
+        --support: #7FA15F;
+        --accent:  #5C75DC;
+        --bg: #111111;
+        --text: #EEEEEE;
+      }
+    }
+    body { background: var(--bg); color: var(--text); font: 1.125rem/1.5 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 2rem 1rem; }
+    h1 { color: var(--primary); font-size: 1.5rem; }
+    #result { font-size: 1.5rem; min-height: 4.5rem; margin: 2rem 0; }
+    button { background: var(--primary); color: var(--bg); border: 0; padding: .75rem 1.25rem; font: inherit; cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #version { display: block; margin-top: 3rem; color: var(--support); }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/constraint-generator/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/constraint-generator/apple-touch-icon.png">
+  <link rel="manifest" href="/constraint-generator/manifest.webmanifest">
+</head>
+<body>
+  <h1>🧩 constraint generator</h1>
+  <p id="result" aria-live="polite">No constraint yet.</p>
+  <button id="generate" type="button">Generate constraint</button>
+  <small id="version">2026-12-21T06:54:19Z</small>
+  <script>
+    // Placeholder list until the requirements are written.
+    const constraints = [
+      'Use only three colors.',
+      'Finish in one hour.',
+      'No text longer than one sentence.',
+      'Every element must be reversible.',
+      'Use nothing you built before.',
+    ];
+    document.getElementById('generate').addEventListener('click', () => {
+      document.getElementById('result').textContent = constraints[Math.floor(Math.random() * constraints.length)];
+    });
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/constraint-generator/sw.js', { scope: '/constraint-generator/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
