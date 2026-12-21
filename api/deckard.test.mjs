@@ -1784,7 +1784,9 @@ test("timeline: every edit of an item is its own event, with what it left there"
   assert.deepEqual(events(d).filter((e) => e.includes("Weigh")).map((e) => e.trim().split(" ").pop()), ["Yes", "No"]);
   // clearing the note is an event too; a card with no edits on record keeps its one event
   const cleared = editValue(d, note, "", at(18, 0), 0);
-  assert.ok(events(cleared).filter((e) => e.includes("Sleep note")).at(-1).endsWith("cleared"));
+  const last = events(cleared).filter((e) => e.includes("Sleep note")).at(-1);
+  assert.ok(last && !last.includes("cleared"), "a cleared item shows no word, only its mark");
+  assert.equal(events(cleared).filter((e) => e.includes("Sleep note")).length, 4, "clearing is its own event");
   const imported = { ...d, log: [] };
   assert.equal(events(imported).filter((e) => e.includes("Sleep note")).length, 1, "no edits on record: one event");
 });

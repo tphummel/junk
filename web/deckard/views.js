@@ -64,12 +64,12 @@ function plain(m) {
   }
 }
 
-/** What an edit left in an item, as a line of text for the timeline. Nothing left is "cleared". @param {Part} m @param {any} v */
+/** What an edit left in an item, as a line of text for the timeline. @param {Part} m @param {any} v */
 function editText(m, v) {
   if (m.kind === "image") return v ? `photo, ${v.bytes ? Math.round(v.bytes / 1024) : 0} KB` : "photo removed";
   if (m.kind === "check") return v === true ? "Yes" : "No";
   const t = Array.isArray(v) ? v.join(", ") : typeof v === "string" ? v.trim() : "";
-  return t || "cleared";
+  return t;
 }
 
 /** Nothing there: no value, blank text, an unticked box, no choices. @param {any} v */
