@@ -183,7 +183,8 @@ function cleanCoach(c) {
   if (typeof c.play !== 'string' || !c.play || c.play.length > 40) return {};
   const mine = typeof c.mine === 'string' && c.mine.length <= 40 ? c.mine : null;
   const alt = typeof c.alt === 'string' && c.alt && c.alt.length <= 40 ? { alt: c.alt } : {};
-  return { coach: { ok: c.ok, best: c.best, play: c.play, mine, ...alt } };
+  const loss = Number.isFinite(c.loss) && c.loss >= 0 && c.loss <= 800 ? { loss: c.loss } : {};
+  return { coach: { ok: c.ok, best: c.best, play: c.play, mine, ...alt, ...loss } };
 }
 
 /** The most hands a session may hold. */

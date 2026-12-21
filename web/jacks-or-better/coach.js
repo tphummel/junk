@@ -210,7 +210,8 @@ const NEAR = 0.03;
  * a whisker of it, the exact return of both decides, which covers the footnoted exceptions
  * (penalty cards that flip a close call).
  * @param {number[]} hand five dealt cards @param {boolean[]} held
- * @returns {{ ok: boolean, best: number, play: string, mine: string | null, alt?: string }}
+ * A wrong hold also carries `loss`: the exact average return per coin you gave up against the best hold.
+ * @returns {{ ok: boolean, best: number, play: string, mine: string | null, alt?: string, loss?: number }}
  */
 export function judge(hand, held) {
   const plays = listPlays(hand);
@@ -233,7 +234,9 @@ export function judge(hand, held) {
   }
   if (mine.value >= top.value - 1e-9) return { ok: true, best: mask, play: mine.key, mine: mine.key, ...(alt ? { alt } : {}) };
   if (alt && mask === exactBest.mask) return { ok: true, best: mask, play: mine.key, mine: mine.key, alt };
-  return { ok: false, best: top.mask, play: top.key, mine: mine.key, ...(alt ? { alt } : {}) };
+  const bestEv = Math.max(exactReturn(hand, top.mask), exactBest ? exactBest.ev : 0);
+  const loss = Math.max(0, Math.round((bestEv - exactReturn(hand, mask)) * 10000) / 10000);
+  return { ok: false, best: top.mask, play: top.key, mine: mine.key, ...(alt ? { alt } : {}), loss };
 }
 
 /** The held cards of a mask, as a readable list like "A♠ K♠ Q♠". */
@@ -245,13 +248,13 @@ export function describeHold(hand, mask, name) {
 /**
  * Every hand the coach marked wrong, newest first: the cards you were dealt, the hold you made (`held`, a mask),
  * the hold it wanted (`best`, a mask) and the play names. `mine` is null when your hold is not on the list.
- * @param {{ id: string, at: number, dealt: number[], held: number,
- *   coach?: { ok: boolean, best: number, play: string, mine: string | null, alt?: string } | null }[]} hands
+ * @param {{ id: string, at: number, bet: number, dealt: number[], held: number,
+ *   coach?: { ok: boolean, best: number, play: string, mine: string | null, alt?: string, loss?: number } | null }[]} hands
  */
 export function missedHands(hands) {
   return hands.filter((h) => h.coach && !h.coach.ok).sort((a, b) => b.at - a.at)
-    .map((h) => ({ id: h.id, at: h.at, dealt: h.dealt, held: h.held, best: h.coach.best, play: h.coach.play,
-      mine: h.coach.mine, alt: h.coach.alt ?? null }));
+    .map((h) => ({ id: h.id, at: h.at, bet: h.bet, dealt: h.dealt, held: h.held, best: h.coach.best, play: h.coach.play,
+      mine: h.coach.mine, alt: h.coach.alt ?? null, loss: h.coach.loss ?? null }));
 }
 
 /**
@@ -291,4 +294,15 @@ export function coachStats(hands) {
   const exceptions = coached.filter((h) => h.coach.alt).length;
   return { decisions: coached.length, right, exceptions, wrong: coached.length - right, longest, misses,
     accuracy: coached.length ? right / coached.length * 100 : null };
+}
+
+/**
+ * The expected return a wrong hold gave up, in a sentence: per coin bet and for the bet played. Empty when the
+ * verdict has no loss (a right hold, or a hand recorded before the coach measured it).
+ * @param {number | null | undefined} loss average return per coin @param {number} bet coins bet, 1 to 5
+ */
+export function lossText(loss, bet) {
+  if (typeof loss !== 'number' || !(loss > 0)) return '';
+  const per = loss.toFixed(2);
+  return `Expected return: ${per} less per coin, ${(loss * bet).toFixed(2)} less on this ${bet}-coin bet.`;
 }

@@ -1,5 +1,5 @@
 import { HANDS, SUITS, RANKS, MIN_BET, MAX_BET, handInfo, cardName } from '/jacks-or-better/game.js';
-import { describeHold, playInfo } from '/jacks-or-better/coach.js';
+import { describeHold, playInfo, lossText } from '/jacks-or-better/coach.js';
 import {
   UNITS, MAX_MONEY, MAX_COINS, startLive, addMoney, setHands, setNote, setPayoutNote, endLive, openLive, liveTotals, allTime, coinsToMoney,
   buildPhoto, buildEntry, sessionEntries, removeLive, parseBackup, mergeNewer, toBackup, parseWhole, judgeHold,
@@ -252,6 +252,8 @@ function entryEl(e, unit) {
       else {
         const better = e.dealt.filter((_, i) => e.verdict.best & (1 << i));
         li.append(line('Better hold', better.length ? cardsInline(better) : 'Nothing', ` (${playInfo(e.verdict.play).name})`));
+        const cost = lossText(e.verdict.loss, e.bet);
+        if (cost) li.append(line('Cost', cost.replace(/^Expected return: /, '')));
       }
     }
   }

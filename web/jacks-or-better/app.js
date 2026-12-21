@@ -4,7 +4,7 @@ import {
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
   startsSession, cardName, heldFromMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands, removeSession,
 } from '/jacks-or-better/game.js';
-import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold } from '/jacks-or-better/coach.js';
+import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold, lossText } from '/jacks-or-better/coach.js';
 
 /** Prefix for this page's localStorage keys and database name. It predates the page's move to /jacks-or-better/ and stays so saved hands are found. */
 const NAME = 'video-poker';
@@ -322,7 +322,8 @@ function coachSays(hand) {
   const c = hand.coach;
   const name = playInfo(c.play).name;
   const keep = describeHold(hand.dealt, c.best, cardName);
-  const said = c.ok ? `Right play: ${name.toLowerCase()}.` : `Better play: hold ${keep} (${name.toLowerCase()}).`;
+  const cost = c.ok ? '' : lossText(c.loss, hand.bet);
+  const said = c.ok ? `Right play: ${name.toLowerCase()}.` : `Better play: hold ${keep} (${name.toLowerCase()}).${cost ? ' ' + cost : ''}`;
   if (!c.alt) return said;
   // A rare exception: the strategy list is what to learn, and this is only a note.
   return `${said} Rare exception: on these cards ${playInfo(c.alt).name.toLowerCase()} is slightly better than the list play.`;
@@ -555,6 +556,8 @@ function reviewEntry(r) {
     const mine = m.mine ? playInfo(m.mine).name : 'not a play on the list';
     li.append(logTime(m.at), logLine('Dealt', m.dealt, 0b11111), logLine('You held', m.dealt, m.held, mine),
       logLine('Better hold', m.dealt, m.best, playInfo(m.play).name));
+    const cost = lossText(m.loss, m.bet);
+    if (cost) li.append(logNote(cost));
     if (m.alt) li.append(logNote(`Rare exception: ${playInfo(m.alt).name} is slightly better than the list play.`));
     if (r.flagged) li.append(logNote('Also flagged for review.'));
     return li;
