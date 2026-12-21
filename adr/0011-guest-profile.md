@@ -10,7 +10,7 @@ The owner wants a demo or kiosk mode: a page that can be handed to their childre
 
 ## Decision
 
-Applies only to pages that opt in; most pages will not.
+Applies only to pages that opt in; most pages will not. The first to opt in are Solitaire (the daily game), Yahtzee and Lost Cities. Work has not begun.
 
 1. **A ghost icon in the upper right** of an opting-in page turns on guest free play mode, a demo or kiosk mode, for that page. Once on, the mode stays on, across reloads and across opting-in pages, until the exit button is used or the app is force closed.
 2. **Free play.** In guest mode a daily game drops its one-puzzle-a-day limit and lets the player start another puzzle whenever they like.
@@ -28,7 +28,3 @@ Applies only to pages that opt in; most pages will not.
 - A child who learns the flick and tap, or force closes the app, can play into the owner's data. Accepted.
 - The flick needs a pointer or touch; a keyboard needs an equivalent, such as arrow keys then Enter.
 - Closing a tab or app by accident also ends guest mode.
-
-## Open questions
-
-- Which pages opt in first?
