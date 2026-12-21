@@ -17,7 +17,7 @@ Applies only to pages that opt in; most pages will not.
 3. **Nothing reaches the owner's data.** Guest mode never writes to the page's normal keys or databases, never updates the owner's scores, streaks, logs or `lastBackupAt`, and never calls routes that write to the owner's account.
 4. **Not in the main export.** The owner's export file contains no guest data, and importing never brings guest data in.
 5. **Usage may be kept, separately.** A page may record details of guest play for posterity (for example, which puzzles were played and when). These are stored under their own `<name>:guest:` keys or database, in their own record format, and are never mixed with the owner's records. If they can be exported, it is a separate file named for guest play, which the page's main import rejects.
-6. **A thin banner across the top** of every opting-in page says it is in guest mode, with an exit button at its far right. The button ends guest mode and returns to the owner's normal page. It needs no passcode.
+6. **A thin banner across the top** of every opting-in page says it is in guest mode, with an exit button at its far right. Leaving takes two steps, so a child is unlikely to do it by accident: flick the button to the left or right, which reveals a confirm button, then tap that to exit and return to the owner's normal page. A tap alone does nothing. There is no passcode.
 7. **Also ends on force close.** The mode is held in `sessionStorage`, which the browser clears when the tab or app is closed. This keeps data apart; it is not a security measure.
 
 ## Consequences
@@ -25,7 +25,8 @@ Applies only to pages that opt in; most pages will not.
 - Children can replay daily games freely and the owner's streaks and totals stay as they were.
 - Every opting-in page needs a guest path through its storage, so pages are converted one at a time.
 - Guest usage needs its own export and backup story if it is to be kept; until then it is as fragile as any browser data.
-- A child can tap the exit button, or force close the app, and play into the owner's data. Accepted.
+- A child who learns the flick and tap, or force closes the app, can play into the owner's data. Accepted.
+- The flick needs a pointer or touch; a keyboard needs an equivalent, such as arrow keys then Enter.
 - Closing a tab or app by accident also ends guest mode.
 
 ## Open questions
