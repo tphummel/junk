@@ -6,7 +6,7 @@ import {
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
-import { MODES, renderView } from "../web/deckard/views.js";
+import { MODES, renderView, changeOf, diffChars, countChange } from "../web/deckard/views.js";
 import { cardHtml, cardSvg, esc, htmlH } from "../web/deckard/cardfile.js";
 import { DECK, RANKS, SUITS, cardFace, cardName, dealCard, isCard, isRed } from "../web/deckard/deck.js";
 import { clampMonth, monthDays, monthLabel, monthOf, monthWeeks, shiftMonth } from "../web/deckard/calendar.js";
@@ -1784,7 +1784,78 @@ test("timeline: every edit of an item is its own event, with what it left there"
   assert.deepEqual(events(d).filter((e) => e.includes("Weigh")).map((e) => e.trim().split(" ").pop()), ["Yes", "No"]);
   // clearing the note is an event too; a card with no edits on record keeps its one event
   const cleared = editValue(d, note, "", at(18, 0), 0);
-  assert.ok(events(cleared).filter((e) => e.includes("Sleep note")).at(-1).endsWith("cleared"));
+  const last = events(cleared).filter((e) => e.includes("Sleep note")).at(-1);
+  assert.ok(last && !last.includes("cleared"), "a cleared item shows no word, only its mark");
+  assert.equal(events(cleared).filter((e) => e.includes("Sleep note")).length, 4, "clearing is its own event");
   const imported = { ...d, log: [] };
   assert.equal(events(imported).filter((e) => e.includes("Sleep note")).length, 1, "no edits on record: one event");
+});
+
+test("timeline detail: each event says created, added, updated or deleted", () => {
+  // the rule on its own
+  assert.equal(changeOf(undefined, "hello"), "created");
+  assert.equal(changeOf("", "hello"), "created");
+  assert.equal(changeOf("hello", "hello world"), "added", "text on the end");
+  assert.equal(changeOf("hello world", "hello brave new world"), "added", "text in the middle, nothing taken out");
+  assert.equal(changeOf("hello world", "well, hello world"), "added", "text at the front");
+  assert.equal(changeOf("hello world", "hello there"), "updated", "something was taken out");
+  assert.equal(changeOf("hello", "jello"), "updated");
+  assert.equal(changeOf("hello", ""), "deleted");
+  assert.equal(changeOf("hello", "  "), "deleted", "blank is nothing");
+  assert.equal(changeOf(undefined, true), "created");
+  assert.equal(changeOf(true, false), "deleted", "unticked");
+  assert.equal(changeOf(["a"], ["a", "b"]), "added", "a choice added");
+  assert.equal(changeOf(["a", "b"], ["a", "c"]), "updated");
+  assert.equal(changeOf(["a"], []), "deleted");
+  assert.equal(changeOf(null, { bytes: 70, w: 1, h: 1 }), "created", "a picture");
+  assert.equal(changeOf({ bytes: 70, w: 1, h: 1 }, { bytes: 80, w: 2, h: 2 }), "updated");
+  assert.equal(changeOf({ bytes: 70, w: 1, h: 1 }, null), "deleted");
+  // in the timeline
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "n", type: "line", label: "Sleep note" }, { id: "e", type: "entries", label: "Done" }] }] });
+  const [note, done] = stamp.sections[0].items;
+  const h = (tag, props = {}, ...kids) => ({ tag, props, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
+  const find = (n, f, out = []) => { if (typeof n === "string") return out; if (f(n)) out.push(n); n.kids.forEach((k) => find(k, f, out)); return out; };
+  const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));
+  const at = (hh, mm) => Date.UTC(2027, 2, 5, hh, mm);
+  let d = makeDay("2027-03-05", stamp, at(5, 0), 0);
+  d = editValue(d, note, "Woke at 6", at(6, 0), 0);
+  d = editValue(d, note, "Woke at 6, groggy", at(7, 0), 0);
+  d = editValue(d, note, "Slept badly", at(8, 0), 0);
+  d = editValue(d, note, "", at(9, 0), 0);
+  d = addEntry(d, done, "called the bank", at(10, 0), 0);
+  const id = getValue(d, done)[0].id;
+  d = updateEntry(d, done, id, "called the bank back", at(11, 0), 0);
+  d = removeEntry(d, done, id, at(12, 0), 0);
+  const chips = (label) => find(renderView("timeline", d, h), (n) => n.tag === "li" && String(n.props.class).startsWith("tl-ev") && text(n).includes(label))
+    .map((li) => { const chip = find(li, (n) => n.tag === "span" && String(n.props.class ?? "").startsWith("chg"))[0]; return { change: chip.props.title.split(",")[0], shown: text(chip).replace(/\s+/g, " ").trim(), plus: find(chip, (n) => n.props.class === "plus").length, minus: find(chip, (n) => n.props.class === "minus").length }; });
+  assert.deepEqual(chips("Sleep note").map((c) => c.change), ["created", "added", "updated", "deleted"], "a note's life");
+  const swap = diffChars("Woke at 6, groggy", "Slept badly");
+  assert.deepEqual(chips("Sleep note").map((c) => c.shown), ["+9", "+8", `+${swap.add} -${swap.del}`, "-11"], "characters in and out, as in git: more in, a change is both, a clear is all out");
+  assert.deepEqual(chips("Sleep note").map((c) => [c.plus, c.minus]), [[1, 0], [1, 0], [1, 1], [0, 1]], "plus in green and minus in red are separate marks");
+  assert.deepEqual(chips("Done").map((c) => c.change), ["added", "updated", "deleted"], "an entry added, edited and removed is three events");
+  assert.deepEqual(chips("Done").map((c) => c.shown), ["+15", "+5", "-20"], "an entry's characters: 'called the bank', then ' back' on the end, then the whole 20 taken out");
+  assert.ok(text(renderView("timeline", d, h)).includes("called the bank back"), "the edit shows the new text");
+});
+
+test("counting an edit: characters for text, things for the rest", () => {
+  assert.deepEqual(diffChars("kitten", "sitting"), { add: 3, del: 2 }, "k to s, e to i, and a g at the end");
+  assert.deepEqual(diffChars("", "abc"), { add: 3, del: 0 });
+  assert.deepEqual(diffChars("abc", ""), { add: 0, del: 3 });
+  assert.deepEqual(diffChars("abc", "abc"), { add: 0, del: 0 });
+  assert.deepEqual(diffChars("hello", "hello world"), { add: 6, del: 0 }, "appended");
+  assert.deepEqual(diffChars("hello world", "hello brave new world"), { add: 10, del: 0 }, "put in the middle");
+  assert.deepEqual(diffChars("a", "a😀"), { add: 1, del: 0 }, "an emoji is one character");
+  assert.deepEqual(diffChars("é", "e"), { add: 1, del: 1 }, "accents are not folded");
+  const long = "x".repeat(1500);
+  assert.deepEqual(diffChars(long + "a", "b" + long), { add: 1, del: 1 }, "a long text with a common middle");
+  assert.deepEqual(diffChars("a".repeat(3000), "b".repeat(3000)), { add: 3000, del: 3000 }, "too long to compare, with nothing in common: all of it");
+  assert.deepEqual(countChange(undefined, "hi"), { add: 2, del: 0 });
+  assert.deepEqual(countChange("hi", ""), { add: 0, del: 2 });
+  assert.deepEqual(countChange(["a"], ["a", "b", "c"]), { add: 2, del: 0 }, "choices");
+  assert.deepEqual(countChange(["a", "b"], ["a", "c"]), { add: 1, del: 1 });
+  assert.deepEqual(countChange(undefined, true), { add: 1, del: 0 }, "a box ticked");
+  assert.deepEqual(countChange(true, false), { add: 0, del: 1 }, "a box unticked");
+  assert.deepEqual(countChange(null, { bytes: 70 }), { add: 1, del: 0 }, "a picture added");
+  assert.deepEqual(countChange({ bytes: 70 }, { bytes: 90 }), { add: 1, del: 1 }, "a picture replaced");
+  assert.deepEqual(countChange({ bytes: 70 }, null), { add: 0, del: 1 });
 });
