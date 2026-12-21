@@ -64,18 +64,37 @@ function plain(m) {
   }
 }
 
-/** Everything with a time, oldest first: list entries each at their own time, other items at the time they were last set, plus sunrise and sunset. @param {import("./logic.js").Day} day @param {Read} rd */
+/** What an edit left in an item, as a line of text for the timeline. Nothing left is "cleared". @param {Part} m @param {any} v */
+function editText(m, v) {
+  if (m.kind === "image") return v ? `photo, ${v.bytes ? Math.round(v.bytes / 1024) : 0} KB` : "photo removed";
+  if (m.kind === "check") return v === true ? "Yes" : "No";
+  const t = Array.isArray(v) ? v.join(", ") : typeof v === "string" ? v.trim() : "";
+  return t || "cleared";
+}
+
+/**
+ * Everything with a time, oldest first: list entries each at their own time, and every edit of any other item at its own time with what it left there,
+ * so a note written at 6, corrected at 10 and added to at 2:30 is three events. An item with no edits on record (an imported card) has one event at its last set time. Plus sunrise and sunset.
+ * @param {import("./logic.js").Day} day @param {Read} rd
+ */
 function events(day, rd) {
   /** @type {{ at: number, offset: number, label: string, kind: string, text: string, card?: string, img?: any }[]} */
   const out = [];
-  const lastSet = new Map();
-  for (const e of day.log) if (e.kind === "set") lastSet.set(e.item, e);
+  /** @type {Map<string, import("./logic.js").Edit[]>} */
+  const sets = new Map();
+  for (const e of day.log) if (e.kind === "set") sets.set(e.item, [...(sets.get(e.item) ?? []), e]);
   for (const sec of rd) for (const m of sec.parts) {
-    if (!m.filled) continue;
     if (m.kind === "list" || m.kind === "rolls" || m.kind === "cards" || m.kind === "count") {
+      if (!m.filled) continue;
       for (const e of /** @type {any[]} */ (m.list)) out.push({ at: e.at, offset: e.offset, label: m.label, kind: m.kind, text: m.kind === "list" ? e.text : m.kind === "rolls" ? `rolled ${e.n}` : m.kind === "cards" ? cardFace(e.card) : "counted one", card: e.card });
-    } else {
-      const e = m.img ?? lastSet.get(m.item.id); // a picture knows when it was added
+      continue;
+    }
+    const edits = sets.get(m.item.id);
+    if (edits?.length) {
+      // Every edit, at its own time. The picture itself is only on hand for the one on the card now, the last.
+      edits.forEach((e, k) => out.push({ at: e.at, offset: e.offset, label: m.label, kind: m.kind, text: m.img && k === edits.length - 1 ? plain(m) : editText(m, e.value), ...(m.img && k === edits.length - 1 ? { img: m.img } : {}) }));
+    } else if (m.filled) {
+      const e = m.img; // a picture knows when it was added
       out.push({ at: e?.at ?? day.createdAt, offset: e?.offset ?? day.offset, label: m.label, kind: m.kind, text: plain(m), ...(m.img ? { img: m.img } : {}) });
     }
   }
@@ -190,6 +209,7 @@ export function renderView(mode, day, h) {
   const fn = VIEWS[mode];
   if (!fn) return null;
   const rd = read(day);
-  const any = rd.some((s) => s.parts.some((m) => m.filled));
+  // The timeline also has something to say about a card whose values were all cleared again: the edits that did it.
+  const any = rd.some((s) => s.parts.some((m) => m.filled)) || (mode === "timeline" && day.log.length > 0);
   return any || mode === "outline" ? fn(h, day, rd) : h("p", { class: "muted" }, "Nothing recorded on this day yet. Switch to Edit to start.");
 }
