@@ -6,7 +6,7 @@ import {
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
-import { MODES, renderView, changeOf } from "../web/deckard/views.js";
+import { MODES, renderView, changeOf, diffChars, countChange } from "../web/deckard/views.js";
 import { cardHtml, cardSvg, esc, htmlH } from "../web/deckard/cardfile.js";
 import { DECK, RANKS, SUITS, cardFace, cardName, dealCard, isCard, isRed } from "../web/deckard/deck.js";
 import { clampMonth, monthDays, monthLabel, monthOf, monthWeeks, shiftMonth } from "../web/deckard/calendar.js";
@@ -1825,12 +1825,35 @@ test("timeline detail: each event says created, added, updated or deleted", () =
   d = updateEntry(d, done, id, "called the bank back", at(11, 0), 0);
   d = removeEntry(d, done, id, at(12, 0), 0);
   const chips = (label) => find(renderView("timeline", d, h), (n) => n.tag === "li" && String(n.props.class).startsWith("tl-ev") && text(n).includes(label))
-    .map((li) => { const chip = find(li, (n) => n.tag === "span" && String(n.props.class ?? "").startsWith("chg"))[0]; return [chip?.props.title, text(li).trim().split(" ").slice(-3).join(" "), chip?.kids[0]]; });
-  assert.deepEqual(chips("Sleep note").map((c) => c[0]), ["created", "added", "updated", "deleted"], "a note's life");
-  assert.deepEqual(chips("Done").map((c) => c[0]), ["added", "updated", "deleted"], "an entry added, edited and removed is three events");
-  assert.deepEqual(chips("Sleep note").map((c) => c[2]), ["+", "+", "~", "-"], "the marks are + for created or added, ~ for updated, - for deleted, as in a diff");
-  assert.deepEqual(chips("Done").map((c) => c[2]), ["+", "~", "-"]);
+    .map((li) => { const chip = find(li, (n) => n.tag === "span" && String(n.props.class ?? "").startsWith("chg"))[0]; return { change: chip.props.title.split(",")[0], shown: text(chip).replace(/\s+/g, " ").trim(), plus: find(chip, (n) => n.props.class === "plus").length, minus: find(chip, (n) => n.props.class === "minus").length }; });
+  assert.deepEqual(chips("Sleep note").map((c) => c.change), ["created", "added", "updated", "deleted"], "a note's life");
+  const swap = diffChars("Woke at 6, groggy", "Slept badly");
+  assert.deepEqual(chips("Sleep note").map((c) => c.shown), ["+9", "+8", `+${swap.add} -${swap.del}`, "-11"], "characters in and out, as in git: more in, a change is both, a clear is all out");
+  assert.deepEqual(chips("Sleep note").map((c) => [c.plus, c.minus]), [[1, 0], [1, 0], [1, 1], [0, 1]], "plus in green and minus in red are separate marks");
+  assert.deepEqual(chips("Done").map((c) => c.change), ["added", "updated", "deleted"], "an entry added, edited and removed is three events");
+  assert.deepEqual(chips("Done").map((c) => c.shown), ["+15", "+5", "-20"], "an entry's characters: 'called the bank', then ' back' on the end, then the whole 20 taken out");
   assert.ok(text(renderView("timeline", d, h)).includes("called the bank back"), "the edit shows the new text");
-  // a removed entry shows what was removed; sunrise and sunset carry no label
-  assert.ok(chips("Done")[2][1].endsWith("back"), "the removal says which entry");
+});
+
+test("counting an edit: characters for text, things for the rest", () => {
+  assert.deepEqual(diffChars("kitten", "sitting"), { add: 3, del: 2 }, "k to s, e to i, and a g at the end");
+  assert.deepEqual(diffChars("", "abc"), { add: 3, del: 0 });
+  assert.deepEqual(diffChars("abc", ""), { add: 0, del: 3 });
+  assert.deepEqual(diffChars("abc", "abc"), { add: 0, del: 0 });
+  assert.deepEqual(diffChars("hello", "hello world"), { add: 6, del: 0 }, "appended");
+  assert.deepEqual(diffChars("hello world", "hello brave new world"), { add: 10, del: 0 }, "put in the middle");
+  assert.deepEqual(diffChars("a", "a😀"), { add: 1, del: 0 }, "an emoji is one character");
+  assert.deepEqual(diffChars("é", "e"), { add: 1, del: 1 }, "accents are not folded");
+  const long = "x".repeat(1500);
+  assert.deepEqual(diffChars(long + "a", "b" + long), { add: 1, del: 1 }, "a long text with a common middle");
+  assert.deepEqual(diffChars("a".repeat(3000), "b".repeat(3000)), { add: 3000, del: 3000 }, "too long to compare, with nothing in common: all of it");
+  assert.deepEqual(countChange(undefined, "hi"), { add: 2, del: 0 });
+  assert.deepEqual(countChange("hi", ""), { add: 0, del: 2 });
+  assert.deepEqual(countChange(["a"], ["a", "b", "c"]), { add: 2, del: 0 }, "choices");
+  assert.deepEqual(countChange(["a", "b"], ["a", "c"]), { add: 1, del: 1 });
+  assert.deepEqual(countChange(undefined, true), { add: 1, del: 0 }, "a box ticked");
+  assert.deepEqual(countChange(true, false), { add: 0, del: 1 }, "a box unticked");
+  assert.deepEqual(countChange(null, { bytes: 70 }), { add: 1, del: 0 }, "a picture added");
+  assert.deepEqual(countChange({ bytes: 70 }, { bytes: 90 }), { add: 1, del: 1 }, "a picture replaced");
+  assert.deepEqual(countChange({ bytes: 70 }, null), { add: 0, del: 1 });
 });

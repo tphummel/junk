@@ -18,6 +18,7 @@
       --on-primary: #FFFFFF;
       --card: #FBF6E3;
       --red: #B3261E;
+      --green: #1A7F37;
       --line: #E6DCB0;
     }
     @media (prefers-color-scheme: dark) {
@@ -30,6 +31,7 @@
         --on-primary: #111111;
         --card: #1D1A10;
         --red: #FF8A80;
+        --green: #7EE787;
         --line: #3F3818;
       }
     }
@@ -215,7 +217,7 @@
     .modes button { flex: none; min-height: 2.5rem; }
     .modes button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
     .view { text-align: left; }
-    .view .chg { font-family: ui-monospace, monospace; font-weight: 700; color: var(--support); border: 1px solid var(--line); border-radius: .4rem; padding: 0 .35rem; margin-right: .1rem; } .view .chg.c-deleted { color: var(--accent); border-color: var(--accent); }
+    .view .chg { font-family: ui-monospace, monospace; font-size: .78rem; border: 1px solid var(--line); border-radius: .4rem; padding: 0 .35rem; margin-right: .1rem; white-space: nowrap; } .view .chg b { font-weight: 700; } .view .chg .plus { color: var(--green); } .view .chg .minus { color: var(--red); }
     .view time { color: var(--support); font-variant-numeric: tabular-nums; }
     .view b.red { color: var(--red); }
     .view .chip { display: inline-block; border: 1px solid var(--line); border-radius: 1rem; padding: 0 .55rem; margin: 0 .25rem .25rem 0; background: var(--card); font-size: .9rem; }
@@ -259,7 +261,7 @@
   <main id="main"></main>
   <nav id="nav" aria-label="Views"></nav>
   <noscript>Deckard needs JavaScript.</noscript>
-    <small id="version">2026-12-21T03:35:10Z</small>
+    <small id="version">2026-12-21T03:40:23Z</small>
   <script type="module" src="/deckard/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

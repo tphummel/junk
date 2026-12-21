@@ -76,8 +76,38 @@ function editText(m, v) {
 const empty = (v) => v == null || v === false || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && !v.length);
 /** Is every character of `a` in `b`, in order? That is a pure addition of text: nothing already there was taken out. @param {string} a @param {string} b */
 const keepsAll = (a, b) => { let k = 0; for (const c of b) if (k < a.length && c === a[k]) k++; return k === a.length; };
-/** The mark each kind of change gets in the timeline, as in a diff: more in (created or added), changed, taken out. The word is in the mark's tooltip and label. */
-const SYMBOL = /** @type {Record<string, string>} */ ({ created: "+", added: "+", updated: "~", deleted: "-" });
+/** How many characters must be put in, and taken out, to turn `a` into `b`: the common start and end are kept, and of the rest, the longest run of characters in common. @param {string} a @param {string} b */
+export function diffChars(a, b) {
+  const x = [...a], y = [...b];
+  let s = 0;
+  while (s < x.length && s < y.length && x[s] === y[s]) s++;
+  let e = 0;
+  while (e < x.length - s && e < y.length - s && x[x.length - 1 - e] === y[y.length - 1 - e]) e++;
+  const m = x.slice(s, x.length - e), n = y.slice(s, y.length - e);
+  if (!m.length || !n.length || m.length * n.length > 4e6) return { add: n.length, del: m.length }; // nothing in common to find, or too long to be worth it: count it all
+  let prev = new Uint32Array(n.length + 1), cur = new Uint32Array(n.length + 1);
+  for (let i = 1; i <= m.length; i++) {
+    for (let j = 1; j <= n.length; j++) cur[j] = m[i - 1] === n[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    [prev, cur] = [cur, prev];
+  }
+  const same = prev[n.length];
+  return { add: n.length - same, del: m.length - same };
+}
+
+/**
+ * How much an edit put in and took out: characters for text, and for anything else the number of things, such as a choice, a box or a picture.
+ * @param {any} prev @param {any} value @returns {{ add: number, del: number }}
+ */
+export function countChange(prev, value) {
+  if (typeof prev === "string" || typeof value === "string") return diffChars(typeof prev === "string" ? prev : "", typeof value === "string" ? value : "");
+  if (Array.isArray(prev) || Array.isArray(value)) {
+    const a = Array.isArray(prev) ? prev : [], b = Array.isArray(value) ? value : [];
+    return { add: b.filter((v) => !a.includes(v)).length, del: a.filter((v) => !b.includes(v)).length };
+  }
+  if (typeof prev === "boolean" || typeof value === "boolean") return { add: value === true ? 1 : 0, del: prev === true ? 1 : 0 };
+  return { add: empty(value) ? 0 : 1, del: empty(prev) ? 0 : 1 };
+}
+
 /**
  * What an edit did to a value: it made it ("created"), only put more in ("added": text with nothing taken out, or choices only added),
  * changed it ("updated"), or left nothing ("deleted"). @param {any} prev @param {any} value
@@ -97,7 +127,7 @@ export function changeOf(prev, value) {
  * @param {import("./logic.js").Day} day @param {Read} rd
  */
 function events(day, rd) {
-  /** @type {{ at: number, offset: number, label: string, kind: string, text: string, card?: string, img?: any, change?: string }[]} */
+  /** @type {{ at: number, offset: number, label: string, kind: string, text: string, card?: string, img?: any, change?: string, stat?: { add: number, del: number } }[]} */
   const out = [];
   /** @type {Map<string, import("./logic.js").Edit[]>} */
   const byItem = new Map();
@@ -108,16 +138,16 @@ function events(day, rd) {
       // A multi entry item: the entry as it was added, edited or removed, at the time that happened.
       for (const e of edits) {
         const entry = /** @type {any} */ (e.kind === "remove" ? e.prev : e.value);
-        if (entry?.text != null) out.push({ at: e.at, offset: e.offset, label: m.label, kind: m.kind, text: entry.text, change: e.kind === "add" ? "added" : e.kind === "update" ? "updated" : "deleted" });
+        if (entry?.text != null) out.push({ at: e.at, offset: e.offset, label: m.label, kind: m.kind, text: entry.text, change: e.kind === "add" ? "added" : e.kind === "update" ? "updated" : "deleted", stat: countChange(e.kind === "update" ? /** @type {any} */ (e.prev)?.text : e.kind === "remove" ? entry.text : "", e.kind === "remove" ? "" : entry.text) });
       }
     } else if (m.kind === "list" || m.kind === "rolls" || m.kind === "cards" || m.kind === "count") {
       if (!m.filled) continue;
-      for (const e of /** @type {any[]} */ (m.list)) out.push({ at: e.at, offset: e.offset, label: m.label, kind: m.kind, text: m.kind === "list" ? e.text : m.kind === "rolls" ? `rolled ${e.n}` : m.kind === "cards" ? cardFace(e.card) : "counted one", card: e.card, change: "added" });
+      for (const e of /** @type {any[]} */ (m.list)) out.push({ at: e.at, offset: e.offset, label: m.label, kind: m.kind, text: m.kind === "list" ? e.text : m.kind === "rolls" ? `rolled ${e.n}` : m.kind === "cards" ? cardFace(e.card) : "counted one", card: e.card, change: "added", stat: { add: 1, del: 0 } });
     } else {
       const sets = edits.filter((e) => e.kind === "set");
       if (sets.length) {
         // Every edit, at its own time. The picture itself is only on hand for the one on the card now, the last.
-        sets.forEach((e, k) => out.push({ at: e.at, offset: e.offset, label: m.label, kind: m.kind, change: changeOf(e.prev, e.value), text: m.img && k === sets.length - 1 ? plain(m) : editText(m, e.value), ...(m.img && k === sets.length - 1 ? { img: m.img } : {}) }));
+        sets.forEach((e, k) => out.push({ at: e.at, offset: e.offset, label: m.label, kind: m.kind, change: changeOf(e.prev, e.value), stat: countChange(e.prev, e.value), text: m.img && k === sets.length - 1 ? plain(m) : editText(m, e.value), ...(m.img && k === sets.length - 1 ? { img: m.img } : {}) }));
       } else if (m.filled) {
         const e = m.img; // a picture knows when it was added
         out.push({ at: e?.at ?? day.createdAt, offset: e?.offset ?? day.offset, label: m.label, kind: m.kind, text: plain(m), ...(m.img ? { img: m.img } : {}) });
@@ -148,6 +178,13 @@ function value(h, m) {
 }
 /* ---------- timeline: the day in the order it happened ---------- */
 
+/** What an edit did, as in git: +N characters put in in green, -N taken out in red (both for a change). The word and the numbers are in the tooltip and the label. @param {any} h @param {string} change @param {{ add: number, del: number } | undefined} stat */
+const chip = (h, change, stat) => {
+  const { add, del } = stat ?? { add: 0, del: 0 };
+  const said = `${change}${add ? `, ${add} in` : ""}${del ? `, ${del} out` : ""}`;
+  return h("span", { class: "chg", title: said, "aria-label": said }, add > 0 && h("b", { class: "plus" }, `+${add}`), add > 0 && del > 0 && " ", del > 0 && h("b", { class: "minus" }, `-${del}`), !add && !del && "~");
+};
+
 /** @param {any} h @param {import("./logic.js").Day} day @param {Read} rd */
 function timeline(h, day, rd) {
   const off = offsetOf(day);
@@ -164,7 +201,7 @@ function timeline(h, day, rd) {
   }
   return h("ol", { class: "view v-timeline" }, groups.map((g) => h("li", { class: "tl-hour" },
     h("span", { class: "tl-h" }, `${g.hour % 12 || 12} ${g.hour >= 12 ? "PM" : "AM"}`),
-    h("ul", {}, g.items.map((e) => h("li", { class: "tl-ev k-" + e.kind }, h("time", {}, clock(e.at, e.offset)), " ", h("b", {}, e.label), " ", e.change && [h("span", { class: "chg c-" + e.change, title: e.change, "aria-label": e.change }, SYMBOL[e.change]), " "], e.card ? face(h, e.card) : e.text, e.img && [" ", pic(h, e.img, e.label)]))))));
+    h("ul", {}, g.items.map((e) => h("li", { class: "tl-ev k-" + e.kind }, h("time", {}, clock(e.at, e.offset)), " ", h("b", {}, e.label), " ", e.change && [chip(h, e.change, e.stat), " "], e.card ? face(h, e.card) : e.text, e.img && [" ", pic(h, e.img, e.label)]))))));
 }
 
 /* ---------- card: the whole day as one dense, themed card ---------- */
