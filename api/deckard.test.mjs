@@ -6,7 +6,7 @@ import {
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
-import { MODES, renderView } from "../web/deckard/views.js";
+import { MODES, renderView, changeOf } from "../web/deckard/views.js";
 import { cardHtml, cardSvg, esc, htmlH } from "../web/deckard/cardfile.js";
 import { DECK, RANKS, SUITS, cardFace, cardName, dealCard, isCard, isRed } from "../web/deckard/deck.js";
 import { clampMonth, monthDays, monthLabel, monthOf, monthWeeks, shiftMonth } from "../web/deckard/calendar.js";
@@ -1787,4 +1787,50 @@ test("timeline: every edit of an item is its own event, with what it left there"
   assert.ok(events(cleared).filter((e) => e.includes("Sleep note")).at(-1).endsWith("cleared"));
   const imported = { ...d, log: [] };
   assert.equal(events(imported).filter((e) => e.includes("Sleep note")).length, 1, "no edits on record: one event");
+});
+
+test("timeline detail: each event says created, added, updated or deleted", () => {
+  // the rule on its own
+  assert.equal(changeOf(undefined, "hello"), "created");
+  assert.equal(changeOf("", "hello"), "created");
+  assert.equal(changeOf("hello", "hello world"), "added", "text on the end");
+  assert.equal(changeOf("hello world", "hello brave new world"), "added", "text in the middle, nothing taken out");
+  assert.equal(changeOf("hello world", "well, hello world"), "added", "text at the front");
+  assert.equal(changeOf("hello world", "hello there"), "updated", "something was taken out");
+  assert.equal(changeOf("hello", "jello"), "updated");
+  assert.equal(changeOf("hello", ""), "deleted");
+  assert.equal(changeOf("hello", "  "), "deleted", "blank is nothing");
+  assert.equal(changeOf(undefined, true), "created");
+  assert.equal(changeOf(true, false), "deleted", "unticked");
+  assert.equal(changeOf(["a"], ["a", "b"]), "added", "a choice added");
+  assert.equal(changeOf(["a", "b"], ["a", "c"]), "updated");
+  assert.equal(changeOf(["a"], []), "deleted");
+  assert.equal(changeOf(null, { bytes: 70, w: 1, h: 1 }), "created", "a picture");
+  assert.equal(changeOf({ bytes: 70, w: 1, h: 1 }, { bytes: 80, w: 2, h: 2 }), "updated");
+  assert.equal(changeOf({ bytes: 70, w: 1, h: 1 }, null), "deleted");
+  // in the timeline
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "n", type: "line", label: "Sleep note" }, { id: "e", type: "entries", label: "Done" }] }] });
+  const [note, done] = stamp.sections[0].items;
+  const h = (tag, props = {}, ...kids) => ({ tag, props, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
+  const find = (n, f, out = []) => { if (typeof n === "string") return out; if (f(n)) out.push(n); n.kids.forEach((k) => find(k, f, out)); return out; };
+  const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));
+  const at = (hh, mm) => Date.UTC(2027, 2, 5, hh, mm);
+  let d = makeDay("2027-03-05", stamp, at(5, 0), 0);
+  d = editValue(d, note, "Woke at 6", at(6, 0), 0);
+  d = editValue(d, note, "Woke at 6, groggy", at(7, 0), 0);
+  d = editValue(d, note, "Slept badly", at(8, 0), 0);
+  d = editValue(d, note, "", at(9, 0), 0);
+  d = addEntry(d, done, "called the bank", at(10, 0), 0);
+  const id = getValue(d, done)[0].id;
+  d = updateEntry(d, done, id, "called the bank back", at(11, 0), 0);
+  d = removeEntry(d, done, id, at(12, 0), 0);
+  const chips = (label) => find(renderView("timeline", d, h), (n) => n.tag === "li" && String(n.props.class).startsWith("tl-ev") && text(n).includes(label))
+    .map((li) => { const chip = find(li, (n) => n.tag === "span" && String(n.props.class ?? "").startsWith("chg"))[0]; return [chip?.props.title, text(li).trim().split(" ").slice(-3).join(" "), chip?.kids[0]]; });
+  assert.deepEqual(chips("Sleep note").map((c) => c[0]), ["created", "added", "updated", "deleted"], "a note's life");
+  assert.deepEqual(chips("Done").map((c) => c[0]), ["added", "updated", "deleted"], "an entry added, edited and removed is three events");
+  assert.deepEqual(chips("Sleep note").map((c) => c[2]), ["+", "+", "~", "-"], "the marks are + for created or added, ~ for updated, - for deleted, as in a diff");
+  assert.deepEqual(chips("Done").map((c) => c[2]), ["+", "~", "-"]);
+  assert.ok(text(renderView("timeline", d, h)).includes("called the bank back"), "the edit shows the new text");
+  // a removed entry shows what was removed; sunrise and sunset carry no label
+  assert.ok(chips("Done")[2][1].endsWith("back"), "the removal says which entry");
 });
