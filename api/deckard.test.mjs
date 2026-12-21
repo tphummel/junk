@@ -1758,3 +1758,33 @@ test("review a section: its items with a value per day, any item lights the day,
   assert.equal(j.section, "AM"); assert.deepEqual(j.days[3], { date: "2027-03-01", items: [{ item: "Weigh", lines: ["Yes"] }, { item: "Journal", lines: ["slept well\nwoke early"] }] });
   assert.equal(itemFileName("AM", "csv", T0, "section"), "deckard-section-am-2027-01-01.csv");
 });
+
+test("timeline: every edit of an item is its own event, with what it left there", () => {
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "S", items: [
+    { id: "n", type: "line", label: "Sleep note" }, { id: "w", type: "checkbox", label: "Weigh" }, { id: "t", type: "tags", label: "Tags", choices: ["a", "b"] }] }] });
+  const [note, weigh] = stamp.sections[0].items;
+  const h = (tag, props = {}, ...kids) => ({ tag, props, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
+  const find = (n, f, out = []) => { if (typeof n === "string") return out; if (f(n)) out.push(n); n.kids.forEach((k) => find(k, f, out)); return out; };
+  const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));
+  const at = (hh, mm) => Date.UTC(2027, 2, 5, hh, mm); // the card's offset is 0, so these are its clock times
+  let d = makeDay("2027-03-05", stamp, at(5, 0), 0);
+  d = editValue(d, note, "Woke at 6, groggy", at(6, 0), 0);
+  d = editValue(d, note, "Woke at 6, groggy at first, fine by 10", at(10, 0), 0);
+  d = editValue(d, note, "Woke at 6, groggy at first, fine by 10. Nap 2-3pm", at(14, 30), 0);
+  const events = (day) => find(renderView("timeline", day, h), (n) => n.tag === "li" && String(n.props.class).startsWith("tl-ev")).map(text);
+  const sleep = events(d).filter((e) => e.includes("Sleep note"));
+  assert.equal(sleep.length, 3, "three edits, three events");
+  assert.ok(sleep[0].includes("6:00 AM") && sleep[0].endsWith("Woke at 6, groggy"));
+  assert.ok(sleep[1].includes("10:00 AM") && sleep[1].includes("fine by 10") && !sleep[1].includes("Nap"));
+  assert.ok(sleep[2].includes("2:30 PM") && sleep[2].endsWith("Nap 2-3pm"), "the last one is the text on the card now");
+  // typing in a burst is still one event, and a checkbox ticked and unticked is two
+  d = editValue(d, note, "Woke at 6, groggy at first, fine by 10. Nap 2-3pm, then", at(14, 30) + 5000, 0);
+  assert.equal(events(d).filter((e) => e.includes("Sleep note")).length, 3, "a burst within a minute updates the same event");
+  d = editValue(editValue(d, weigh, true, at(15, 0), 0), weigh, false, at(16, 0), 0);
+  assert.deepEqual(events(d).filter((e) => e.includes("Weigh")).map((e) => e.trim().split(" ").pop()), ["Yes", "No"]);
+  // clearing the note is an event too; a card with no edits on record keeps its one event
+  const cleared = editValue(d, note, "", at(18, 0), 0);
+  assert.ok(events(cleared).filter((e) => e.includes("Sleep note")).at(-1).endsWith("cleared"));
+  const imported = { ...d, log: [] };
+  assert.equal(events(imported).filter((e) => e.includes("Sleep note")).length, 1, "no edits on record: one event");
+});
