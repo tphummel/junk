@@ -4,7 +4,7 @@ import {
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
   startsSession, cardName, heldFromMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands, removeSession,
 } from '/jacks-or-better/game.js';
-import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold, lossText } from '/jacks-or-better/coach.js';
+import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold, lossText, holdReturn, perCoin } from '/jacks-or-better/coach.js';
 
 /** Prefix for this page's localStorage keys and database name. It predates the page's move to /jacks-or-better/ and stays so saved hands are found. */
 const NAME = 'video-poker';
@@ -323,7 +323,10 @@ function coachSays(hand) {
   const name = playInfo(c.play).name;
   const keep = describeHold(hand.dealt, c.best, cardName);
   const cost = c.ok ? '' : lossText(c.loss, hand.bet);
-  const said = c.ok ? `Right play: ${name.toLowerCase()}.` : `Better play: hold ${keep} (${name.toLowerCase()}).${cost ? ' ' + cost : ''}`;
+  const better = c.bestEv === undefined ? name.toLowerCase() : `${name.toLowerCase()}, ${perCoin(c.bestEv)}`;
+  const yours = c.ev === undefined ? '' : ` Your hold: ${perCoin(c.ev)}.`;
+  const said = c.ok ? `Right play: ${name.toLowerCase()}${c.ev === undefined ? '' : `, ${perCoin(c.ev)}`}.`
+    : `Better play: hold ${keep} (${better}).${yours}${cost ? ' ' + cost : ''}`;
   if (!c.alt) return said;
   // A rare exception: the strategy list is what to learn, and this is only a note.
   return `${said} Rare exception: on these cards ${playInfo(c.alt).name.toLowerCase()} is slightly better than the list play.`;
@@ -515,13 +518,14 @@ function cardsEl(cards) {
 }
 
 /** One line of the missed hands log: a label, the cards, and the play they make. */
-function logLine(label, hand, mask, play) {
+function logLine(label, hand, mask, play, ev) {
   const row = document.createElement('div');
   const l = document.createElement('span'); l.className = 'lbl'; l.textContent = label;
   const cards = hand.filter((_, i) => mask & (1 << i));
   const v = document.createElement('span');
   if (cards.length) v.append(cardsEl(cards)); else v.textContent = 'Nothing';
-  if (play) v.append(document.createTextNode(` (${play})`));
+  const note = [play, typeof ev === 'number' ? perCoin(ev) : ''].filter(Boolean).join(', ');
+  if (note) v.append(document.createTextNode(` (${note})`));
   row.append(l, v);
   return row;
 }
@@ -554,8 +558,9 @@ function reviewEntry(r) {
   if (r.kind === 'missed') {
     const m = r.miss;
     const mine = m.mine ? playInfo(m.mine).name : 'not a play on the list';
-    li.append(logTime(m.at), logLine('Dealt', m.dealt, 0b11111), logLine('You held', m.dealt, m.held, mine),
-      logLine('Better hold', m.dealt, m.best, playInfo(m.play).name));
+    li.append(logTime(m.at), logLine('Dealt', m.dealt, 0b11111), logLine('You held', m.dealt, m.held, mine,
+      m.ev ?? holdReturn(m.dealt, m.held)),
+      logLine('Better hold', m.dealt, m.best, playInfo(m.play).name, m.bestEv ?? holdReturn(m.dealt, m.best)));
     const cost = lossText(m.loss, m.bet);
     if (cost) li.append(logNote(cost));
     if (m.alt) li.append(logNote(`Rare exception: ${playInfo(m.alt).name} is slightly better than the list play.`));
@@ -564,7 +569,8 @@ function reviewEntry(r) {
   }
   const h = r.hand;
   const mine = h.coach ? (h.coach.mine ? playInfo(h.coach.mine).name : 'not a play on the list') : null;
-  li.append(logTime(h.at), logLine('Dealt', h.dealt, 0b11111), logLine('You held', h.dealt, h.held, mine));
+  li.append(logTime(h.at), logLine('Dealt', h.dealt, 0b11111), logLine('You held', h.dealt, h.held, mine,
+    h.coach?.ev ?? holdReturn(h.dealt, h.held)));
   li.append(logLine('Result', h.final, 0b11111, `${handInfo(h.rank).name}, ${signed(h.won - h.bet)}`));
   li.append(logNote('Flagged for review.'));
   return li;

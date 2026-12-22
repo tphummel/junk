@@ -399,7 +399,8 @@ test('judge: right and wrong holds on clear hands', () => {
   const dealt = hand('Jh Jd 8h 4s 2c');
   const held = (m) => heldFromMask(m);
   const right = judge(dealt, held(0b00011));
-  assert.deepEqual(right, { ok: true, best: 0b00011, play: 'highPair', mine: 'highPair' });
+  assert.deepEqual(right, { ok: true, best: 0b00011, play: 'highPair', mine: 'highPair', ev: right.ev });
+  assert.ok(Math.abs(right.ev - 1.5365) < 0.01);
   const wrong = judge(dealt, held(0b00001));
   assert.equal(wrong.ok, false);
   assert.equal(wrong.best, 0b00011);
@@ -415,7 +416,9 @@ test('judge says how much expected return a wrong hold gave up', () => {
   const dealt = hand('Jh Jd 8h 4s 2c');
   const wrong = judge(dealt, heldFromMask(0b00001));
   assert.ok(wrong.loss > 0.5 && wrong.loss < 1.2, `one J instead of the pair: ${wrong.loss}`);
-  assert.ok(Math.abs(wrong.loss - (1.5365 - exactReturn(dealt, 0b00001))) < 0.01);
+  assert.ok(Math.abs(wrong.bestEv - 1.5365) < 0.01);
+  assert.ok(Math.abs(wrong.loss - (wrong.bestEv - wrong.ev)) < 0.0002);
+  assert.equal(wrong.ev, Math.round(exactReturn(dealt, 0b00001) * 10000) / 10000);
   assert.equal(judge(dealt, heldFromMask(0b00011)).loss, undefined, 'a right hold gives up nothing');
   assert.equal(lossText(0.5, 5), 'Expected return: 0.50 less per coin, 2.50 less on this 5-coin bet.');
   assert.equal(lossText(undefined, 5), '');
@@ -459,7 +462,7 @@ test('missedHands lists every wrong hold newest first with what was dealt, held 
     rec('new', 3, wrong), rec('plain', 4, null), rec('off', 0, { ...wrong, alt: 'lowPair' }),
   ]);
   assert.deepEqual(out.map((m) => m.id), ['new', 'old', 'off']);
-  assert.deepEqual(out[0], { id: 'new', at: 3, bet: 5, dealt, held: 0b00100, best: 0b11000, play: 'highPair', mine: 'jOnly', alt: null, loss: wrong.loss });
+  assert.deepEqual(out[0], { id: 'new', at: 3, bet: 5, dealt, held: 0b00100, best: 0b11000, play: 'highPair', mine: 'jOnly', alt: null, loss: wrong.loss, ev: wrong.ev, bestEv: wrong.bestEv });
   assert.equal(out[2].alt, 'lowPair');
   assert.equal(describeHold(dealt, out[0].held, cardName), 'J♠');
   assert.equal(describeHold(dealt, out[0].best, cardName), 'K♠ K♦');
