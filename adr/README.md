@@ -10,7 +10,7 @@ How the site (`web/`), API (`api/`) and Docker image projects are built and ship
 | [0004](0004-interface.md) | Every visual element must communicate state or hierarchy; plain copy about the user's task; emoji only as a project's identity icon |
 | [0005](0005-browser-data.md) | Browser-stored data: one JSON export and import format, weekly backup reminder, record ids and times, opt-in location |
 | [0006](0006-worker-routes.md) | Worker routes: JSON APIs and session-dependent rendered pages; public by default, sign-in with one line, cross-site writes refused |
-| [0007](0007-server-data.md) | Server data: one D1 database with migrations the Worker applies; per-user data owner-scoped, exportable and deletable, capped |
+| [0007](0007-server-data.md) | Server data: one D1 database with migrations the Worker applies; per-user data owner-scoped, exportable and deletable, capped; plus ownerless UUID-link data |
 | [0008](0008-accounts.md) | Passkey accounts for the whole site: server-side sessions, unlock for sensitive actions, backup codes |
 | [0009](0009-docker-images.md) | Docker image projects: one folder and workflow each, tested then built, tagged by metadata-action, pushed to GHCR |
 | [0010](0010-slide-decks.md) | Slide decks: one `web/decks/<name>/` folder with a single-file `index.html` and a `bottom.html` bar of widget slots, no third-party code, a random seed at 7:1 contrast in one mode |

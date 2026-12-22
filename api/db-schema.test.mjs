@@ -11,6 +11,7 @@ test("ensureSchema creates the tables and records the migration", async () => {
   assert.deepEqual(
     tables(db).filter((n) => !n.startsWith("sqlite_")),
     [
+      "app_jigseer_hits", "app_jigseer_puzzles",
       "app_party_post_comments", "app_party_post_events", "app_party_post_guests", "app_party_post_opens",
       "auth_backup_codes", "auth_challenges", "auth_events", "auth_passkeys", "auth_sessions", "auth_users", "schema_migrations",
     ],

@@ -141,6 +141,43 @@ export const MIGRATIONS: Migration[] = [
 )`,
     ],
   },
+  {
+    // Hosted Jigseer (api/jigseer/README.md). A puzzle id is a random UUID and the link is the permission to use it. Times are
+    // epoch milliseconds. 0004 adds the owner. The indexes serve the transcript, leaderboard, story and live-update queries.
+    id: "0003_jigseer",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS app_jigseer_puzzles (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  total_pieces  INTEGER,
+  notes         TEXT,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+)`,
+      `CREATE TABLE IF NOT EXISTS app_jigseer_hits (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  puzzle_id         TEXT NOT NULL REFERENCES app_jigseer_puzzles(id) ON DELETE CASCADE,
+  player_name       TEXT NOT NULL,
+  connection_count  INTEGER NOT NULL DEFAULT 1,
+  ip_address        TEXT,
+  user_agent        TEXT,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL
+)`,
+      `CREATE INDEX IF NOT EXISTS app_jigseer_hits_created ON app_jigseer_hits(puzzle_id, created_at)`,
+      `CREATE INDEX IF NOT EXISTS app_jigseer_hits_updated ON app_jigseer_hits(puzzle_id, updated_at)`,
+    ],
+  },
+  {
+    // Hosted Jigseer: a puzzle has an owner, the signed-in account that created it (api/jigseer/README.md). Only the owner can
+    // delete it; link holders write its hits and settings. Nullable because ALTER TABLE ADD COLUMN cannot add a NOT NULL
+    // column without a default; the app always sets it, and 0003 never shipped a row.
+    id: "0004_jigseer_owner",
+    statements: [
+      `ALTER TABLE app_jigseer_puzzles ADD COLUMN user_id TEXT REFERENCES auth_users(id)`,
+      `CREATE INDEX IF NOT EXISTS app_jigseer_puzzles_user ON app_jigseer_puzzles(user_id, created_at)`,
+    ],
+  },
 ];
 
 const ready = new WeakMap<object, Promise<void>>();
