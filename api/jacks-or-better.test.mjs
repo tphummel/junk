@@ -9,7 +9,7 @@ import {
   parseCap, endIfFull, sessionHandCount, flaggedHands, removeSession,
   parseBankroll, sessionBuyIns, assignBuyIns,
 } from '../web/jacks-or-better/game.js';
-import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, missedHands, reviewHands, describeHold, playInfo } from '../web/jacks-or-better/coach.js';
+import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, lossText, missedHands, reviewHands, describeHold, playInfo } from '../web/jacks-or-better/coach.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
 const card = (s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]);
@@ -399,7 +399,8 @@ test('judge: right and wrong holds on clear hands', () => {
   const dealt = hand('Jh Jd 8h 4s 2c');
   const held = (m) => heldFromMask(m);
   const right = judge(dealt, held(0b00011));
-  assert.deepEqual(right, { ok: true, best: 0b00011, play: 'highPair', mine: 'highPair' });
+  assert.deepEqual(right, { ok: true, best: 0b00011, play: 'highPair', mine: 'highPair', ev: right.ev });
+  assert.ok(Math.abs(right.ev - 1.5365) < 0.01);
   const wrong = judge(dealt, held(0b00001));
   assert.equal(wrong.ok, false);
   assert.equal(wrong.best, 0b00011);
@@ -409,6 +410,18 @@ test('judge: right and wrong holds on clear hands', () => {
   assert.equal(judge(hand('Ah Kh Qh Jh 2c'), held(0b01111)).ok, true);
   assert.equal(judge(hand('9c 9d 9h 9s 2c'), held(0b01111)).ok, true);
   assert.equal(judge(hand('2c 5d 8h 9s Kc'), held(0)).ok, false);
+});
+
+test('judge says how much expected return a wrong hold gave up', () => {
+  const dealt = hand('Jh Jd 8h 4s 2c');
+  const wrong = judge(dealt, heldFromMask(0b00001));
+  assert.ok(wrong.loss > 0.5 && wrong.loss < 1.2, `one J instead of the pair: ${wrong.loss}`);
+  assert.ok(Math.abs(wrong.bestEv - 1.5365) < 0.01);
+  assert.ok(Math.abs(wrong.loss - (wrong.bestEv - wrong.ev)) < 0.0002);
+  assert.equal(wrong.ev, Math.round(exactReturn(dealt, 0b00001) * 10000) / 10000);
+  assert.equal(judge(dealt, heldFromMask(0b00011)).loss, undefined, 'a right hold gives up nothing');
+  assert.equal(lossText(0.5, 5), 'Expected return: 0.50 less per coin, 2.50 less on this 5-coin bet.');
+  assert.equal(lossText(undefined, 5), '');
 });
 
 test('judge grades by the list and only flags a footnoted exception', () => {
@@ -443,13 +456,13 @@ test('coachStats counts decisions, the longest right run and what was missed', (
 test('missedHands lists every wrong hold newest first with what was dealt, held and wanted', () => {
   const dealt = hand('2c 7d Js Ks Kd');
   const wrong = judge(dealt, [false, false, true, false, false]);
-  const rec = (id, at, coach) => ({ id, at, dealt, held: 0b00100, ...(coach ? { coach } : {}) });
+  const rec = (id, at, coach) => ({ id, at, bet: 5, dealt, held: 0b00100, ...(coach ? { coach } : {}) });
   const out = missedHands([
     rec('old', 1, wrong), rec('right', 2, { ok: true, best: 0b11000, play: 'highPair', mine: 'highPair' }),
     rec('new', 3, wrong), rec('plain', 4, null), rec('off', 0, { ...wrong, alt: 'lowPair' }),
   ]);
   assert.deepEqual(out.map((m) => m.id), ['new', 'old', 'off']);
-  assert.deepEqual(out[0], { id: 'new', at: 3, dealt, held: 0b00100, best: 0b11000, play: 'highPair', mine: 'jOnly', alt: null });
+  assert.deepEqual(out[0], { id: 'new', at: 3, bet: 5, dealt, held: 0b00100, best: 0b11000, play: 'highPair', mine: 'jOnly', alt: null, loss: wrong.loss, ev: wrong.ev, bestEv: wrong.bestEv });
   assert.equal(out[2].alt, 'lowPair');
   assert.equal(describeHold(dealt, out[0].held, cardName), 'J♠');
   assert.equal(describeHold(dealt, out[0].best, cardName), 'K♠ K♦');

@@ -1,5 +1,5 @@
 import { HANDS, SUITS, RANKS, MIN_BET, MAX_BET, handInfo, cardName } from '/jacks-or-better/game.js';
-import { describeHold, playInfo } from '/jacks-or-better/coach.js';
+import { describeHold, playInfo, lossText, perCoin } from '/jacks-or-better/coach.js';
 import {
   UNITS, MAX_MONEY, MAX_COINS, startLive, addMoney, setHands, setNote, setPayoutNote, endLive, openLive, liveTotals, allTime, coinsToMoney,
   buildPhoto, buildEntry, sessionEntries, removeLive, parseBackup, mergeNewer, toBackup, parseWhole, judgeHold,
@@ -245,13 +245,16 @@ function entryEl(e, unit) {
     if (e.held !== null) {
       const mask = e.held;
       const cards = e.dealt.filter((_, i) => mask & (1 << i));
-      li.append(line('You held', cards.length ? cardsInline(cards) : 'Nothing'));
+      const ev = e.verdict && typeof e.verdict.ev === 'number' ? ` (${perCoin(e.verdict.ev)})` : '';
+      li.append(line('You held', cards.length ? cardsInline(cards) : 'Nothing', ev));
     }
     if (e.verdict) {
       if (e.verdict.ok) li.append(line('Coach', 'Optimal'));
       else {
         const better = e.dealt.filter((_, i) => e.verdict.best & (1 << i));
-        li.append(line('Better hold', better.length ? cardsInline(better) : 'Nothing', ` (${playInfo(e.verdict.play).name})`));
+        li.append(line('Better hold', better.length ? cardsInline(better) : 'Nothing', ` (${playInfo(e.verdict.play).name}${typeof e.verdict.bestEv === 'number' ? `, ${perCoin(e.verdict.bestEv)}` : ''})`));
+        const cost = lossText(e.verdict.loss, e.bet);
+        if (cost) li.append(line('Cost', cost.replace(/^Expected return: /, '')));
       }
     }
   }
