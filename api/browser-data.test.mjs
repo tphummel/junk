@@ -201,13 +201,14 @@ test("every page's copy of browser-data.js is current (run skill/browser-data/sc
   const { stale, problems } = syncCopies({ check: true });
   assert.deepEqual(problems, []);
   assert.deepEqual(stale, []);
-  assert.equal(COPIES.length, 11);
+  assert.equal(COPIES.length, 12);
 });
 
 test("each page uses its own prefix for the device keys", () => {
   const uses = {
     "lost-cities/app.js": 'loadDevice(store, "lost-cities:")',
     "pounce/app.js": "loadDevice(store, 'pounce:')",
+    "walkie/app.js": "const PREFIX = 'walkie:'",
     "yahtzee/engine.js": "loadDevice(DEVICE_STORE, 'yahtzee:')",
     "solitaire/index.html": "loadDevice(DEVICE_STORE,'solitaire-')",
     "monopoly-asset-manager/index.html": "const DEVICE_PREFIX = 'monopoly-asset-manager:'",
