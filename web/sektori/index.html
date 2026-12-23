@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Sektori</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2D8BD2 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #287BBB;
+      --support: #587A96;
+      --accent:  #D22D5B;
+      --bg: #FFFFFF;
+      --text: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #2D8BD2;
+        --support: #5F84A1;
+        --accent:  #D7476F;
+        --bg: #111111;
+        --text: #EEEEEE;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 56rem; padding: .5rem 1rem 4rem; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
+    h1, h2 { color: var(--primary); }
+    h1 { font-size: 1.6rem; margin: 1rem 0 .5rem; }
+    h2 { font-size: 1.15rem; margin: 0 0 .6rem; }
+    h3 { font-size: .95rem; margin: 1rem 0 .4rem; }
+    section { border-top: 1px solid var(--support); padding-top: 1rem; margin-top: 1.6rem; }
+    .muted { color: var(--support); }
+    small.muted { display: block; margin-top: 2rem; }
+    .notice { border-left: 4px solid var(--accent); padding: .3rem .8rem; margin: 1rem 0; }
+    .notice p { margin: .2rem 0; }
+    .summary { display: flex; flex-wrap: wrap; gap: .3rem 2rem; margin: 0 0 .5rem; }
+    .summary div { min-width: 6rem; }
+    .summary dt { color: var(--support); font-size: .85rem; }
+    .summary dd { margin: 0; font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .6rem .8rem; }
+    .fields > div { min-width: 0; }
+    label { display: block; font-size: .85rem; font-weight: 600; margin-bottom: .15rem; }
+    input { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--support); border-radius: 6px; padding: .4rem .5rem; }
+    button { font: inherit; padding: .5rem .9rem; border: 1px solid var(--primary); border-radius: 6px; background: transparent; color: var(--primary); cursor: pointer; }
+    button.main { background: var(--primary); color: #FFFFFF; font-weight: 700; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    @media (prefers-color-scheme: dark) { button.main { color: #111111; } }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: 1rem; }
+    .error { color: var(--accent); font-weight: 600; margin: .6rem 0 0; }
+    .scroll { overflow-x: auto; margin: 0 -1rem; padding: 0 1rem; }
+    table { border-collapse: collapse; font-size: .9rem; white-space: nowrap; }
+    th, td { padding: .3rem .6rem; text-align: right; border-bottom: 1px solid var(--support); font-variant-numeric: tabular-nums; }
+    th { color: var(--support); font-size: .8rem; font-weight: 600; vertical-align: bottom; }
+    th.l, td.l { text-align: left; }
+    td.l button { border: 0; padding: 0; text-decoration: underline; font-size: inherit; }
+    tr.editing td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+    [hidden] { display: none !important; }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/sektori/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/sektori/apple-touch-icon.png">
+  <link rel="manifest" href="/sektori/manifest.webmanifest">
+</head>
+<body>
+  <h1>🛸 Sektori</h1>
+
+  <div id="reminder" class="notice" role="alert" hidden>
+    <p id="reminder-text"></p>
+    <div class="actions"><button id="reminder-export" type="button" class="main">Export now</button><button id="reminder-later" type="button">Remind me tomorrow</button></div>
+  </div>
+
+  <section id="log">
+    <h2 id="form-title">Add a game</h2>
+    <form id="game-form" autocomplete="off" novalidate>
+      <h3>When</h3>
+      <div class="fields">
+        <div><label for="f-date">Date</label><input id="f-date" type="date" required></div>
+        <div><label for="f-time">Time of day</label><input id="f-time" type="time" required></div>
+      </div>
+      <h3>Setup</h3>
+      <div class="fields">
+        <div><label for="f-mode">Mode</label><input id="f-mode" list="modes"></div>
+        <div><label for="f-difficulty">Difficulty</label><input id="f-difficulty" list="difficulties"></div>
+        <div><label for="f-ship">Ship</label><input id="f-ship" list="ships"></div>
+      </div>
+      <h3>Decks</h3>
+      <div class="fields" id="decks"></div>
+      <h3>Result</h3>
+      <div class="fields" id="result"></div>
+      <h3>Counts</h3>
+      <div class="fields" id="counts"></div>
+      <datalist id="modes"></datalist><datalist id="difficulties"></datalist><datalist id="ships"></datalist><datalist id="deck-names"></datalist>
+      <p id="form-error" class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="save" type="submit" class="main">Save game</button>
+        <button id="cancel" type="button" hidden>Cancel</button>
+        <button id="delete" type="button" hidden>Delete game</button>
+        <span id="saved" class="muted" role="status"></span>
+      </div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Games</h2>
+    <dl class="summary" id="summary" hidden>
+      <div><dt>Games</dt><dd id="s-games"></dd></div>
+      <div><dt>Best score</dt><dd id="s-best"></dd></div>
+      <div><dt>Average score</dt><dd id="s-average"></dd></div>
+      <div><dt>Time played</dt><dd id="s-time"></dd></div>
+    </dl>
+    <p id="empty" class="muted">No games yet. Add one above.</p>
+    <div class="scroll" id="table-wrap" hidden>
+      <table><thead id="head"></thead><tbody id="rows"></tbody></table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Backup</h2>
+    <p id="last-backup" class="muted"></p>
+    <div class="actions">
+      <button id="export" type="button">Export backup</button>
+      <button id="import" type="button">Import backup</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div id="import-panel" class="notice" hidden>
+      <p id="import-text"></p>
+      <div id="import-buttons" class="actions"></div>
+    </div>
+    <p id="backup-notice" class="muted" role="status"></p>
+    <div class="fields" style="max-width:20rem">
+      <div><label for="device-label">This device</label><input id="device-label" type="text" maxlength="40"></div>
+    </div>
+    <p id="device-code" class="muted"></p>
+    <p class="muted">Data stays on this device. You can also drop a backup file anywhere on this page.</p>
+  </section>
+
+  <small id="version" class="muted">2026-12-23T00:23:49Z</small>
+  <script type="module" src="/sektori/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/sektori/sw.js', { scope: '/sektori/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
