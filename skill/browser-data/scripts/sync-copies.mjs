@@ -25,6 +25,7 @@ export const COPIES = [
   { to: "web/mario-3-journal/browser-data.js", mode: "file" },
   { to: "web/mario-64-journal/browser-data.js", mode: "file" },
   { to: "web/mario-galaxy-journal/browser-data.js", mode: "file" },
+  { to: "web/sektori/browser-data.js", mode: "file" },
   { to: "web/yahtzee/engine.js", mode: "block" },
   { to: "web/solitaire/index.html", mode: "block" },
   { to: "web/rps/index.html", mode: "block" },
