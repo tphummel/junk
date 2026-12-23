@@ -16,7 +16,7 @@ const ROWS = [
   "2026-11-08|2:22p|4,213,680|23m 15s|4/4|3,848|19|14|6,274|3|12|1|6,175.4|9|138|197|72|21|3|999|5",
   "2026-11-09|1:39p|566,480|5m 32s|1/5|668|3|4|925|1|2|1|1,139.3|5|29|41|12|3|0|273|5",
   "2026-11-10|2:54p|484,330|4m 43s|1/5|658|5|1|984|0|2|0|156.6|2|28|36|9|5|0|348|5",
-  "2026-12-09|4:10p|4,959,610|28m 11s|5/5|3,841|26|16|6,658|3|14|2|7,165.8|8|148|212|85|21|3|797|5",
+  "2026-12-09|4:10p|4,959,610|28m 11s|5/1|3,841|26|16|6,658|3|14|2|7,165.8|8|148|212|85|21|3|797|5",
 ].map((row) => Object.fromEntries(row.split("|").map((v, i) => [COLUMNS[i], v])));
 
 const enter = (typed, n = 1) => makeRun(typed, { id: `r${n}`, now: 1_800_000_000_000, offset: OFFSET, deviceId: DEVICE });
@@ -38,7 +38,7 @@ test("mode, difficulty and ship default to Campaign, Experience and Redeemer; de
   for (const run of saved) assert.deepEqual([run.mode, run.difficulty, run.ship, run.decks], ["Campaign", "Experience", "Redeemer", []]);
   const first = saved[0];
   assert.deepEqual(
-    [first.score, first.gameSeconds, first.world, first.worlds, first.glimmer, first.travel, first.letters, first.rainbow, first.maxChain, first.maxStrikeCombo],
+    [first.score, first.gameSeconds, first.sequence, first.level, first.glimmer, first.travel, first.letters, first.rainbow, first.maxChain, first.maxStrikeCombo],
     [1215300, 612, 2, 5, 1465, 2085.1, 11, 1, 750, 5],
   );
 });
@@ -63,7 +63,7 @@ test("only the date, time and score are required; counts left blank are not stor
   assert.ok(out.ok);
   assert.deepEqual(Object.keys(out.run).sort(), ["at", "decks", "deviceId", "difficulty", "id", "mode", "offset", "score", "ship", "updatedAt"]);
   assert.equal(formatRun(out.run).gameTime, "");
-  for (const bad of [{ date: "" }, { date: "2026-02-30" }, { time: "25:00" }, { time: "" }, { score: "" }, { score: "1.5" }, { gameTime: "soon" }, { worldSeq: "6/5" }, { glimmer: "-3" }, { travel: "far" }, { rainbow: "x" }]) {
+  for (const bad of [{ date: "" }, { date: "2026-02-30" }, { time: "25:00" }, { time: "" }, { score: "" }, { score: "1.5" }, { gameTime: "soon" }, { worldSeq: "0/5" }, { glimmer: "-3" }, { travel: "far" }, { rainbow: "x" }]) {
     const r = enter({ ...ROWS[0], ...bad });
     assert.equal(r.ok, false, JSON.stringify(bad));
     assert.match(r.error, /\w/);
@@ -77,8 +77,8 @@ test("typing helpers accept the forms used on paper", () => {
   assert.equal(parseDistance("1,139.3"), 1139.3);
   assert.deepEqual([parseDuration("10m 12s"), parseDuration("10m12s"), parseDuration("10:12"), parseDuration("28m"), parseDuration("45s"), parseDuration("1m 75s"), parseDuration("")], [612, 612, 612, 1680, 45, null, null]);
   assert.equal(formatDuration(1691), "28m 11s");
-  assert.deepEqual(parseWorldSeq("4/4"), { world: 4, worlds: 4 });
-  assert.equal(parseWorldSeq("5/1"), null);
+  assert.deepEqual(parseWorldSeq("4/4"), { sequence: 4, level: 4 });
+  assert.deepEqual(parseWorldSeq("5/1"), { sequence: 5, level: 1 }, "sequence 5, level 1");
   assert.deepEqual([parseClock("12:48p"), parseClock("12:05a"), parseClock("4:31 PM"), parseClock("16:31"), parseClock("13:00p")], [768, 5, 991, 991, null]);
   assert.deepEqual([formatClock(0), formatClock(768), formatClock(991)], ["12:00a", "12:48p", "4:31p"]);
   assert.equal(formatNumber(1234.5, 1), "1,234.5");
@@ -98,7 +98,7 @@ test("a record survives a backup file round trip, and bad records are dropped", 
   assert.equal(normalizeRun({ ...saved[0], id: "" }), null);
   assert.equal(normalizeRun({ ...saved[0], score: "5" }), null);
   assert.equal(normalizeRun({ ...saved[0], at: "now" }), null);
-  const messy = normalizeRun({ ...saved[0], deviceId: "nope", kills: -4, glimmer: 1.5, world: 9, worlds: 3, mode: "", decks: ["a", 3, "b"] });
+  const messy = normalizeRun({ ...saved[0], deviceId: "nope", kills: -4, glimmer: 1.5, sequence: 0, level: 3, mode: "", decks: ["a", 3, "b"] });
   assert.equal(messy.deviceId, undefined);
-  assert.deepEqual([messy.kills, messy.glimmer, messy.world, messy.mode, messy.decks], [undefined, undefined, undefined, "Campaign", ["a", "b"]]);
+  assert.deepEqual([messy.kills, messy.glimmer, messy.sequence, messy.mode, messy.decks], [undefined, undefined, undefined, "Campaign", ["a", "b"]]);
 });

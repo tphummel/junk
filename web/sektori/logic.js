@@ -37,7 +37,7 @@ export const COUNTS = [
  * @typedef {{
  *   id: string, at: number, offset: number, updatedAt: number, deviceId?: string,
  *   mode: string, difficulty: string, ship: string, decks: string[],
- *   score: number, gameSeconds?: number, world?: number, worlds?: number, travel?: number,
+ *   score: number, gameSeconds?: number, sequence?: number, level?: number, travel?: number,
  *   [count: string]: any,
  * }} Run
  */
@@ -70,12 +70,12 @@ export function parseDuration(text) {
 /** Seconds as "10m 12s". @param {number} sec */
 export const formatDuration = (sec) => `${Math.floor(sec / 60)}m ${sec % 60}s`;
 
-/** "2/5" as world reached out of worlds in the sequence. Null when it is not that form or the first is past the second. @param {any} text */
+/** "2/5" as the sequence and the level reached in it, such as 5/1 for sequence 5, level 1. Either can be the larger. Null when it is not that form. @param {any} text */
 export function parseWorldSeq(text) {
   const m = /^(\d{1,2})\s*\/\s*(\d{1,2})$/.exec(String(text ?? "").trim());
   if (!m) return null;
-  const [world, worlds] = [Number(m[1]), Number(m[2])];
-  return world >= 1 && worlds >= world ? { world, worlds } : null;
+  const [sequence, level] = [Number(m[1]), Number(m[2])];
+  return sequence >= 1 && level >= 1 ? { sequence, level } : null;
 }
 
 /** Time of day in minutes after midnight from "12:48p", "4:31 PM", "16:31" or "09:05". Null when it is not a time. @param {any} text */
@@ -155,9 +155,9 @@ export function makeRun(t, ctx) {
   }
   if (String(t.worldSeq ?? "").trim()) {
     const w = parseWorldSeq(t.worldSeq);
-    if (!w) return { ok: false, error: "Enter the world sequence like 2/5, with the world reached first." };
-    run.world = w.world;
-    run.worlds = w.worlds;
+    if (!w) return { ok: false, error: "Enter the world sequence like 2/5: the sequence, then the level." };
+    run.sequence = w.sequence;
+    run.level = w.level;
   }
   if (String(t.travel ?? "").trim()) {
     const d = parseDistance(t.travel);
@@ -191,7 +191,7 @@ export function formatRun(r) {
     date, time: formatClock(minutes), mode: r.mode, difficulty: r.difficulty, ship: r.ship, decks: r.decks,
     score: formatNumber(r.score),
     gameTime: r.gameSeconds === undefined ? "" : formatDuration(r.gameSeconds),
-    worldSeq: r.world === undefined ? "" : `${r.world}/${r.worlds}`,
+    worldSeq: r.sequence === undefined ? "" : `${r.sequence}/${r.level}`,
     travel: r.travel === undefined ? "" : formatNumber(r.travel, 1),
   };
   for (const { key } of COUNTS) out[key] = r[key] === undefined ? "" : formatNumber(r[key]);
@@ -231,9 +231,9 @@ export function normalizeRun(r) {
   const dev = cleanDeviceId(r.deviceId);
   if (dev) run.deviceId = dev;
   if (Number.isInteger(r.gameSeconds) && r.gameSeconds >= 0) run.gameSeconds = r.gameSeconds;
-  if (Number.isInteger(r.world) && Number.isInteger(r.worlds) && r.world >= 1 && r.worlds >= r.world) {
-    run.world = r.world;
-    run.worlds = r.worlds;
+  if (Number.isInteger(r.sequence) && Number.isInteger(r.level) && r.sequence >= 1 && r.level >= 1) {
+    run.sequence = r.sequence;
+    run.level = r.level;
   }
   if (finite(r.travel) !== null && r.travel >= 0) run.travel = Math.round(r.travel * 10) / 10;
   for (const { key } of COUNTS) if (Number.isInteger(r[key]) && r[key] >= 0) run[key] = r[key];
