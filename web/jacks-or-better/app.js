@@ -248,9 +248,9 @@ function renderControls() {
   const bal = balance();
   $('balance').textContent = money(bal);
   const broke = !round && bal < MIN_BET;
-  $('main').textContent = round ? 'Draw' : 'Deal';
+  $('main').textContent = round ? 'Draw' : startsNow ? 'Start session' : 'Deal';
   $('main').disabled = broke;
-  $('max').hidden = !!round;
+  $('max').hidden = !!round || startsNow;
   $('flagBox').hidden = !round;
   $('flag').checked = !!(round && round.flag);
   $('max').disabled = bal < MIN_BET;
@@ -295,7 +295,7 @@ function renderHandCount() {
 /** Why the next deal cannot happen, in a sentence, or an empty string when it can. */
 function dealBlocked() {
   if (round) return '';
-  if (startsNow) return bankrollWanted === null ? 'Enter a starting bankroll to deal.' : '';
+  if (startsNow) return bankrollWanted === null ? 'Enter a starting bankroll to start a session.' : '';
   return derived().open && balance() < MIN_BET ? 'Out of money: add more or end the session.' : '';
 }
 
@@ -650,22 +650,40 @@ function render() {
 
 // ---- play ----------------------------------------------------------------------------------
 
-function startRound(wanted) {
-  const now = Date.now();
-  const plan = planDeal(sessions, hands, now, uid(), offset(),
+/**
+ * Start a session. Nothing starts one for you: after a session ends, or goes stale, you press Start session.
+ * It opens the session with the coach, hand limit and bankroll chosen, and closes a stale or full one at its last hand.
+ */
+function startSession() {
+  if (round || !startsNow) return Promise.resolve();
+  const plan = planDeal(sessions, hands, Date.now(), uid(), offset(),
     { coach: coachWanted, cap: capWanted, bankroll: bankrollWanted, buyInId: uid() });
-  const opens = plan.changes.includes(plan.session);
-  const bal = opens ? (plan.buyIns.length ? plan.buyIns[0].amount : 0) : derived().openMoney;
+  const amount = plan.buyIns.length ? plan.buyIns[0].amount : 0;
+  if (amount < MIN_BET) return Promise.resolve();
+  return commit(() => {
+    sessions = upsertById(sessions, plan.changes);
+    buyIns = buyIns.concat(plan.buyIns);
+    bet = Math.min(bet, amount, MAX_BET);
+    last = null;
+    if (scope === 'session') viewId = null;
+  }, { records: { sessions: plan.changes, buyIns: plan.buyIns } });
+}
+
+function startRound(wanted) {
+  if (startsNow) return Promise.resolve();
+  const now = Date.now();
+  const plan = planDeal(sessions, hands, now, uid(), offset(), {});
+  // The clock can pass the session's six hour limit between the last redraw and this tap: start nothing, show Start session.
+  if (plan.changes.length) { render(); return Promise.resolve(); }
+  const bal = derived().openMoney;
   if (bal < MIN_BET) return Promise.resolve();
   return commit(() => {
     bet = Math.min(wanted, bal, MAX_BET);
     ls.set('bet', String(bet));
-    sessions = upsertById(sessions, plan.changes);
-    buyIns = buyIns.concat(plan.buyIns);
     round = newRound(bet, plan.session.id, now, undefined, plan.session.coach);
     last = null;
     if (scope === 'session') viewId = null;
-  }, { records: plan.changes.length ? { sessions: plan.changes, buyIns: plan.buyIns } : null, dataChanged: plan.changes.length > 0 });
+  });
 }
 
 function finishHand() {
@@ -709,7 +727,7 @@ $('guide').addEventListener('click', () => {
   $('guideDialog').showModal();
 });
 $('guideClose').addEventListener('click', () => $('guideDialog').close());
-$('main').addEventListener('click', () => (round ? finishHand() : startRound(bet)));
+$('main').addEventListener('click', () => (round ? finishHand() : startsNow ? startSession() : startRound(bet)));
 $('max').addEventListener('click', () => startRound(MAX_BET));
 $('endSession').addEventListener('click', () => {
   const ended = round ? null : endCurrent(sessions, hands, Date.now());
