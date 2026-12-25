@@ -1,0 +1,478 @@
+/*
+ * pale-ale: a style sheet inspired by the Sierra Nevada Pale Ale label.
+ * Lime green paper with a printed dot screen, dark green ink, white lettering with a dark
+ * edge, a yellow scroll banner with an orange rule, and double hairline frames with cut corners.
+ *
+ * Use (ADR 0003):  <link rel="stylesheet" href="/styles/pale-ale/pale-ale.css">
+ * Docs and live examples: /styles/pale-ale/
+ *
+ * Everything is prefixed: classes `pal-`, custom properties `--pal-`. The only
+ * element rules are under the opt-in `.pal` class, so linking the sheet changes
+ * nothing until a page asks for it. Light and dark mode follow the OS; set
+ * data-theme="light" or "dark" on <html> to force one.
+ *
+ * Breaking changes (renaming or removing a class or token, changing what one
+ * means) go in a new file, pale-ale-2.css. Additive changes are fine here.
+ */
+
+/* ---- tokens ------------------------------------------------------------ */
+
+:root {
+  color-scheme: light dark;
+
+  /* palette, light. Contrast: text/bg 13.7, muted/bg 7.1, green-ink/bg 6.1,
+     rule/bg 4.6, ink/green 6.3, ink/green-high 7.6, ink-soft/green 4.9,
+     on-yellow/yellow 12.1, ink/yellow 8.9, white/edge 12.8 */
+  --pal-bg: #F4F9E6;
+  --pal-surface: #FFFFFF;
+  --pal-text: #0E2E1A;
+  --pal-muted: #3C5A44;
+  --pal-green: #8CC63F;          /* the label paper: fills, with ink on top */
+  --pal-green-high: #B4D43A;     /* the paper warms to yellow-green toward the top and bottom edges */
+  --pal-green-ink: #1E6B35;      /* green as text or lines on bg and surface */
+  --pal-ink: #0A3A1D;            /* the label's dark green print, on green and yellow */
+  --pal-ink-soft: #0E4C27;       /* secondary print on green */
+  --pal-edge: #0A3A1D;           /* outline and shadow of white lettering */
+  --pal-white: #FFFFFF;
+  --pal-yellow: #F9D423;
+  --pal-on-yellow: #1A1A0A;
+  --pal-orange: #E8502B;         /* the scroll's inner rule: a line, never text */
+  --pal-rule: #3F7F2A;           /* grid lines on bg and surface */
+  --pal-focus: #0A3A1D;
+
+  /* type */
+  --pal-font-display: "Rockwell Extra Bold", Rockwell, Clarendon, "Roboto Slab", "Bookman Old Style", "Palatino Linotype", Georgia, serif;
+  --pal-font-text: Clarendon, "Bookman Old Style", "Palatino Linotype", Georgia, serif;
+  --pal-font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --pal-font-script: "Snell Roundhand", "Apple Chancery", "Segoe Script", "Brush Script MT", Georgia, serif;
+  --pal-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --pal-track-label: 0.12em;
+  --pal-track-value: 0.06em;
+
+  /* space and shape */
+  --pal-space: 0.5rem;
+  --pal-cell-pad: 0.7rem 1rem;
+  --pal-radius: 0.15rem;
+  --pal-cut: 0.9rem;             /* corner cut of the label frame */
+
+  /* context: components read these, so the same markup works on the page
+     background and inside a .pal-panel */
+  --pal-fg: var(--pal-text);
+  --pal-fg-muted: var(--pal-muted);
+  --pal-line: var(--pal-rule);
+  --pal-heading: var(--pal-green-ink);
+  --pal-accent: var(--pal-green-ink);
+  --pal-field: var(--pal-surface);   /* what sits under cells and inputs */
+  --pal-shadow: 0 1px 2px #0A3A1D26, 0 10px 24px -14px #0A3A1D66;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* Contrast: text/bg 15.8, muted/bg 10.0, green-ink/bg 10.3, green-ink/surface 8.4,
+     rule/bg 5.8, rule/surface 4.7; the panel and its ink are unchanged */
+  :root:not([data-theme="light"]) {
+    --pal-bg: #0C1D12;
+    --pal-surface: #15301F;
+    --pal-text: #EFF7DC;
+    --pal-muted: #B3CBA9;
+    --pal-green-ink: #A5D65A;
+    --pal-rule: #6FA23A;
+    --pal-focus: #F9D423;
+    --pal-shadow: 0 1px 2px #000A, 0 10px 24px -14px #000;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --pal-bg: #0C1D12;
+  --pal-surface: #15301F;
+  --pal-text: #EFF7DC;
+  --pal-muted: #B3CBA9;
+  --pal-green-ink: #A5D65A;
+  --pal-rule: #6FA23A;
+  --pal-focus: #F9D423;
+  --pal-shadow: 0 1px 2px #000A, 0 10px 24px -14px #000;
+}
+:root[data-theme="light"] { color-scheme: light; }
+
+/* ---- page: opt in with class="pal" on <body> --------------------------- */
+
+.pal {
+  margin: 0;
+  background: var(--pal-bg);
+  color: var(--pal-fg);
+  font: 1rem/1.55 var(--pal-font-body);
+  -webkit-text-size-adjust: 100%;
+}
+.pal *, .pal *::before, .pal *::after { box-sizing: border-box; }
+/* :where keeps these defaults weaker than the .pal-title classes */
+:where(.pal) h1, :where(.pal) h2, :where(.pal) h3, :where(.pal) h4 {
+  font-family: var(--pal-font-display);
+  font-weight: 900;
+  line-height: 1.05;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--pal-heading);
+  margin: 0 0 0.5em;
+}
+.pal :where(h1) { font-size: clamp(2.4rem, 8vw, 4.25rem); }
+.pal :where(h2) { font-size: clamp(1.6rem, 4vw, 2.3rem); }
+.pal :where(h3) { font-size: 1.25rem; }
+.pal :where(h4) { font-size: 1rem; letter-spacing: var(--pal-track-label); }
+.pal a { color: var(--pal-green-ink); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+.pal a:hover { text-decoration-thickness: 2px; }
+.pal :focus-visible { outline: 3px solid var(--pal-focus); outline-offset: 2px; }
+.pal hr { border: 0; height: 5px; border-block: 1px solid var(--pal-line); margin: 2rem 0; }
+.pal code, .pal kbd { font-family: var(--pal-font-mono); font-size: 0.9em; }
+
+/* ---- type -------------------------------------------------------------- */
+
+/* display headline. On a panel it is white lettering with a dark green edge and
+   a hard drop, like PALE ALE on the label: the edge is what it is read against. */
+.pal-title {
+  font-family: var(--pal-font-display);
+  font-weight: 900;
+  text-transform: uppercase;
+  line-height: 0.95;
+  letter-spacing: 0.02em;
+  color: var(--pal-heading);
+  margin: 0;
+}
+.pal-panel .pal-title, .pal-neck .pal-title {
+  --pal-o: 0.035em;
+  text-shadow:
+    var(--pal-o) 0 0 var(--pal-edge), calc(var(--pal-o) * -1) 0 0 var(--pal-edge),
+    0 var(--pal-o) 0 var(--pal-edge), 0 calc(var(--pal-o) * -1) 0 var(--pal-edge),
+    var(--pal-o) var(--pal-o) 0 var(--pal-edge), calc(var(--pal-o) * -1) var(--pal-o) 0 var(--pal-edge),
+    var(--pal-o) calc(var(--pal-o) * -1) 0 var(--pal-edge), calc(var(--pal-o) * -1) calc(var(--pal-o) * -1) 0 var(--pal-edge),
+    0.05em 0.07em 0 var(--pal-edge);
+}
+.pal-title--xl { font-size: clamp(2.8rem, 11vw, 5.5rem); }
+.pal-title--lg { font-size: clamp(2rem, 6vw, 3.25rem); }
+.pal-title--md { font-size: clamp(1.4rem, 4vw, 2rem); }
+
+/* italic script flourish: "Finest Quality", "Purest Ingredients" */
+.pal-script {
+  font-family: var(--pal-font-script);
+  font-style: italic;
+  font-weight: 700;
+  font-size: 1.35rem;
+  line-height: 1.1;
+  color: var(--pal-accent);
+}
+
+/* small spaced caps */
+.pal-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-transform: uppercase;
+  letter-spacing: var(--pal-track-label);
+  color: var(--pal-fg-muted);
+}
+
+/* running copy: a bold serif, tight and centered-friendly like the label's blurb */
+.pal-copy {
+  max-width: 36rem;
+  font: 600 1rem/1.4 var(--pal-font-text);
+  color: var(--pal-fg);
+}
+.pal-copy--center { text-align: center; margin-inline: auto; }
+
+/* date stamp printed in dots on the label's edge: "01 PKGD 11/11/26" */
+.pal-stamp {
+  font: 0.8rem/1.2 var(--pal-font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--pal-fg-muted);
+}
+
+/* ---- banner: the yellow scroll ----------------------------------------- */
+
+.pal-banner {
+  display: inline-block;
+  padding: 0.5em 2em;
+  background: var(--pal-yellow);
+  color: var(--pal-on-yellow);
+  font-family: var(--pal-font-display);
+  font-weight: 900;
+  font-size: clamp(1.1rem, 3.5vw, 1.7rem);
+  line-height: 1.1;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: center;
+  /* unequal corners give the scroll its curl; two rules around it, orange then ink */
+  border-radius: 0.2rem 1.2rem 0.2rem 1.2rem;
+  box-shadow: 0 0 0 3px var(--pal-orange), 0 0 0 5px var(--pal-ink);
+  margin: 5px;
+}
+
+/* ---- panel: the green label, with a cut-corner double frame ------------ */
+
+.pal-panel, .pal-neck {
+  --pal-fg: var(--pal-ink);
+  --pal-fg-muted: var(--pal-ink-soft);
+  --pal-line: var(--pal-ink);
+  --pal-heading: var(--pal-white);
+  --pal-accent: var(--pal-ink);
+  --pal-field: transparent;
+  position: relative;
+  padding: clamp(1.5rem, 4vw, 2.5rem);
+  color: var(--pal-fg);
+  /* the printed dot screen over paper that warms toward the edges; it is the label's look */
+  background:
+    radial-gradient(circle at center, #0A3A1D1F 0.7px, transparent 0.9px) 0 0 / 4px 4px,
+    linear-gradient(180deg, var(--pal-green-high) 0%, var(--pal-green) 30%, var(--pal-green) 70%, var(--pal-green-high) 100%);
+}
+.pal-panel { border-radius: var(--pal-radius); box-shadow: var(--pal-shadow); }
+
+/* two hairline rings with cut corners: the ring is an octagon minus a smaller octagon */
+.pal-panel::before, .pal-panel::after {
+  content: "";
+  position: absolute;
+  background: var(--pal-ink);
+  pointer-events: none;
+  --c: var(--pal-cut);
+  clip-path: polygon(evenodd,
+    var(--c) 0, calc(100% - var(--c)) 0, 100% var(--c), 100% calc(100% - var(--c)),
+    calc(100% - var(--c)) 100%, var(--c) 100%, 0 calc(100% - var(--c)), 0 var(--c),
+    calc(var(--c) + var(--t) * 0.414) var(--t), calc(100% - var(--c) - var(--t) * 0.414) var(--t),
+    calc(100% - var(--t)) calc(var(--c) + var(--t) * 0.414), calc(100% - var(--t)) calc(100% - var(--c) - var(--t) * 0.414),
+    calc(100% - var(--c) - var(--t) * 0.414) calc(100% - var(--t)), calc(var(--c) + var(--t) * 0.414) calc(100% - var(--t)),
+    var(--t) calc(100% - var(--c) - var(--t) * 0.414), var(--t) calc(var(--c) + var(--t) * 0.414));
+}
+.pal-panel::before { inset: 0.45rem; --t: 2px; }
+.pal-panel::after { inset: calc(0.45rem + 5px); --t: 1px; --c: calc(var(--pal-cut) - 5px); }
+.pal-panel > * { position: relative; z-index: 1; }
+.pal-panel a { color: var(--pal-ink); }
+.pal-panel--flat { background: var(--pal-green); }
+.pal-panel--center { text-align: center; }
+
+/* quiet version for content on the page background: surface, one rule */
+.pal-card {
+  position: relative;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  background: var(--pal-surface);
+  color: var(--pal-fg);
+  border: 1px solid var(--pal-line);
+  border-radius: var(--pal-radius);
+}
+
+/* ---- neck: the arched neck label --------------------------------------- */
+
+.pal-neck {
+  padding-top: calc(var(--pal-arch, 1.75rem) + 1.25rem);
+  text-align: center;
+  clip-path: polygon(0 var(--pal-arch, 1.75rem), 18% var(--pal-arch, 1.75rem), 28% 0, 72% 0, 82% var(--pal-arch, 1.75rem), 100% var(--pal-arch, 1.75rem), 100% 100%, 0 100%);
+}
+.pal-neck > * { position: relative; }
+
+/* ruled strip with cut ends: "HANDCRAFTED ALE" */
+.pal-cartouche {
+  display: inline-block;
+  padding: 0.3em 2rem;
+  font-family: var(--pal-font-display);
+  font-weight: 900;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: var(--pal-track-label);
+  color: var(--pal-accent);
+  border-block: 2px solid var(--pal-line);
+  clip-path: polygon(0.7rem 0, calc(100% - 0.7rem) 0, 100% 50%, calc(100% - 0.7rem) 100%, 0.7rem 100%, 0 50%);
+}
+
+/* ---- strip and grid: ruled facts --------------------------------------- */
+
+/* one line of facts split by bars: 12 FL. OZ. | ALC. 5.6% BY VOL. */
+.pal-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: var(--pal-track-label);
+  color: var(--pal-fg);
+}
+.pal-strip > li { padding: 0.1rem 0.8rem; }
+.pal-strip > li + li { border-left: 2px solid var(--pal-line); }
+
+/* The container draws top and left, each cell draws right and bottom, so every
+   edge is drawn once however the cells wrap. */
+.pal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--pal-cell-min, 9.5rem), 1fr));
+  border-top: 1px solid var(--pal-line);
+  border-left: 1px solid var(--pal-line);
+  color: var(--pal-fg);
+}
+.pal-grid--2 { grid-template-columns: repeat(2, 1fr); }
+.pal-grid--3 { grid-template-columns: repeat(3, 1fr); }
+.pal-grid--4 { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 34rem) {
+  .pal-grid--3, .pal-grid--4 { grid-template-columns: repeat(2, 1fr); }
+}
+
+.pal-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: var(--pal-cell-pad);
+  text-align: center;
+  background: var(--pal-field);
+  border-right: 1px solid var(--pal-line);
+  border-bottom: 1px solid var(--pal-line);
+}
+.pal-cell--wide { grid-column: 1 / -1; }
+.pal-cell--left { text-align: left; }
+.pal-cell--tall { padding-block: 1.4rem; }
+
+.pal-value {
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-transform: uppercase;
+  letter-spacing: var(--pal-track-value);
+  font-variant-numeric: tabular-nums;
+  color: var(--pal-accent);
+}
+.pal-value--plain { color: var(--pal-fg); }
+.pal-value--lg { font-size: 1.25rem; }
+.pal-value--xl {
+  font-family: var(--pal-font-display);
+  font-weight: 900;
+  font-size: clamp(1.8rem, 5vw, 2.6rem);
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+.pal-cell > .pal-label { color: var(--pal-fg-muted); }
+
+/* ---- table ------------------------------------------------------------- */
+
+.pal-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--pal-fg);
+  border: 1px solid var(--pal-line);
+}
+.pal-table caption {
+  caption-side: top;
+  padding: 0 0 0.6rem;
+  text-align: left;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: var(--pal-track-label);
+  color: var(--pal-fg-muted);
+}
+.pal-table th, .pal-table td {
+  padding: 0.55rem 0.9rem;
+  text-align: left;
+  border: 1px solid var(--pal-line);
+}
+.pal-table thead th {
+  background: var(--pal-green);
+  color: var(--pal-ink);
+  border-color: var(--pal-ink);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: var(--pal-track-label);
+}
+.pal-table tbody th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: var(--pal-track-label);
+  color: var(--pal-fg-muted);
+}
+.pal-table td { font-variant-numeric: tabular-nums; }
+.pal-table .pal-num { text-align: right; }
+.pal-table-wrap { overflow-x: auto; }
+
+/* ---- controls ---------------------------------------------------------- */
+
+/* yellow like the scroll, with an ink edge and a hard drop that flattens when pressed */
+.pal-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 2.75rem;
+  padding: 0.55rem 1.4rem;
+  font: 700 0.85rem/1 var(--pal-font-body);
+  text-transform: uppercase;
+  letter-spacing: var(--pal-track-label);
+  text-decoration: none;
+  cursor: pointer;
+  color: var(--pal-on-yellow);
+  background: var(--pal-yellow);
+  border: 2px solid var(--pal-ink);
+  border-radius: 0.2rem 0.8rem 0.2rem 0.8rem;
+  box-shadow: 0 3px 0 var(--pal-orange);
+  transition: transform 0.1s, box-shadow 0.1s, filter 0.1s;
+}
+.pal-button:hover { filter: brightness(1.05); }
+.pal-button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--pal-orange); }
+.pal-button:focus-visible { outline: 3px solid var(--pal-focus); outline-offset: 3px; }
+.pal-button[disabled], .pal-button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; box-shadow: none; transform: none; filter: none; }
+
+.pal-button--green { color: var(--pal-ink); background: var(--pal-green); box-shadow: 0 3px 0 var(--pal-ink); }
+.pal-button--green:active { box-shadow: 0 1px 0 var(--pal-ink); }
+.pal-button--ghost {
+  color: var(--pal-green-ink);
+  background: transparent;
+  border-color: var(--pal-line);
+  box-shadow: none;
+}
+.pal-panel .pal-button--ghost { color: var(--pal-ink); }
+.pal-button--ghost:active { transform: none; }
+.pal-button--block { display: flex; width: 100%; }
+
+.pal-field { display: grid; gap: 0.35rem; }
+.pal-input, .pal-select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.8rem;
+  font: 1rem/1.3 var(--pal-font-body);
+  color: var(--pal-text);
+  background: var(--pal-surface);
+  border: 1px solid var(--pal-rule);
+  border-radius: var(--pal-radius);
+}
+.pal-input::placeholder { color: var(--pal-muted); opacity: 1; }
+.pal-input:focus-visible, .pal-select:focus-visible { outline: 3px solid var(--pal-focus); outline-offset: 1px; border-color: var(--pal-green-ink); }
+.pal-input[aria-invalid="true"] { border-color: var(--pal-orange); box-shadow: inset 4px 0 0 var(--pal-orange); }
+
+/* ---- badge, divider ---------------------------------------------------- */
+
+.pal-badge {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-transform: uppercase;
+  letter-spacing: var(--pal-track-label);
+  color: var(--pal-accent);
+  border: 1px solid var(--pal-line);
+  border-radius: 99px;
+}
+.pal-badge--solid { color: var(--pal-on-yellow); background: var(--pal-yellow); border-color: var(--pal-ink); }
+
+/* two hairlines with a gap, like the label's ruled edges */
+.pal-divider {
+  height: 5px;
+  margin: 1.5rem 0;
+  border: 0;
+  border-block: 1px solid var(--pal-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pal-button { transition: none; }
+}
+@media print {
+  .pal-panel, .pal-neck { print-color-adjust: exact; -webkit-print-color-adjust: exact; box-shadow: none; }
+}

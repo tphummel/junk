@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>pale ale style sheet</title>
+  <link rel="stylesheet" href="pale-ale.css">
+  <style>
+    /* storybook chrome only; the components below come from pale-ale.css */
+    .sb { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 72rem; margin: 0 auto; padding: 0 1rem 5rem; gap: 0 2.5rem; }
+    @media (min-width: 60rem) { .sb { grid-template-columns: 12rem minmax(0, 1fr); } }
+    .sb header { grid-column: 1 / -1; padding: 1.5rem 0 2rem; }
+    .hero { display: grid; gap: 0.9rem; justify-items: center; text-align: center; padding-block: clamp(2rem, 6vw, 3.5rem); }
+    .hero .pal-copy { margin: 0; }
+    .sb nav { position: sticky; top: 1rem; align-self: start; display: none; }
+    @media (min-width: 60rem) { .sb nav { display: block; } }
+    .sb nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.1rem; }
+    .sb nav a { display: block; padding: 0.35rem 0.6rem; border-left: 2px solid var(--pal-rule); color: var(--pal-fg); text-decoration: none; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: var(--pal-track-label); }
+    .sb nav a:hover { color: var(--pal-green-ink); border-color: var(--pal-green-ink); }
+    .theme { display: flex; gap: 0.4rem; margin-top: 1.25rem; flex-wrap: wrap; }
+    .theme button { font: inherit; font-size: 0.75rem; }
+    .theme button[aria-pressed="true"] { background: var(--pal-green); color: var(--pal-ink); border-color: var(--pal-ink); }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+    .top .theme { margin: 0; }
+    main section { padding-top: 2.5rem; scroll-margin-top: 0.5rem; }
+    main section > p { max-width: 42rem; }
+    .demo { padding: clamp(1rem, 3vw, 1.75rem); background: var(--pal-bg); border: 1px dashed var(--pal-rule); border-radius: var(--pal-radius); }
+    .demo + details { margin-top: 0.5rem; }
+    .stack { display: grid; gap: 1.25rem; }
+    .row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
+    details summary { cursor: pointer; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: var(--pal-track-label); color: var(--pal-fg-muted); padding: 0.4rem 0; }
+    pre { margin: 0; overflow-x: auto; padding: 1rem; background: var(--pal-surface); border: 1px solid var(--pal-rule); border-radius: var(--pal-radius); font: 0.8rem/1.5 var(--pal-font-mono); color: var(--pal-fg); tab-size: 2; }
+    .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.75rem; }
+    .sw { border: 1px solid var(--pal-rule); border-radius: var(--pal-radius); overflow: hidden; background: var(--pal-surface); }
+    .sw i { display: block; height: 3.5rem; border-bottom: 1px solid var(--pal-rule); }
+    .sw div { padding: 0.5rem 0.65rem; font-size: 0.8rem; line-height: 1.4; }
+    .sw code { display: block; font-size: 0.75rem; word-break: break-all; }
+    .sw .pass { color: var(--pal-fg-muted); }
+    .spec-type { display: grid; gap: 1rem; }
+    footer { grid-column: 1 / -1; margin-top: 3rem; font-size: 0.85rem; color: var(--pal-fg-muted); }
+  </style>
+  <meta name="theme-color" content="#8CC63F">
+  <link rel="icon" href="/styles/pale-ale/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/styles/pale-ale/apple-touch-icon.png">
+  <link rel="manifest" href="/styles/pale-ale/manifest.webmanifest">
+</head>
+<body class="pal">
+<div class="sb">
+  <header>
+    <div class="top">
+      <span class="pal-label"><a href="/">junk</a> / style sheets / pale ale</span>
+      <div class="theme" id="theme" role="group" aria-label="Preview theme"></div>
+    </div>
+    <div class="pal-panel hero">
+      <span class="pal-script">Finest Quality</span>
+      <h1 class="pal-title pal-title--xl">Pale Ale</h1>
+      <span class="pal-cartouche">Style sheet</span>
+      <p class="pal-copy pal-copy--center">Lime green paper, dark green print, white lettering with a dark edge, and a yellow scroll, inspired by the Sierra Nevada Pale Ale label. Plain CSS, no fonts or scripts to load, light and dark.</p>
+    </div>
+  </header>
+
+  <nav aria-label="Sections">
+    <ul>
+      <li><a href="#use">Use it</a></li>
+      <li><a href="#palette">Palette</a></li>
+      <li><a href="#type">Type</a></li>
+      <li><a href="#banner">Banner</a></li>
+      <li><a href="#panel">Panel</a></li>
+      <li><a href="#neck">Neck label</a></li>
+      <li><a href="#grid">Strip, grid</a></li>
+      <li><a href="#table">Table</a></li>
+      <li><a href="#controls">Controls</a></li>
+      <li><a href="#badge">Badge, divider</a></li>
+    </ul>
+  </nav>
+
+  <main>
+    <section id="use">
+      <h2>Use it</h2>
+      <p>Link the sheet from any page on this site, then add <code>class="pal"</code> to <code>&lt;body&gt;</code> for the page defaults. Nothing changes until you do: every class is prefixed <code>pal-</code> and every custom property <code>--pal-</code>. Plain element selectors only apply under <code>.pal</code>.</p>
+      <pre>&lt;link rel="stylesheet" href="/styles/pale-ale/pale-ale.css"&gt;
+&lt;body class="pal"&gt;
+  &lt;div class="pal-panel"&gt;
+    &lt;h1 class="pal-title pal-title--lg"&gt;Hello&lt;/h1&gt;
+  &lt;/div&gt;
+&lt;/body&gt;</pre>
+      <p>Components read context variables (<code>--pal-fg</code>, <code>--pal-line</code>, <code>--pal-accent</code>, <code>--pal-heading</code>, <code>--pal-field</code>), so the same markup works on the page and inside a <code>.pal-panel</code>, where the panel flips them to dark green print on lime paper and white headings. The panel keeps its green in dark mode. Force a theme with <code>data-theme="light"</code> or <code>"dark"</code> on <code>&lt;html&gt;</code>; the switch above does that for this page.</p>
+    </section>
+
+    <section id="palette">
+      <h2>Palette</h2>
+      <p>Values below are read from the live sheet, so they follow the theme switch. Ratios are WCAG contrast against the stated background; text needs 4.5, lines and controls 3. White headings on the panel are read against their dark green edge.</p>
+      <div class="swatches" id="swatches"></div>
+    </section>
+
+    <section id="type">
+      <h2>Type</h2>
+      <p>Display type is a heavy slab serif in caps (Rockwell, Clarendon, Roboto Slab or Georgia, whichever the device has). Running copy is a bold serif like the label's blurb. Labels and values are small caps with wide tracking. The stamp is dot-matrix style for dates.</p>
+      <div class="demo spec-type">
+        <h1 class="pal-title pal-title--lg">Pale Ale</h1>
+        <span class="pal-script">Purest Ingredients</span>
+        <span class="pal-label">Bottle conditioned</span>
+        <span class="pal-value">12 fl. oz.</span>
+        <p class="pal-copy">Bold and complex with pine and citrus notes from whole-cone hops, first brewed in 1980. Still family owned, operated and argued over.</p>
+        <span class="pal-stamp">01 Pkgd 11/11/26</span>
+      </div>
+    </section>
+
+    <section id="banner">
+      <h2>Banner</h2>
+      <p>The yellow scroll with an orange and an ink rule around it. It sizes to its text, so wrap it in a centered block for a header.</p>
+      <div class="demo">
+        <div class="row">
+          <span class="pal-banner">Sierra Nevada</span>
+          <span class="pal-banner">Cheers</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel">
+      <h2>Panel</h2>
+      <p>The green label: a printed dot screen on paper that warms toward the edges, inside a double hairline frame with cut corners. <code>pal-panel--flat</code> drops the screen, for large areas and print. <code>pal-card</code> is the quiet version for content on the page background.</p>
+      <div class="demo stack">
+        <div class="pal-panel pal-panel--center">
+          <span class="pal-script">Finest Quality</span>
+          <h3 class="pal-title pal-title--md">Panel</h3>
+          <p class="pal-copy pal-copy--center">Dark green print on lime, white lettering for headings.</p>
+        </div>
+        <div class="pal-panel pal-panel--flat">
+          <h3 class="pal-title pal-title--md">Flat panel</h3>
+          <p class="pal-copy">Solid green, for large areas or print.</p>
+        </div>
+        <div class="pal-card">
+          <h3 class="pal-title pal-title--md">Card</h3>
+          <p class="pal-copy">Surface color and a rule, for content that should stay quiet.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="neck">
+      <h2>Neck label</h2>
+      <p>The arched label that wraps the bottle's neck, for a page or section title. <code>pal-cartouche</code> is the ruled strip with cut ends that sits under it, and also works inside a panel.</p>
+      <div class="demo">
+        <div class="pal-neck">
+          <h3 class="pal-title pal-title--lg">Pale Ale</h3>
+          <span class="pal-cartouche">Handcrafted Ale</span>
+          <p class="pal-label">Since 1980</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="grid">
+      <h2>Strip, grid</h2>
+      <p><code>pal-strip</code> is one line of facts split by bars, like <em>12 fl. oz. | alc. 5.6% by vol.</em> on the label. <code>pal-grid</code> is ruled cells with spaced caps: cells share their lines however they wrap. Use <code>pal-cell--wide</code> to span a full row, <code>pal-grid--2</code>, <code>--3</code> or <code>--4</code> for fixed columns (two on a phone), or no modifier to fit as many as the width allows.</p>
+      <div class="demo stack">
+        <div class="pal-panel pal-panel--flat">
+          <ul class="pal-strip">
+            <li>12 fl. oz.</li>
+            <li>Alc. 5.6% by vol.</li>
+            <li>Bottle conditioned</li>
+          </ul>
+        </div>
+        <div class="pal-grid pal-grid--4">
+          <div class="pal-cell pal-cell--tall"><span class="pal-label">Score</span><span class="pal-value pal-value--xl">128</span></div>
+          <div class="pal-cell pal-cell--tall"><span class="pal-label">Streak</span><span class="pal-value pal-value--xl">7</span></div>
+          <div class="pal-cell pal-cell--tall"><span class="pal-label">Best</span><span class="pal-value pal-value--xl">212</span></div>
+          <div class="pal-cell pal-cell--tall"><span class="pal-label">Games</span><span class="pal-value pal-value--xl">31</span></div>
+          <div class="pal-cell pal-cell--wide"><span class="pal-label">Last played</span><span class="pal-value pal-value--plain">Sat, Nov 21</span></div>
+        </div>
+        <div class="pal-panel pal-panel--flat">
+          <div class="pal-grid">
+            <div class="pal-cell"><span class="pal-value">Chico, CA</span></div>
+            <div class="pal-cell"><span class="pal-value">Mills River, NC</span></div>
+            <div class="pal-cell pal-cell--wide"><span class="pal-value">Family owned, operated and argued over</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="table">
+      <h2>Table</h2>
+      <p>The same rules in a real table, with a green header row. Wrap it in <code>pal-table-wrap</code> if it can overflow a phone. Numbers right-align with <code>pal-num</code>.</p>
+      <div class="demo">
+        <div class="pal-table-wrap">
+          <table class="pal-table">
+            <caption>Standings</caption>
+            <thead><tr><th scope="col">Team</th><th scope="col" class="pal-num">W</th><th scope="col" class="pal-num">L</th><th scope="col" class="pal-num">Pct</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Green</th><td class="pal-num">12</td><td class="pal-num">4</td><td class="pal-num">.750</td></tr>
+              <tr><th scope="row">Yellow</th><td class="pal-num">9</td><td class="pal-num">7</td><td class="pal-num">.563</td></tr>
+              <tr><th scope="row">White</th><td class="pal-num">3</td><td class="pal-num">13</td><td class="pal-num">.188</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="controls">
+      <h2>Controls</h2>
+      <p>Buttons are yellow like the scroll, with an ink edge and an orange drop that flattens when pressed; <code>pal-button--green</code> and <code>pal-button--ghost</code> step down in weight. An invalid input gets an orange bar on its left edge. Inputs are 44px tall.</p>
+      <div class="demo stack">
+        <div class="row">
+          <button class="pal-button" type="button">Pour one</button>
+          <button class="pal-button pal-button--green" type="button">Cheers</button>
+          <button class="pal-button pal-button--ghost" type="button">Cancel</button>
+          <button class="pal-button" type="button" disabled>Disabled</button>
+        </div>
+        <div class="pal-grid pal-grid--2" style="--pal-cell-pad: 1rem">
+          <div class="pal-cell pal-cell--left">
+            <div class="pal-field">
+              <label class="pal-label" for="sb-name">Name</label>
+              <input class="pal-input" id="sb-name" placeholder="Your name" autocomplete="off">
+            </div>
+          </div>
+          <div class="pal-cell pal-cell--left">
+            <div class="pal-field">
+              <label class="pal-label" for="sb-size">Size</label>
+              <select class="pal-select" id="sb-size"><option>12 oz bottle</option><option>12 oz can</option><option>Draft</option></select>
+            </div>
+          </div>
+          <div class="pal-cell pal-cell--left pal-cell--wide">
+            <div class="pal-field">
+              <label class="pal-label" for="sb-bad">Batch</label>
+              <input class="pal-input" id="sb-bad" value="11/11" aria-invalid="true">
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="badge">
+      <h2>Badge, divider</h2>
+      <p>Badges are small caps in a pill; the solid one is for an exception that needs to be seen. The divider is two hairlines, like the label's ruled edges.</p>
+      <div class="demo">
+        <div class="row"><span class="pal-badge">Bottle conditioned</span><span class="pal-badge pal-badge--solid">Offline</span></div>
+        <hr class="pal-divider">
+        <div class="pal-panel pal-panel--flat"><div class="row"><span class="pal-badge">Handcrafted</span><span class="pal-badge pal-badge--solid">Offline</span></div><hr class="pal-divider"><span class="pal-label">Please recycle</span></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>Source: <code>web/styles/pale-ale/pale-ale.css</code> in <a href="https://github.com/tphummel/junk">tphummel/junk</a>. Decision record: ADR 0003.</footer>
+</div>
+<script>
+(() => {
+  // Show each demo's markup under it, taken from the DOM so it cannot drift.
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  for (const demo of document.querySelectorAll('.demo')) {
+    const lines = demo.innerHTML.replace(/\s+style="--pal-cell-pad: 1rem"/g, '').replace(/^\n+|\s+$/g, '').split('\n');
+    const indent = Math.min(...lines.filter(l => l.trim()).map(l => l.match(/^ */)[0].length));
+    const d = document.createElement('details');
+    const s = document.createElement('summary'); s.textContent = 'Markup';
+    const pre = document.createElement('pre'); pre.textContent = lines.map(l => l.slice(indent)).join('\n');
+    d.append(s, pre); demo.after(d);
+  }
+
+  // Theme switch: auto follows the OS, light and dark set data-theme on <html>.
+  const root = document.documentElement, box = document.getElementById('theme');
+  const get = () => { try { return localStorage.getItem('pal-theme') || 'auto'; } catch { return 'auto'; } };
+  const set = v => { try { v === 'auto' ? localStorage.removeItem('pal-theme') : localStorage.setItem('pal-theme', v); } catch {} };
+  function apply(v) {
+    v === 'auto' ? root.removeAttribute('data-theme') : root.setAttribute('data-theme', v);
+    for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.v === v);
+    swatches();
+  }
+  for (const v of ['auto', 'light', 'dark']) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pal-button pal-button--ghost'; b.dataset.v = v; b.textContent = v;
+    b.onclick = () => { set(v); apply(v); };
+    box.append(b);
+  }
+
+  // Palette swatches read from the computed sheet, with contrast against a background.
+  const lum = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const tokens = [
+    ['--pal-bg', 'page'], ['--pal-surface', 'cards, inputs'], ['--pal-text', 'text', '--pal-bg'], ['--pal-muted', 'muted text', '--pal-bg'],
+    ['--pal-green', 'the label paper', '--pal-ink', 'ink on it'], ['--pal-green-high', 'paper at the edges', '--pal-ink', 'ink on it'],
+    ['--pal-green-ink', 'green text, lines', '--pal-bg'], ['--pal-ink', 'print on green', '--pal-green'], ['--pal-ink-soft', 'muted print on green', '--pal-green'],
+    ['--pal-edge', 'edge of white lettering', '--pal-white', 'white on it'], ['--pal-yellow', 'the scroll', '--pal-on-yellow', 'text on it'],
+    ['--pal-on-yellow', 'text on yellow', '--pal-yellow'], ['--pal-orange', 'scroll rule: lines only', '--pal-bg', 'vs bg, 3 needed'], ['--pal-rule', 'grid lines', '--pal-bg'],
+  ];
+  function swatches() {
+    const cs = getComputedStyle(root), val = n => cs.getPropertyValue(n).trim().toUpperCase();
+    const out = document.getElementById('swatches'); out.replaceChildren();
+    for (const [name, use, vs, note] of tokens) {
+      const hex = val(name), el = document.createElement('div'); el.className = 'sw';
+      const chip = document.createElement('i'); chip.style.background = `var(${name})`;
+      const meta = document.createElement('div');
+      const code = document.createElement('code'); code.textContent = `${name} ${hex}`;
+      meta.append(code, use);
+      if (vs && /^#[0-9A-F]{6}$/.test(hex)) {
+        const r = ratio(hex, val(vs));
+        const p = document.createElement('div'); p.className = 'pass'; p.textContent = `${r.toFixed(1)}:1 ${note || 'vs ' + vs.replace('--pal-', '')}`; meta.append(p);
+      }
+      el.append(chip, meta); out.append(el);
+    }
+  }
+  apply(get());
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', swatches);
+})();
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => {
+      navigator.serviceWorker.register('/styles/pale-ale/sw.js', { scope: '/styles/pale-ale/' }).catch(() => {});
+    });
+  }
+</script>
+</body>
+</html>
