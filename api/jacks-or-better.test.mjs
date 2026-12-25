@@ -9,10 +9,11 @@ import {
   parseCap, endIfFull, sessionHandCount, flaggedHands, removeSession,
   parseBankroll, sessionBuyIns, assignBuyIns,
 } from '../web/jacks-or-better/game.js';
-import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, lossText, missedHands, reviewHands, describeHold, playInfo } from '../web/jacks-or-better/coach.js';
+import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, lossText, missedHands, reviewHands, describeHold, playInfo, handExpectation, expectedTotals } from '../web/jacks-or-better/coach.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
 const card = (s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]);
+const cards = (s) => s.split(' ').map(card);
 const hand = (s) => s.split(' ').map(card);
 
 test('evaluate names every hand rank', () => {
@@ -689,4 +690,42 @@ test('removeSession drops the session with its hands and buy-ins and leaves the 
   assert.deepEqual(out.removed, { sessions: ['s1'], hands: ['a', 'c'], buyIns: ['x'] });
   assert.equal(sessions.length, 2); assert.equal(hands.length, 3); assert.equal(buyIns.length, 3);
   assert.deepEqual(removeSession(sessions, hands, buyIns, 'nope').removed, { sessions: [], hands: [], buyIns: [] });
+});
+
+test('exactReturn pays a royal flush 800 a coin at five coins and 250 below that', () => {
+  const royal = cards('As Ks Qs Js Ts');
+  assert.equal(exactReturn(royal, 0b11111), 800);
+  assert.equal(exactReturn(royal, 0b11111, 250), 250);
+  const four = cards('As Ks Qs Js 2c');
+  assert.ok(exactReturn(four, 0b01111, 250) < exactReturn(four, 0b01111) / 2, 'four to a royal is worth far less below five coins');
+  assert.equal(exactReturn(royal, 0b11111), 800, 'the five coin pay is back after a lower one was scored');
+});
+
+test('handExpectation is the worth of your hold and of the list hold, at the pay of the bet', () => {
+  const hand = cards('2c 7d Js Ks Kd');
+  const wrong = handExpectation(hand, 0b00100, 5);
+  assert.ok(wrong.ev < 0.5 && wrong.bestEv > 1.5, 'a lone jack is worth far less than the pair of kings');
+  assert.deepEqual(handExpectation(hand, 0b11000, 5), { ev: wrong.bestEv, bestEv: wrong.bestEv });
+  assert.deepEqual(handExpectation(hand, 0b00100, 1), wrong, 'a hand with no royal in reach is worth the same at one coin');
+  const royalDraw = cards('As Ks Qs Js 2c');
+  const five = handExpectation(royalDraw, 0b01111, 5); const one = handExpectation(royalDraw, 0b01111, 1);
+  assert.ok(five.ev > 18 && one.ev < 8, 'four to a royal is worth far less below five coins');
+  assert.equal(one.bestEv, one.ev);
+});
+
+test('expectedTotals sums what hands were worth and what they paid, over the hands that are known', () => {
+  const hands = [
+    { id: 'a', bet: 5, won: 0 },   // worth 0.5 a coin held, 1.5 played right
+    { id: 'b', bet: 2, won: 10 },  // worth 1.0, played right
+    { id: 'c', bet: 5, won: 25 },  // not scored yet
+  ];
+  const known = { a: { ev: 0.5, bestEv: 1.5 }, b: { ev: 1, bestEv: 1 } };
+  const x = expectedTotals(hands, (h) => known[h.id] ?? null);
+  assert.equal(x.hands, 3); assert.equal(x.known, 2); assert.equal(x.pending, 1);
+  assert.equal(x.expected, (0.5 - 1) * 5 + (1 - 1) * 2);
+  assert.equal(x.best, (1.5 - 1) * 5 + 0);
+  assert.equal(x.actual, -5 + 8);
+  assert.equal(x.over, 3 - -2.5);
+  assert.equal(x.cost, 2.5 - -2.5);
+  assert.deepEqual(expectedTotals([], () => null), { hands: 0, known: 0, pending: 0, expected: 0, best: 0, actual: 0, over: 0, cost: 0 });
 });

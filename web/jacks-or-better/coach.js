@@ -148,6 +148,8 @@ export function listPlays(hand) {
 // ---- exact return, used only to settle close calls ------------------------------------------
 
 const PAY = Object.fromEntries(HANDS.map((h) => [h.key, h.key === 'royal' ? 800 : h.pay]));
+/** What a royal flush pays per coin while a return is being scored: 800 at five coins, 250 at fewer. Reset after each scoring. */
+let royalPay = 800;
 
 /** Pays for five cards, a quicker copy of `evaluate` for the many hands a close call has to score. */
 function fastPay(c0, c1, c2, c3, c4) {
@@ -167,7 +169,7 @@ function fastPay(c0, c1, c2, c3, c4) {
     straight = mask >> lo === 31 || mask === 0b1000000001111;
     royal = mask === 0b1111100000000;
   }
-  if (straight && flush) return royal ? PAY.royal : PAY.straightFlush;
+  if (straight && flush) return royal ? royalPay : PAY.straightFlush;
   if (quads) return PAY.four;
   if (trips && pairs) return PAY.fullHouse;
   if (flush) return PAY.flush;
@@ -180,9 +182,10 @@ function fastPay(c0, c1, c2, c3, c4) {
 
 /**
  * Exact average return per coin of holding the cards in `mask`, over every possible draw.
- * Cheap for a hold of one or more cards; holding nothing scores 1.5 million draws.
+ * Cheap for a hold of one or more cards; holding nothing scores 1.5 million draws. `royal` is what a royal flush
+ * pays per coin: 800 at five coins (the default), 250 at one to four.
  */
-export function exactReturn(hand, mask) {
+export function exactReturn(hand, mask, royal = 800) {
   const kept = hand.filter((_, i) => mask & (1 << i));
   const used = new Set(hand);
   const deck = [];
@@ -195,7 +198,8 @@ export function exactReturn(hand, mask) {
     if (depth === need) { total += fastPay(k[0], k[1], k[2], k[3], k[4]); count++; return; }
     for (let i = from; i < n; i++) { k[kept.length + depth] = deck[i]; go(i + 1, depth + 1); }
   };
-  go(0, 0);
+  royalPay = royal;
+  try { go(0, 0); } finally { royalPay = 800; }
   return total / count;
 }
 
@@ -240,6 +244,42 @@ export function judge(hand, held) {
   const bestEv = r4(exactReturn(hand, top.mask));
   return { ok: false, best: top.mask, play: top.key, mine: mine.key, ...(alt ? { alt } : {}), ev, bestEv,
     loss: Math.max(0, r4(bestEv - ev)) };
+}
+
+const round4 = (x) => Math.round(x * 10000) / 10000;
+
+/**
+ * What a hand was worth: the average return per coin of the hold you made (`ev`) and of the hold the strategy
+ * list wanted (`bestEv`, never below `ev`), both at the pay of the bet placed, since a royal flush pays 800 a coin
+ * only at five. Scoring a hand can take a fraction of a second, so the page does it in a worker.
+ * @param {number[]} hand five dealt cards @param {number} mask the cards held @param {number} bet coins, 1 to 5
+ * @returns {{ ev: number, bestEv: number }}
+ */
+export function handExpectation(hand, mask, bet = 5) {
+  const v = judge(hand, heldFromMask(mask));
+  if (bet === 5) return { ev: v.ev, bestEv: Math.max(v.ev, v.bestEv ?? v.ev) };
+  const ev = round4(exactReturn(hand, mask, 250));
+  return { ev, bestEv: v.ok ? ev : Math.max(ev, round4(exactReturn(hand, v.best, 250))) };
+}
+
+/**
+ * Expected and actual earnings over some hands. `evOf(hand)` gives `{ ev, bestEv }` or null while it is not known yet.
+ * `expected` is what your cards and your holds were worth; `best` what the same cards were worth played by the
+ * strategy list; `actual` what you won, over the hands whose worth is known. `cost` is the difference of the first two.
+ * @param {{ bet: number, won: number }[]} hands
+ * @param {(hand: any) => { ev: number, bestEv: number } | null} evOf
+ */
+export function expectedTotals(hands, evOf) {
+  let known = 0; let expected = 0; let best = 0; let actual = 0;
+  for (const h of hands) {
+    const e = evOf(h);
+    if (!e) continue;
+    known++;
+    expected += (e.ev - 1) * h.bet;
+    best += (e.bestEv - 1) * h.bet;
+    actual += h.won - h.bet;
+  }
+  return { hands: hands.length, known, pending: hands.length - known, expected, best, actual, over: actual - expected, cost: best - expected };
 }
 
 const returnCache = new Map();
