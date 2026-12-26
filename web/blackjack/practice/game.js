@@ -8,7 +8,7 @@ export const SCHEMA = 1;
 export const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 export const SUITS = ["♣", "♦", "♥", "♠"];
 export const DEFAULT_BANKROLL = 500;
-export const DEFAULT_BET = 15;
+export const DEFAULT_BET = 10;
 export const DEFAULT_HANDS = 50;
 /** Shuffle when this share of the shoe has been dealt. */
 export const PENETRATION = 0.75;
