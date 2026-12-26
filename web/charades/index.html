@@ -239,7 +239,7 @@
 
     // ---- play flow -------------------------------------------------------
     // phase: setup -> clue -> running -> done
-    let play = { phase: 'setup', teamId: null, player: '', clue: null, limit: 120, startedAt: 0, endAt: 0, pausedAt: 0, result: null }
+    let play = { phase: 'setup', teamId: null, player: '', custom: '', clue: null, limit: 120, startedAt: 0, endAt: 0, pausedAt: 0, result: null }
     let tickId = null
     let timerEl = null
 
@@ -254,7 +254,7 @@
     function resetPlay () {
       clearInterval(tickId)
       tickId = null
-      play = { phase: 'setup', teamId: null, player: '', clue: null, limit: 120, startedAt: 0, endAt: 0, pausedAt: 0, result: null }
+      play = { phase: 'setup', teamId: null, player: '', custom: '', clue: null, limit: 120, startedAt: 0, endAt: 0, pausedAt: 0, result: null }
     }
 
     function nextTeamId (g) {
@@ -279,7 +279,10 @@
       const g = game()
       if (!play.teamId || !g.teams.some(t => t.id === play.teamId)) play.teamId = nextTeamId(g)
       play.limit = Math.round(getMinutes() * 60)
-      play.clue = pickClue(g)
+      const custom = play.custom.trim()
+      play.clue = custom
+        ? { clue: custom, category: 'Custom', difficulty: 'custom' }
+        : pickClue(g)
       play.phase = 'clue'
       renderPlay()
     }
@@ -329,6 +332,7 @@
       }
       g.rounds.push(round)
       save()
+      play.custom = ''
       play.phase = 'done'
       play.result = round
       play.player = ''
@@ -367,7 +371,7 @@
       }
 
       const who = h('p', { class: 'muted' }, teamName(g, play.teamId) + (play.player.trim() ? ' — ' + play.player.trim() : ''))
-      const meta = h('p', { class: 'muted' }, play.clue.difficulty + ' · ' + play.clue.category + ' · ' + fmtTime(play.limit))
+      const meta = h('p', { class: 'muted' }, (play.clue.category === 'Custom' ? 'Your clue' : play.clue.difficulty + ' · ' + play.clue.category) + ' · ' + fmtTime(play.limit))
 
       if (play.phase === 'clue') {
         pane.append(h('div', { class: 'card stage' },
@@ -377,7 +381,7 @@
           meta,
           h('button', { type: 'button', class: 'primary big', onclick: startRound }, 'Start'),
           h('div', { class: 'row', style: 'margin-top:0.5rem' },
-            h('button', { type: 'button', style: 'flex:1', onclick: () => { play.clue = pickClue(g, play.clue.clue); renderPlay() } }, 'Different clue'),
+            h('button', { type: 'button', style: 'flex:1', onclick: () => { play.custom = ''; play.clue = pickClue(g, play.clue.clue); renderPlay() } }, 'Different clue'),
             h('button', { type: 'button', style: 'flex:1', onclick: () => { play.phase = 'setup'; renderPlay() } }, 'Back'))))
         return
       }
@@ -431,20 +435,24 @@
         options(g.teams.map(t => [t.id, t.name]), play.teamId))
       const player = h('input', { type: 'text', placeholder: 'Who is playing?', value: play.player, 'aria-label': 'Current player',
         oninput: e => { play.player = e.target.value } })
+      const custom = h('input', { type: 'text', placeholder: 'Leave blank for a random clue', value: play.custom, 'aria-label': 'Your own clue',
+        oninput: e => { play.custom = e.target.value; btn.textContent = e.target.value.trim() ? 'Use my clue' : 'Get clue' } })
       const diffs = h('div', { class: 'seg', role: 'group' }, DIFFS.map(d =>
         h('button', { type: 'button', 'aria-pressed': String(p.difficulty === d), onclick: () => { p.difficulty = d; save(); renderPlay() } }, d[0].toUpperCase() + d.slice(1))))
       const cat = h('select', { onchange: e => { p.category = e.target.value; save() } }, options([ALL, ...categories()], p.category))
       const mins = h('input', { type: 'number', min: '0.25', max: '30', step: '0.25', value: getMinutes(),
         onchange: e => { const v = parseFloat(e.target.value); setMinutes(v > 0 ? v : MODES[modeOf(g)].minutes); e.target.value = getMinutes(); save() } })
 
+      const btn = h('button', { type: 'button', class: 'primary big', style: 'width:100%;margin-top:1rem;padding:0.8rem', disabled: !g.teams.length, onclick: getClue }, play.custom.trim() ? 'Use my clue' : 'Get clue')
       return h('div', { class: 'card' },
         h('h2', {}, 'Next round'),
         field('Team', teamSel),
         field('Player', player),
+        field('Your own clue (optional)', custom),
         field('Difficulty', diffs),
         field('Category', cat),
         field('Time limit (minutes)', mins),
-        h('button', { type: 'button', class: 'primary big', style: 'width:100%;margin-top:1rem;padding:0.8rem', disabled: !g.teams.length, onclick: getClue }, 'Get clue'))
+        btn)
     }
 
     // ---- scoreboard ------------------------------------------------------
@@ -496,7 +504,7 @@
             h('span', {}, r.clue),
             h('span', { class: r.won ? 'won' : 'lost' }, r.won ? 'Won ' + fmtTime(r.elapsed) : 'Lost')),
           h('div', { class: 'muted' },
-            [fmtDate(r.ts), teamName(g, r.teamId), r.player, r.difficulty + ' · ' + r.category, 'limit ' + fmtTime(r.limit)].filter(Boolean).join(' · ')),
+            [fmtDate(r.ts), teamName(g, r.teamId), r.player, (r.category === 'Custom' ? 'your clue' : r.difficulty + ' · ' + r.category), 'limit ' + fmtTime(r.limit)].filter(Boolean).join(' · ')),
           h('div', { class: 'btns' },
             h('button', { type: 'button', onclick: () => { editingId = r.id; renderHistory() } }, 'Edit'),
             twoClick('Delete', () => { g.rounds = g.rounds.filter(x => x.id !== r.id); save(); renderAll() }))))
