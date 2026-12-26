@@ -15,6 +15,7 @@
 <link rel="apple-touch-icon" href="/solitaire/apple-touch-icon.png">
 <title>Tom Hummel :: Solitaire</title>
 <style>
+html { touch-action: manipulation; }
 :root{
   --cw:min(12.5vw,88px);--ch:calc(var(--cw)*1.4);--gap:calc(var(--cw)*.12);
   --felt:#0b6b3a;--felt-dark:#084d2a;--red:#c62828;--ink:#1b1b1b;--sel:#ffd54f;
@@ -101,7 +102,7 @@ a{color:#fff}
 <div id="panel" hidden></div>
 <div class="boardwrap"><div class="board" id="board"></div><div id="startOverlay" hidden><button id="start">Start</button></div></div>
 <p class="hint" id="hint">Drag a card to where it goes, or tap it and then tap the destination. Tap a selected card again to send it to a foundation. Once every tableau card is face up, Auto-solve can finish the game. Your progress and stats are saved in this browser only; export them from Stats to keep a backup.</p>
-<p class="hint"><small id="version">2026-12-17T13:35:42Z</small></p>
+<p class="hint"><small id="version">2026-12-26T15:06:56Z</small></p>
 <div id="toast"></div>
 <script src="/solitaire/efficiency.js"></script>
 <script>
@@ -321,12 +322,21 @@ function replay(S){
   }
   return {S,g};
 }
+let stalePrev=null; // an earlier day's saved game, recorded once the page has finished loading
 function loadState(){
   let note=null;
   try{
     const raw=localStorage.getItem(SAVE_KEY);
     if(raw){
-      try{const r=replay(JSON.parse(raw));if(r.S.r==null&&r.S.d===pacificDate())return {...r,note}}
+      try{
+        const r=replay(JSON.parse(raw));
+        if(r.S.r==null&&r.S.d===pacificDate())return {...r,note};
+        // A save from an earlier day: keep it in the history before today's puzzle replaces it.
+        if(r.S.r==null){
+          if(!r.S.e&&r.S.m.length)r.S.e=[(r.S.p!=null?r.S.p:Date.now())-r.S.s,'abandoned'];
+          stalePrev=r;
+        }
+      }
       catch(e){note='Could not read the saved game — starting today’s puzzle.'}
     }
   }catch(e){note='This browser is not saving progress, so a reload will start over.'}
@@ -356,7 +366,11 @@ function loadHistory(){
 }
 function saveHistory(h){try{localStorage.setItem(HIST_KEY,JSON.stringify(h))}catch(e){}}
 // Idempotent: a finished game is recorded once, keyed by mode/date/deal/start time.
-function recordResult(){
+// The compact move list is kept with the result (deal + this list rebuilds the whole game), so nothing is lost when the day rolls over.
+// logAutoCount: moves flagged as played by Auto-solve (6th field).
+const logAutoCount=l=>(l||[]).filter(x=>x[5]).length;
+function recordResult(S0=S,g0=g){
+  const S=S0,g=g0;
   if(!S.e)return;
   const end=S.e[1],result=end==='win'?'won':'lost';
   const id=`d-${S.d}-${dealOf()}-${S.s}`;
@@ -365,7 +379,8 @@ function recordResult(){
   const at=(S.s==null?Date.now():S.s)+S.e[0];
   h.push({id,mode:'daily',official:true,date:S.d,deal:dealOf(),result,end,
     at:new Date(at).toISOString(),offset:-new Date(at).getTimezoneOffset(),deviceId:DEVICE.id,
-    startedAt:S.s==null?null:iso(S.s),durationMs:S.e[0],moves:g.log.length,foundation:foundCount(g)});
+    startedAt:S.s==null?null:iso(S.s),durationMs:S.e[0],moves:g.log.length,foundation:foundCount(g),
+    autoMoves:logAutoCount(S.m),usedAuto:logAutoCount(S.m)>0,log:S.m});
   saveHistory(h);
 }
 const dailyPlayed=()=>loadHistory().some(x=>x.mode==='daily'&&x.date===pacificDate());
@@ -571,6 +586,7 @@ function exportData(){
     endedAt:S.e&&S.s!=null?iso(S.s+S.e[0]):null,
     durationMs:elapsed(),
     moveCount:g.log.length,foundationCount:foundCount(g),
+    autoMoves:logAutoCount(S.m),usedAutoSolve:logAutoCount(S.m)>0,
     efficiency:solitaireEfficiency(g.log,elapsed()),
     initialDeck:g.deck.map(cardName),
     initialTableau:g.initialTableau,
@@ -1010,7 +1026,7 @@ function renderStats(){
       ${cell(st.cur,'Current streak')}${cell(st.best,'Best streak')}${cell(t(st.bestTime),'Best time')}${cell(t(st.avgTime),'Avg win time')}
       ${cell(n(st.fewest),'Fewest moves')}${cell(n(st.avgMoves),'Avg win moves')}</div>
         ${st.played?`<table><tr><th>Game</th><th>Result</th><th>Time</th><th>Moves</th></tr>${
-      month.map(x=>`<tr><td>${x.date} #${x.deal}</td><td>${x.end==='abandoned'?'abandoned':x.result}${x.result==='won'?'':' ('+(x.foundation||0)+')'}</td><td>${fmtTime(x.durationMs)}</td><td>${x.moves}</td></tr>`).join('')}</table>`:'<div>No finished games yet.</div>'}
+      month.map(x=>`<tr><td>${x.date} #${x.deal}</td><td>${x.end==='abandoned'?'abandoned':x.result}${x.result==='won'?'':' ('+(x.foundation||0)+')'}${x.autoMoves?` · auto ${x.autoMoves}`:''}</td><td>${fmtTime(x.durationMs)}</td><td>${x.moves}</td></tr>`).join('')}</table>`:'<div>No finished games yet.</div>'}
     <div class="row"><button id="statsClose">Close</button><button id="statsExport">Export JSON</button><button id="statsImport">Import JSON</button><input type="file" id="statsFile" accept=".json,application/json" hidden></div>
     <p id="backupStatus" class="hint">${backupStatus()}</p>
     <p class="hint"><label>This device <input id="deviceLabel" maxlength="${DEVICE_LABEL_MAX}" placeholder="Kitchen iPad" autocomplete="off" value="${DEVICE.label.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';')}"></label></p>
@@ -1034,6 +1050,10 @@ function gameToEntry(x){
   return {id:`${random?'r':'d'}-${x.date}-${x.deal}-${start}`,mode:random?'random':'daily',date:x.date,deal:x.deal,
     result:won?'won':'lost',end:won?'win':'surrender',at:x.endedAt||new Date((start||Date.now())+x.durationMs).toISOString(),
     startedAt:x.startedAt||null,durationMs:x.durationMs,moves:x.moveCount,foundation:x.foundationCount,
+    ...(Array.isArray(x.moves)?(()=>{const log=x.moves.map(m=>{const k=m.type==='draw'?'d':m.type==='recycle'?'r':'m';
+      const e=k==='m'?[m.t,'m',m.from,m.to,(m.cards||[]).length]:[m.t,k];
+      if(m.auto){while(e.length<5)e.push(0);e[5]=1}return e});
+      return {autoMoves:logAutoCount(log),usedAuto:logAutoCount(log)>0,log}})():{}),
     ...(cleanDeviceId(x.device&&x.device.id)?{deviceId:cleanDeviceId(x.device.id)}:{})};
 }
 function validEntry(x){
@@ -1069,6 +1089,7 @@ function importHistory(data){
   return {added,skipped};
 }
 $('statsBtn').addEventListener('click',()=>{const p=$('statsPanel');if(p.hidden){renderStats();p.hidden=false}else p.hidden=true});
+if(stalePrev){recordResult(stalePrev.S,stalePrev.g);stalePrev=null}
 recordResult(); // backfill a game that finished before history existed
 renderBackup();
 save();
