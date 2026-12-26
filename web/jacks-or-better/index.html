@@ -93,8 +93,15 @@
     dialog h2 { margin: 0; }
     dialog h3 { font-size: 1rem; margin: 1.25rem 0 0.25rem; color: var(--primary); }
     #guideList { padding-left: 1.5rem; font-variant-numeric: tabular-nums; }
-    #msg { min-height: 1.6rem; margin: 0.5rem 0; font-weight: 600; }
-    #msg.loss { color: var(--muted); font-weight: 400; }
+    #msg { min-height: 1.6rem; margin: 0.5rem 0; }
+    #msg h3 { font-size: 1rem; margin: 0.75rem 0 0.1rem; color: var(--primary); }
+    #msg h3:first-child { margin-top: 0; }
+    #msg p { margin: 0; }
+    #msg .lead, #msg .win { font-weight: 600; }
+    #msg .loss { color: var(--muted); }
+    #payBox { margin-top: 1rem; }
+    #payBox summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
+    #payBox #pay { margin-top: 0; }
     .seg { display: inline-flex; border: 1px solid var(--support); border-radius: 0.6rem; overflow: hidden; }
     .seg button { border: 0; border-radius: 0; background: transparent; min-width: 2.75rem; padding: 0.55rem 0.7rem; }
     .seg button[aria-pressed=true] { background: var(--primary); color: var(--bg); font-weight: 700; }
@@ -151,13 +158,16 @@
     </div>
   </div>
 
-  <table id="pay">
-    <thead><tr><th scope="col">Hand</th><th scope="col">$1</th><th scope="col">$2</th><th scope="col">$3</th><th scope="col">$4</th><th scope="col">$5</th></tr></thead>
-    <tbody></tbody>
-  </table>
+  <details id="payBox">
+    <summary>Pay table</summary>
+    <table id="pay">
+      <thead><tr><th scope="col">Hand</th><th scope="col">$1</th><th scope="col">$2</th><th scope="col">$3</th><th scope="col">$4</th><th scope="col">$5</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </details>
 
   <div id="cards" role="group" aria-label="Your hand"></div>
-  <p id="msg" role="status" aria-live="polite"></p>
+  <div id="msg" role="status" aria-live="polite"></div>
 
   <div class="row">
     <button id="main" class="main" type="button">Deal</button>
@@ -251,7 +261,7 @@
     <h3>Never played</h3>
     <ul>
       <li>Suited 10 and ace: keep the ace only.</li>
-      <li>3 unsuited high cards, ace highest: keep the lowest two high cards.</li>
+      <li>3 unsuited high cards, ace high: keep the lowest two high cards.</li>
       <li>4 to an inside straight with 2 high cards: keep the two high cards.</li>
       <li>4 to an inside straight with 1 high card: keep the high card.</li>
       <li>4 to an inside straight with no high cards: discard everything.</li>
@@ -265,7 +275,7 @@
     </ul>
   </dialog>
 
-  <small id="version">2026-12-26T15:06:56Z</small>
+  <small id="version">2026-12-26T15:26:01Z</small>
 </main>
 <script type="module" src="/jacks-or-better/app.js"></script>
 <script>

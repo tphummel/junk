@@ -7,7 +7,7 @@ How the site (`web/`), API (`api/`) and Docker image projects are built and ship
 | [0001](0001-site-delivery.md) | One Worker serves `web/` and `api/`; no build step for `web/`; Workers Builds deploys, previews per branch, config in `wrangler.jsonc`; CI checks only |
 | [0002](0002-webpages.md) | A webpage is one self-contained directory, registered in the index, installable, offline only if self-contained, with a hand-rewritten `#version` timestamp |
 | [0003](0003-look.md) | Each page gets a random-seed palette in light and dark mode with contrast checked, in flat sparing color; named hand-designed style sheets are the one shared exception |
-| [0004](0004-interface.md) | Every visual element must communicate state or hierarchy; plain copy about the user's task; emoji only as a project's identity icon |
+| [0004](0004-interface.md) | Every visual element must communicate state or hierarchy; plain copy about the user's task; emoji welcome wherever they carry meaning |
 | [0005](0005-browser-data.md) | Browser-stored data: one JSON export and import format, weekly backup reminder, record ids and times, opt-in location |
 | [0006](0006-worker-routes.md) | Worker routes: JSON APIs and session-dependent rendered pages; public by default, sign-in with one line, cross-site writes refused |
 | [0007](0007-server-data.md) | Server data: one D1 database with migrations the Worker applies; per-user data owner-scoped, exportable and deletable, capped |

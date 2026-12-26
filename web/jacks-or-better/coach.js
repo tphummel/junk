@@ -33,9 +33,9 @@ export const PLAYS = [
   { key: 'jqkOff', name: 'Unsuited J Q K', value: 0.5005 },
   { key: 'jqOff', name: 'Unsuited J Q', value: 0.4980 },
   { key: 'suitedTJ', name: 'Suited 10 J', value: 0.4968 },
-  { key: 'kingOff', name: '2 unsuited high cards, king highest', value: 0.4862 },
+  { key: 'kingOff', name: '2 unsuited high cards, king high', value: 0.4862 },
   { key: 'suitedTQ', name: 'Suited 10 Q', value: 0.4825 },
-  { key: 'aceOff', name: '2 unsuited high cards, ace highest', value: 0.4743 },
+  { key: 'aceOff', name: '2 unsuited high cards, ace high', value: 0.4743 },
   { key: 'jOnly', name: 'J only', value: 0.4713 },
   { key: 'suitedTK', name: 'Suited 10 K', value: 0.4682 },
   { key: 'qOnly', name: 'Q only', value: 0.4681 },
@@ -347,6 +347,23 @@ export function simpleHold(hand) {
 }
 
 const returnCache = new Map();
+
+/**
+ * The best other hold on the strategy list for a hand, and what it is worth, for showing how far ahead your hold was.
+ * The three most valuable other plays on the list are scored exactly, and the best of them wins.
+ * Discarding everything counts as a play. `ev` is the average return per coin, as in `judge`.
+ * @param {number[]} hand five dealt cards @param {number} mask the cards held
+ * @returns {{ play: string, mask: number, ev: number } | null}
+ */
+export function nextBest(hand, mask) {
+  const others = listPlays(hand).filter((p) => p.key && p.mask !== mask).sort((a, b) => b.value - a.value).slice(0, 3);
+  let best = null;
+  for (const p of others) {
+    const ev = holdReturn(hand, p.mask);
+    if (!best || ev > best.ev) best = { play: p.key, mask: p.mask, ev: Math.round(ev * 10000) / 10000 };
+  }
+  return best;
+}
 /** Exact average return per coin of holding a mask of a hand, remembered so a redrawn list does not rescore it. */
 export function holdReturn(hand, mask) {
   const k = hand.join() + '/' + mask;

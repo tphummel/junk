@@ -2,9 +2,9 @@ import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
   handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent, endIfStale,
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
-  startsSession, cardName, heldFromMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands, removeSession,
+  startsSession, cardName, heldFromMask, heldMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands, removeSession,
 } from '/jacks-or-better/game.js';
-import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold, lossText, holdReturn, perCoin, sessionWorth, worthKnown, worthSummary } from '/jacks-or-better/coach.js';
+import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold, lossText, holdReturn, perCoin, sessionWorth, worthKnown, worthSummary, nextBest } from '/jacks-or-better/coach.js';
 
 /** Prefix for this page's localStorage keys and database name. It predates the page's move to /jacks-or-better/ and stays so saved hands are found. */
 const NAME = 'video-poker';
@@ -347,37 +347,84 @@ function dealBlocked() {
   return derived().open && balance() < MIN_BET ? 'Out of money: add more or end the session.' : '';
 }
 
-function renderMessage() {
-  const m = $('msg');
-  m.className = '';
-  if (round) {
-    const r = evaluate(round.hand);
-    m.textContent = r === 'none' ? 'Tap the cards to keep, then draw.' : `Dealt ${handInfo(r).name.toLowerCase()}. Tap the cards to keep, then draw.`;
-  }
-  else if (last) {
-    const h = handInfo(last.rank);
-    if (last.won > 0) m.textContent = `${h.name}. Paid ${money(last.won)}.`;
-    else { m.textContent = `No win. Lost ${money(last.bet)}.`; m.className = 'loss'; }
-    if (last.coach) m.textContent += ' ' + coachSays(last);
-    if (last.flag) m.textContent += ' Flagged for review.';
-    if (last.capped) m.textContent += ` Session over after ${last.capped.toLocaleString()} hands.`;
-    if (dealBlocked()) m.textContent += ' ' + dealBlocked();
-  } else m.textContent = dealBlocked();
+/** A block of lines under a heading (or none). The first line takes `cls`. */
+function section(title, lines, cls = '') {
+  const box = document.createElement('div');
+  if (title) { const h = document.createElement('h3'); h.textContent = title; box.append(h); }
+  lines.forEach((text, i) => {
+    const p = document.createElement('p');
+    p.textContent = text;
+    if (cls && i === 0) p.className = cls;
+    box.append(p);
+  });
+  return box;
 }
 
-/** The coach's verdict on the hand that just finished, in a sentence. */
-function coachSays(hand) {
+function renderMessage() {
+  const m = $('msg');
+  m.replaceChildren();
+  if (round) {
+    const r = evaluate(round.hand);
+    m.append(section(null, [r === 'none' ? 'Tap the cards to keep, then draw.' : `Dealt ${handInfo(r).name.toLowerCase()}. Tap the cards to keep, then draw.`], 'lead'));
+  } else if (last) {
+    const h = handInfo(last.rank);
+    const result = last.won > 0 ? [`${h.name}. Paid ${money(last.won)}.`] : [`No win. Lost ${money(last.bet)}.`];
+    if (last.flag) result.push('Flagged for review.');
+    m.append(section('Result', result, last.won > 0 ? 'win' : 'loss'));
+    if (last.coach) {
+      const box = section('Coach', coachLines(last), 'lead');
+      if (last.coach.ok) {
+        const mark = document.createElement('span');
+        mark.textContent = '✅ ';
+        mark.setAttribute('aria-hidden', 'true'); // the line already says "Right play"
+        box.querySelector('p').prepend(mark);
+      }
+      m.append(box);
+    }
+    const session = [];
+    if (last.capped) session.push(`Session over after ${last.capped.toLocaleString()} hands.`);
+    if (dealBlocked()) session.push(dealBlocked());
+    if (session.length) m.append(section('Session', session));
+  } else if (dealBlocked()) m.append(section(null, [dealBlocked()], 'lead'));
+}
+
+/** A play name inside a sentence: "High pair" becomes "high pair", but "A only" and "4 to a flush" keep their card letters and numbers. */
+const inline = (name) => name.replace(/^([A-Z])([a-z]+)/, (_, f, rest) => f.toLowerCase() + rest);
+
+const runnerUps = new Map();
+/** The next best hold for a hand just played, worked out once. */
+function runnerUp(hand) {
+  // The hand just played carries its hold as a list of true and false; a saved one as a number.
+  const mask = Array.isArray(hand.held) ? heldMask(hand.held) : hand.held;
+  if (!runnerUps.has(hand.id)) runnerUps.set(hand.id, nextBest(hand.dealt, mask));
+  return runnerUps.get(hand.id);
+}
+
+/** The coach's verdict on the hand that just finished, one fact to a line. */
+function coachLines(hand) {
   const c = hand.coach;
   const name = playInfo(c.play).name;
-  const keep = describeHold(hand.dealt, c.best, cardName);
-  const cost = c.ok ? '' : lossText(c.loss, hand.bet);
-  const better = c.bestEv === undefined ? name.toLowerCase() : `${name.toLowerCase()}, ${perCoin(c.bestEv)}`;
-  const yours = c.ev === undefined ? '' : ` Your hold: ${perCoin(c.ev)}.`;
-  const said = c.ok ? `Right play: ${name.toLowerCase()}${c.ev === undefined ? '' : `, ${perCoin(c.ev)}`}.`
-    : `Better play: hold ${keep} (${better}).${yours}${cost ? ' ' + cost : ''}`;
-  if (!c.alt) return said;
+  const lines = [];
+  if (c.ok) {
+    lines.push(`Right play: ${inline(name)}`);
+    if (c.ev !== undefined) lines.push(`Return: ${perCoin(c.ev)}`);
+    const next = c.ev === undefined ? null : runnerUp(hand);
+    if (next) {
+      lines.push(`Next best: ${inline(playInfo(next.play).name)}, ${perCoin(next.ev)}`);
+      const gap = c.ev - next.ev;
+      if (gap >= 0.005) lines.push(`Yours is ${gap.toFixed(2)} better per coin, ${(gap * hand.bet).toFixed(2)} better on this ${hand.bet}-coin bet.`);
+      else if (gap > -0.005) lines.push('Yours is about the same return.');
+    }
+  } else {
+    lines.push(`Better play: hold ${describeHold(hand.dealt, c.best, cardName)}`);
+    lines.push(c.bestEv === undefined ? name : `${name}: ${perCoin(c.bestEv)}`);
+    if (c.ev !== undefined) lines.push(`Your hold: ${perCoin(c.ev)}`);
+    const cost = lossText(c.loss, hand.bet);
+    if (cost) lines.push(cost);
+  }
   // A rare exception: the strategy list is what to learn, and this is only a note.
-  return `${said} Rare exception: on these cards ${playInfo(c.alt).name.toLowerCase()} is slightly better than the list play.`;
+  if (c.alt) lines.push(`Rare exception: on these cards ${inline(playInfo(c.alt).name)} is slightly better than the list play.`);
+  return lines;
 }
 
 const when = (ms) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
