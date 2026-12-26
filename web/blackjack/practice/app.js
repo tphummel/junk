@@ -1,7 +1,7 @@
-import { normalizeRules, shortRules } from "../engine/rules.js";
+import { DEFAULT_RULES, normalizeRules, shortRules } from "../engine/rules.js";
 import { buildStrategy, playerEdge } from "../engine/strategy.js";
 import {
-  APP, SCHEMA, DEFAULT_BANKROLL, DEFAULT_BET, MOVE_PAST, MOVE_VERB, RANKS, SUITS,
+  APP, SCHEMA, DEFAULT_BANKROLL, DEFAULT_BET, DEFAULT_HANDS, MOVE_PAST, MOVE_VERB, RANKS, SUITS,
   act, analyze, atRisk, cardName, deal, finish, flagWhy, isFlagged, legalMoves, money, needsShuffle, newShoe, parseCard, patterns,
   sessionRows, signed, situationLabel, toRecord, total, worstSituations,
 } from "./game.js";
@@ -75,9 +75,10 @@ let play = null;
 let shoe = [];
 /** What the last finished hand looked like, kept on screen until the next deal. */
 let last = null;
-let wanted = { bankroll: DEFAULT_BANKROLL, hands: 50, bet: DEFAULT_BET, feedback: true };
+let wanted = { bankroll: DEFAULT_BANKROLL, hands: DEFAULT_HANDS, bet: DEFAULT_BET };
 const strategies = new Map();
-const rules = () => normalizeRules((() => { try { return JSON.parse(localStorage.getItem("blackjack:rules") || "null") || {}; } catch { return {}; } })());
+/** The most common Las Vegas shoe game: 6 decks, dealer hits soft 17, 3:2, double after split, late surrender. */
+const rules = () => DEFAULT_RULES;
 const strategyFor = (rl) => { const k = JSON.stringify(rl); if (!strategies.has(k)) strategies.set(k, buildStrategy(rl)); return strategies.get(k); };
 
 const openSession = () => sessions.find((s) => !s.endedAt) || null;
@@ -94,7 +95,7 @@ function startSession() {
   const st = strategyFor(rl);
   const s = {
     id: uid(), at: Date.now(), offset: -new Date().getTimezoneOffset(), deviceId: device.id, bankroll: bank, cap: wanted.hands || null,
-    bet, feedback: wanted.feedback, rules: rl, edge: playerEdge(st), updatedAt: Date.now(),
+    bet, feedback: true, rules: rl, edge: playerEdge(st), updatedAt: Date.now(),
   };
   sessions.push(s);
   last = null;
@@ -257,7 +258,7 @@ function renderControls() {
   }
   $("start").disabled = !(wanted.bankroll >= wanted.bet && wanted.bet >= 1);
   $("setupNote").textContent = wanted.bankroll >= wanted.bet ? "" : "The bankroll has to cover at least one bet.";
-  $("rulesLine").textContent = `Table rules: ${shortRules(rules())}`;
+  $("rulesLine").textContent = "6 decks, dealer hits soft 17, blackjack pays 3:2, double after split, late surrender.";
   $("note").className = saveBroken ? "err" : "muted";
   $("note").textContent = saveBroken ? "This browser is not saving. Stats last until you close the page." : "";
 }
@@ -475,7 +476,7 @@ function renderBackup() {
 
 function exportData() {
   return JSON.stringify({
-    app: APP, schema: SCHEMA, exportedAt: new Date().toISOString(), device: deviceInfo(device), settings: { wanted },
+    app: APP, schema: SCHEMA, exportedAt: new Date().toISOString(), device: deviceInfo(device), settings: {},
     sessions, rounds,
   }, null, 1);
 }
@@ -545,15 +546,11 @@ function readSetup() {
   wanted.bankroll = num("wantBank") ?? 0;
   wanted.hands = num("wantHands");
   wanted.bet = num("wantBet") ?? 0;
-  wanted.feedback = $("wantFeedback").checked;
-  ls.set("setup", JSON.stringify(wanted));
 }
 
 async function init() {
-  try { Object.assign(wanted, JSON.parse(ls.get("setup") || "null") || {}); } catch { /* defaults */ }
   $("wantBank").value = wanted.bankroll ?? ""; $("wantHands").value = wanted.hands ?? ""; $("wantBet").value = wanted.bet ?? "";
-  $("wantFeedback").checked = wanted.feedback !== false;
-  for (const id of ["wantBank", "wantHands", "wantBet", "wantFeedback"]) $(id).addEventListener("input", () => { readSetup(); renderControls(); });
+  for (const id of ["wantBank", "wantHands", "wantBet"]) $(id).addEventListener("input", () => { readSetup(); renderControls(); });
   $("start").addEventListener("click", startSession);
   $("next").addEventListener("click", dealHand);
   for (const mv of ["hit", "stand", "double", "split", "surrender"]) $(mv).addEventListener("click", () => move(mv));
