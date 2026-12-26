@@ -4,7 +4,7 @@ import {
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
   startsSession, cardName, heldFromMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands, removeSession,
 } from '/jacks-or-better/game.js';
-import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold, lossText, holdReturn, perCoin, expectedTotals, handExpectation } from '/jacks-or-better/coach.js';
+import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold, lossText, holdReturn, perCoin, sessionWorth, worthKnown, worthSummary } from '/jacks-or-better/coach.js';
 
 /** Prefix for this page's localStorage keys and database name. It predates the page's move to /jacks-or-better/ and stays so saved hands are found. */
 const NAME = 'video-poker';
@@ -97,81 +97,50 @@ function persist(records, replace = false) {
 
 // ---- state changes -------------------------------------------------------------------------
 
-// ---- what hands were worth -----------------------------------------------------------------
+// ---- what sessions were worth ---------------------------------------------------------------
 
-/** What each hand was worth, by hand id: `{ ev, bestEv }`, the average return per coin of your hold and of the best one. */
-const evs = new Map();
-/** Bumped when a hand's worth arrives, so `derived()` knows to recompute. */
-let evRev = 0;
-const evPending = new Set();
-let evWorker = null;
-let evWorkerFailed = false;
-let evTimer = null;
-const evInline = [];
+/** Ended sessions being scored now, by id. */
+const scoring = new Set();
+let worker = null;
+let workerFailed = false;
 
-try {
-  const saved = JSON.parse(ls.get('evs') || '{}');
-  for (const [id, v] of Object.entries(saved)) if (Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1])) evs.set(id, { ev: v[0], bestEv: v[1] });
-} catch { /* a damaged cache is rebuilt as hands are scored */ }
-
-/** The worth of a hand if it is known: remembered, or in the coach's verdict from when it was played at five coins. */
-function evOf(h) {
-  const known = evs.get(h.id);
-  if (known) return known;
-  const c = h.coach;
-  if (h.bet === MAX_BET && c && typeof c.ev === 'number') {
-    const e = { ev: c.ev, bestEv: Math.max(c.ev, c.bestEv ?? c.ev) };
-    evs.set(h.id, e);
-    return e;
-  }
-  return null;
+/** A session's worth has arrived: save it on the session, so it is scored once and travels in backups. */
+function gotWorth(id, worth) {
+  scoring.delete(id);
+  const s = sessions.find((x) => x.id === id);
+  if (!s || !s.endedAt) return Promise.resolve();
+  const saved = { ...s, worth, updatedAt: Date.now() };
+  return commit(() => { sessions = upsertById(sessions, [saved]); }, { records: { sessions: [saved] } });
 }
 
-/** A hand's worth has arrived: remember it, and redraw soon rather than once per hand. */
-function gotEv(id, ev, bestEv) {
-  evs.set(id, { ev, bestEv });
-  evPending.delete(id);
-  evRev++;
-  if (evTimer) return;
-  evTimer = setTimeout(() => {
-    evTimer = null;
-    ls.set('evs', JSON.stringify(Object.fromEntries([...evs].map(([k, v]) => [k, [v.ev, v.bestEv]]))));
-    render();
-  }, 300);
+/** Score one session without a worker: the page waits while it runs. */
+function scoreHere(id, list) {
+  setTimeout(() => gotWorth(id, sessionWorth(list)), 0);
 }
 
-/** Without a worker, score one hand at a time between taps. */
-function runInline() {
-  const h = evInline.shift();
-  if (!h) return;
-  setTimeout(() => {
-    const e = handExpectation(h.dealt, h.held, h.bet);
-    gotEv(h.id, e.ev, e.bestEv);
-    runInline();
-  }, 0);
+/** Start scoring every ended session that has not been, newest first. Safe to call on every redraw. */
+function wantWorth() {
+  for (const { id, list } of derived().unscored) {
+    if (scoring.has(id)) continue;
+    scoring.add(id);
+    if (!worker && !workerFailed) {
+      try {
+        worker = new Worker('/jacks-or-better/ev-worker.js', { type: 'module' });
+        worker.onmessage = (e) => gotWorth(e.data.id, e.data.worth);
+        worker.onerror = () => { workerFailed = true; worker = null; scoring.clear(); render(); }; // render scores them here instead
+      } catch { workerFailed = true; }
+    }
+    if (worker) worker.postMessage({ id, hands: list.map((h) => ({ dealt: h.dealt, held: h.held, bet: h.bet, coach: h.coach })) });
+    else scoreHere(id, list);
+  }
 }
 
-/** Start scoring the hands whose worth is not known yet, newest first. Safe to call on every redraw. */
-function wantEvs(list) {
-  const todo = list.filter((h) => !evOf(h) && !evPending.has(h.id)).sort((a, b) => b.at - a.at);
-  if (!todo.length) return;
-  if (!evWorker && !evWorkerFailed) {
-    try {
-      evWorker = new Worker('/jacks-or-better/ev-worker.js', { type: 'module' });
-      evWorker.onmessage = (e) => gotEv(e.data.id, e.data.ev, e.data.bestEv);
-      evWorker.onerror = () => {
-        evWorkerFailed = true; evWorker = null;
-        for (const h of hands) if (evPending.has(h.id)) evInline.push(h);
-        runInline();
-      };
-    } catch { evWorkerFailed = true; }
-  }
-  for (const h of todo) {
-    evPending.add(h.id);
-    if (evWorker) evWorker.postMessage({ id: h.id, dealt: h.dealt, held: h.held, bet: h.bet });
-    else evInline.push(h);
-  }
-  if (!evWorker) runInline();
+/** Ended sessions with hands that have not been scored, newest first, with their hands. */
+function unscoredSessions() {
+  const by = new Map();
+  for (const h of hands) by.set(h.sessionId, [...(by.get(h.sessionId) || []), h]);
+  return sessions.filter((x) => x.endedAt && !worthKnown(x, (by.get(x.id) || []).length))
+    .sort((p, q) => q.at - p.at).map((x) => ({ id: x.id, list: by.get(x.id) }));
 }
 
 /** Bumped whenever hands, buy-ins or sessions change, so `derived()` knows to recompute. */
@@ -183,7 +152,7 @@ let memo = null;
  * every render function.
  */
 function derived() {
-  const key = `${rev}|${evRev}|${scope}|${viewId}`;
+  const key = `${rev}|${scope}|${viewId}`;
   if (memo && memo.key === key) return memo;
   const all = computeStats(hands, buyIns);
   const shown = shownSession(sessions, viewId);
@@ -194,7 +163,8 @@ function derived() {
     key, all, shown, inView,
     view: scope === 'all' ? all : computeStats(inView, shown ? sessionBuyIns(shown, buyIns) : []),
     coach: coachStats(inView),
-    expect: expectedTotals(inView, evOf),
+    worth: worthSummary(scope === 'all' ? sessions : shown ? [shown] : [], scope === 'all' ? hands : inView),
+    unscored: unscoredSessions(),
     review: reviewHands(missedHands(inView), flaggedHands(inView)),
     rows: sessionRows(sessions, hands),
     open,
@@ -535,18 +505,19 @@ const money2 = (n) => (n < 0 ? '−' : '') + '$' + Math.abs(n).toFixed(2);
 const signed2 = (n) => (n > 0 ? '+' : '') + money2(n);
 
 /**
- * Whether you ran above or below what your cards were worth. Expected net is what the hands you were dealt and the
- * cards you held were worth; the best-play figure is the same deals held by the strategy list.
+ * Whether you ran above or below what your cards were worth, for a session once it has ended, or over all ended sessions.
+ * Expected net is what the hands you were dealt and the cards you held were worth; best-play is the same deals held by
+ * the strategy list; the cost of mistakes is the difference.
  */
 function expectFacts() {
-  const x = derived().expect;
-  if (!x.hands) return [];
-  wantEvs(derived().inView);
-  if (!x.known) return [['Expected net', 'Working it out']];
-  // While some hands are still being scored the figures cover the ones that are, and say how many.
-  const of = x.pending ? ` (${x.known.toLocaleString()} of ${x.hands.toLocaleString()} hands)` : '';
+  const x = derived().worth;
+  const sh = derived().shown;
+  if (scope === 'session' && sh && !sh.endedAt) return derived().inView.length ? [['Expected net', 'When the session ends']] : [];
+  if (!x.ended) return [];
+  if (!x.scored) return [['Expected net', 'Working it out']];
   const gap = Math.abs(x.over) < 0.005 ? ['On expected', '$0.00'] : [x.over > 0 ? 'Over expected' : 'Under expected', money2(Math.abs(x.over))];
-  return [['Expected net', signed2(x.expected) + of], [gap[0], gap[1] + of], ['Best-play expected', signed2(x.best) + of], ['Cost of mistakes', money2(Math.max(0, x.cost)) + of]];
+  return [['Expected net', signed2(x.expected)], gap, ['Best-play expected', signed2(x.best)], ['Cost of mistakes', money2(Math.max(0, x.cost))],
+    ...(scope === 'all' ? [['Sessions scored', `${x.scored.toLocaleString()} of ${x.ended.toLocaleString()} ended`]] : [])];
 }
 
 function renderStats() {
@@ -743,6 +714,7 @@ function render() {
   refreshStarts();
   renderPay(); renderCards(); renderBets(); renderControls(); renderMessage();
   renderSessions(); renderStats(); renderReviewLog(); renderHistory(); renderBackup();
+  wantWorth();
 }
 
 // ---- play ----------------------------------------------------------------------------------

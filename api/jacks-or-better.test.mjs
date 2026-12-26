@@ -9,7 +9,7 @@ import {
   parseCap, endIfFull, sessionHandCount, flaggedHands, removeSession,
   parseBankroll, sessionBuyIns, assignBuyIns,
 } from '../web/jacks-or-better/game.js';
-import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, lossText, missedHands, reviewHands, describeHold, playInfo, handExpectation, expectedTotals } from '../web/jacks-or-better/coach.js';
+import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, lossText, missedHands, reviewHands, describeHold, playInfo, handExpectation, sessionWorth, worthKnown, worthSummary } from '../web/jacks-or-better/coach.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
 const card = (s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]);
@@ -713,19 +713,60 @@ test('handExpectation is the worth of your hold and of the list hold, at the pay
   assert.equal(one.bestEv, one.ev);
 });
 
-test('expectedTotals sums what hands were worth and what they paid, over the hands that are known', () => {
-  const hands = [
-    { id: 'a', bet: 5, won: 0 },   // worth 0.5 a coin held, 1.5 played right
-    { id: 'b', bet: 2, won: 10 },  // worth 1.0, played right
-    { id: 'c', bet: 5, won: 25 },  // not scored yet
+test('sessionWorth adds up what a session was worth, in dollars, and reuses the coach figure at five coins', () => {
+  const hand = cards('2c 7d Js Ks Kd');
+  const right = { dealt: hand, held: 0b11000, bet: 5 };
+  const wrong = { dealt: hand, held: 0b00100, bet: 5 };
+  const w = sessionWorth([right, wrong]);
+  const pair = handExpectation(hand, 0b11000, 5);
+  const lone = handExpectation(hand, 0b00100, 5);
+  assert.equal(w.n, 2);
+  assert.equal(w.expected, Math.round(((pair.ev - 1) * 5 + (lone.ev - 1) * 5) * 10000) / 10000);
+  assert.equal(w.best, Math.round(((pair.ev - 1) * 5 * 2) * 10000) / 10000);
+  const told = sessionWorth([{ ...wrong, coach: { ev: 2, bestEv: 3 } }]);
+  assert.deepEqual(told, { n: 1, expected: 5, best: 10 }, 'a coach figure at five coins is used as it stands');
+  const small = sessionWorth([{ ...wrong, bet: 2, coach: { ev: 2, bestEv: 3 } }]);
+  assert.ok(small.expected < 0, 'below five coins the coach figure is not used, since it counted a royal flush at 800');
+  assert.deepEqual(sessionWorth([]), { n: 0, expected: 0, best: 0 });
+});
+
+test('worthKnown says whether a session is scored over all of its hands', () => {
+  assert.equal(worthKnown({ id: 's' }, 0), true, 'no hands, nothing to score');
+  assert.equal(worthKnown({ id: 's' }, 3), false);
+  assert.equal(worthKnown({ id: 's', worth: { n: 3, expected: 0, best: 0 } }, 3), true);
+  assert.equal(worthKnown({ id: 's', worth: { n: 2, expected: 0, best: 0 } }, 3), false, 'a session that gained hands is scored again');
+});
+
+test('worthSummary covers ended, scored sessions only, with the actual net of the same sessions', () => {
+  const sessions = [
+    { id: 'a', endedAt: 10, worth: { n: 2, expected: -3, best: -1 } },
+    { id: 'b', endedAt: 20 },                                          // ended, not scored yet
+    { id: 'c', endedAt: null, worth: { n: 1, expected: -9, best: -9 } }, // still open
+    { id: 'd', endedAt: 30 },                                          // ended with no hands
   ];
-  const known = { a: { ev: 0.5, bestEv: 1.5 }, b: { ev: 1, bestEv: 1 } };
-  const x = expectedTotals(hands, (h) => known[h.id] ?? null);
-  assert.equal(x.hands, 3); assert.equal(x.known, 2); assert.equal(x.pending, 1);
-  assert.equal(x.expected, (0.5 - 1) * 5 + (1 - 1) * 2);
-  assert.equal(x.best, (1.5 - 1) * 5 + 0);
-  assert.equal(x.actual, -5 + 8);
-  assert.equal(x.over, 3 - -2.5);
-  assert.equal(x.cost, 2.5 - -2.5);
-  assert.deepEqual(expectedTotals([], () => null), { hands: 0, known: 0, pending: 0, expected: 0, best: 0, actual: 0, over: 0, cost: 0 });
+  const hands = [
+    { sessionId: 'a', bet: 5, won: 0 }, { sessionId: 'a', bet: 5, won: 10 },
+    { sessionId: 'b', bet: 5, won: 100 }, { sessionId: 'c', bet: 5, won: 0 },
+  ];
+  const x = worthSummary(sessions, hands);
+  assert.equal(x.ended, 3); assert.equal(x.scored, 2);
+  assert.equal(x.expected, -3); assert.equal(x.best, -1); assert.equal(x.actual, 0);
+  assert.equal(x.over, 3); assert.equal(x.cost, 2);
+  assert.deepEqual(worthSummary([], []), { ended: 0, scored: 0, expected: 0, best: 0, actual: 0, over: 0, cost: 0 });
+});
+
+test('the schema 6 fixture upgrades with no worth, and a session keeps a well formed worth but not a broken one', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./jacks-or-better-fixtures/schema-6.json', import.meta.url), 'utf8'));
+  assert.equal(upgrade(fixture).schema, SCHEMA);
+  const out = parseBackup(fixture);
+  assert.equal(out.sessions.length, 2);
+  assert.equal(out.sessions[0].worth, undefined, 'older sessions are not scored yet');
+  assert.equal(out.dropped, 0);
+  const keep = parseBackup({ ...fixture, schema: SCHEMA, sessions: [{ ...fixture.sessions[0], worth: { n: 1, expected: -2.5, best: -1, extra: 'x' } }] });
+  assert.deepEqual(keep.sessions[0].worth, { n: 1, expected: -2.5, best: -1 });
+  for (const bad of [{ n: -1, expected: 0, best: 0 }, { n: 1.5, expected: 0, best: 0 }, { n: 1, expected: 'x', best: 0 }, { n: 1, expected: 0, best: Infinity }, { n: 1, expected: 1e9, best: 0 }, 'x', null]) {
+    const out2 = parseBackup({ ...fixture, schema: SCHEMA, sessions: [{ ...fixture.sessions[0], worth: bad }] });
+    assert.equal(out2.sessions[0].worth, undefined);
+    assert.equal(out2.dropped, 0, 'the session itself is kept');
+  }
 });

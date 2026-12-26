@@ -263,23 +263,47 @@ export function handExpectation(hand, mask, bet = 5) {
 }
 
 /**
- * Expected and actual earnings over some hands. `evOf(hand)` gives `{ ev, bestEv }` or null while it is not known yet.
- * `expected` is what your cards and your holds were worth; `best` what the same cards were worth played by the
- * strategy list; `actual` what you won, over the hands whose worth is known. `cost` is the difference of the first two.
- * @param {{ bet: number, won: number }[]} hands
- * @param {(hand: any) => { ev: number, bestEv: number } | null} evOf
+ * What a set of hands was worth, in dollars: `expected` is your cards and your holds, `best` the same deals played by
+ * the strategy list. A hand played at five coins with the coach on already carries its worth. Scoring a long session
+ * takes seconds, so the page does it in a worker.
+ * @param {{ dealt: number[], held: number, bet: number, coach?: { ev?: number, bestEv?: number } }[]} hands
+ * @returns {{ n: number, expected: number, best: number }}
  */
-export function expectedTotals(hands, evOf) {
-  let known = 0; let expected = 0; let best = 0; let actual = 0;
+export function sessionWorth(hands) {
+  let expected = 0; let best = 0;
   for (const h of hands) {
-    const e = evOf(h);
-    if (!e) continue;
-    known++;
+    const c = h.coach;
+    const e = h.bet === 5 && c && typeof c.ev === 'number' ? { ev: c.ev, bestEv: Math.max(c.ev, c.bestEv ?? c.ev) }
+      : handExpectation(h.dealt, h.held, h.bet);
     expected += (e.ev - 1) * h.bet;
     best += (e.bestEv - 1) * h.bet;
-    actual += h.won - h.bet;
   }
-  return { hands: hands.length, known, pending: hands.length - known, expected, best, actual, over: actual - expected, cost: best - expected };
+  return { n: hands.length, expected: round4(expected), best: round4(best) };
+}
+
+/** Whether a session's saved worth is current: it was scored over as many hands as the session has. */
+export const worthKnown = (session, handCount) => handCount === 0 || (!!session.worth && session.worth.n === handCount);
+
+/**
+ * Expected against actual over the ended sessions in `sessions`. Open sessions are left out, and so are ended ones not
+ * scored yet (`scored` says how many were). `actual` covers the same sessions, so the figures compare.
+ * @param {{ id: string, endedAt: number | null, worth?: { n: number, expected: number, best: number } }[]} sessions
+ * @param {{ sessionId: string | null, bet: number, won: number }[]} hands
+ */
+export function worthSummary(sessions, hands) {
+  const by = new Map();
+  for (const h of hands) by.set(h.sessionId, [...(by.get(h.sessionId) || []), h]);
+  let ended = 0; let scored = 0; let expected = 0; let best = 0; let actual = 0;
+  for (const s of sessions) {
+    if (!s.endedAt) continue;
+    ended++;
+    const mine = by.get(s.id) || [];
+    if (!worthKnown(s, mine.length)) continue;
+    scored++;
+    if (s.worth && mine.length) { expected += s.worth.expected; best += s.worth.best; }
+    for (const h of mine) actual += h.won - h.bet;
+  }
+  return { ended, scored, expected, best, actual, over: actual - expected, cost: best - expected };
 }
 
 const returnCache = new Map();

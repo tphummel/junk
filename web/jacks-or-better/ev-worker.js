@@ -1,7 +1,7 @@
-// Scores hands off the main thread: the page sends a hand and gets back what it was worth (see handExpectation).
-import { handExpectation } from './coach.js';
+// Scores a session off the main thread: the page sends its hands and gets back what they were worth (see sessionWorth).
+import { sessionWorth } from './coach.js';
 
 self.onmessage = (e) => {
-  const { id, dealt, held, bet } = e.data;
-  self.postMessage({ id, ...handExpectation(dealt, held, bet) });
+  const { id, hands } = e.data;
+  self.postMessage({ id, worth: sessionWorth(hands) });
 };
