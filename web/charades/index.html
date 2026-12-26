@@ -479,6 +479,12 @@
           h('td', { class: 'n' }, r.pct == null ? '–' : r.pct + '%'),
           h('td', { class: 'n' }, r.avg == null ? '–' : fmtTime(r.avg))))))
       pane.append(h('div', { class: 'card' }, table))
+      pane.append(h('div', { class: 'card' },
+        h('h2', {}, 'Share report'),
+        h('p', { class: 'muted' }, 'A shareable summary of this game.'),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'primary', disabled: !g.rounds.length, onclick: () => saveReport('svg') }, 'Save as image (SVG)'),
+          h('button', { type: 'button', disabled: !g.rounds.length, onclick: () => saveReport('html') }, 'Save as web page'))))
     }
 
     // ---- history ---------------------------------------------------------
@@ -553,6 +559,129 @@
         h('div', { class: 'row', style: 'margin-top:0.75rem' },
           h('button', { type: 'button', class: 'primary', onclick: submit }, isNew ? 'Add round' : 'Save'),
           h('button', { type: 'button', onclick: () => { editingId = null; renderHistory() } }, 'Cancel')))
+    }
+
+    // ---- shareable report ------------------------------------------------
+    function esc (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') }
+    function clip (s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s }
+
+    function buildReport (g) {
+      const W = 800, P = 40
+      const rounds = g.rounds
+      const wins = rounds.filter(r => r.won)
+      const teams = g.teams.map(t => {
+        const rs = rounds.filter(r => r.teamId === t.id)
+        const w = rs.filter(r => r.won).length
+        return { name: t.name, played: rs.length, won: w, lost: rs.length - w, pct: rs.length ? Math.round(100 * w / rs.length) : null }
+      }).sort((a, b) => b.won - a.won || (b.pct || 0) - (a.pct || 0) || a.name.localeCompare(b.name))
+      const maxPlayed = Math.max(1, ...teams.map(t => t.played))
+      const avg = wins.length ? wins.reduce((s, r) => s + r.elapsed, 0) / wins.length : null
+      const fastest = wins.reduce((a, r) => (!a || r.elapsed < a.elapsed ? r : a), null)
+      const stumpers = rounds.filter(r => !r.won).slice(-3).reverse()
+      const byPlayer = {}
+      wins.forEach(r => { const p = (r.player || '').trim(); if (p) byPlayer[p] = (byPlayer[p] || 0) + 1 })
+      const players = Object.entries(byPlayer).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3)
+      const stamps = rounds.map(r => r.ts)
+      const day = ts => new Date(ts).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+      const dates = rounds.length
+        ? (day(Math.min(...stamps)) === day(Math.max(...stamps)) ? day(Math.min(...stamps)) : day(Math.min(...stamps)) + ' – ' + day(Math.max(...stamps)))
+        : ''
+
+      const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+      let y = 0
+      const out = []
+      const text = (x, yy, s, size, fill, weight, anchor) =>
+        out.push('<text x="' + x + '" y="' + yy + '" font-size="' + size + '" fill="' + fill + '" font-weight="' + (weight || 400) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(s) + '</text>')
+
+      // header
+      out.push('<rect width="' + W + '" height="170" fill="url(#hdr)"/>')
+      out.push('<circle cx="700" cy="30" r="130" fill="#fff" opacity="0.07"/><circle cx="770" cy="150" r="80" fill="#fff" opacity="0.07"/>')
+      text(P, 62, MODES[modeOf(g)].title.toUpperCase() + ' · GAME REPORT', 14, '#cfe3f7', 700)
+      text(P, 108, clip(g.name, 32), 40, '#ffffff', 800)
+      text(P, 142, dates + (dates ? ' · ' : '') + teams.length + ' team' + (teams.length === 1 ? '' : 's'), 16, '#dbeafe', 400)
+      y = 170 + 36
+
+      // stat tiles
+      const tiles = [
+        ['Rounds', String(rounds.length)],
+        ['Solved', rounds.length ? Math.round(100 * wins.length / rounds.length) + '%' : '–'],
+        ['Fastest', fastest ? fmtTime(fastest.elapsed) : '–'],
+        ['Avg solve', avg == null ? '–' : fmtTime(avg)]
+      ]
+      const tw = (W - 2 * P - 3 * 16) / 4
+      tiles.forEach((t, i) => {
+        const x = P + i * (tw + 16)
+        out.push('<rect x="' + x + '" y="' + y + '" width="' + tw + '" height="86" rx="14" fill="#ffffff" stroke="#e2e8f0"/>')
+        text(x + tw / 2, y + 44, t[1], 30, '#1a365d', 800, 'middle')
+        text(x + tw / 2, y + 68, t[0].toUpperCase(), 11, '#718096', 700, 'middle')
+      })
+      y += 86 + 40
+
+      // standings
+      text(P, y, 'Standings', 20, '#1a202c', 800)
+      y += 20
+      const labelW = 170, barX = P + labelW, barW = W - 2 * P - labelW - 130
+      const topWon = teams.length ? teams[0].won : 0
+      teams.forEach((t, i) => {
+        const cy = y + 26
+        const crown = topWon > 0 && t.won === topWon
+        out.push('<rect x="' + P + '" y="' + (y + 4) + '" width="' + (W - 2 * P) + '" height="44" rx="10" fill="' + (crown ? '#fffbeb' : '#ffffff') + '" stroke="' + (crown ? '#f6d860' : '#e2e8f0') + '"/>')
+        text(P + 14, cy + 5, (crown ? '🏆 ' : '') + clip(t.name, 16), 16, '#1a202c', 700)
+        const wpx = barW * t.won / maxPlayed, lpx = barW * t.lost / maxPlayed
+        out.push('<rect x="' + barX + '" y="' + (cy - 8) + '" width="' + barW + '" height="16" rx="8" fill="#edf2f7"/>')
+        if (wpx > 0) out.push('<rect x="' + barX + '" y="' + (cy - 8) + '" width="' + wpx + '" height="16" rx="8" fill="#2f855a"/>')
+        if (lpx > 0) out.push('<rect x="' + (barX + wpx) + '" y="' + (cy - 8) + '" width="' + lpx + '" height="16" rx="' + (wpx > 0 ? 0 : 8) + '" fill="#fc8181"/>')
+        text(W - P - 14, cy + 5, t.won + '–' + t.lost + (t.pct == null ? '' : ' · ' + t.pct + '%'), 15, '#2d3748', 700, 'end')
+        y += 56
+      })
+      if (!teams.length) { text(P, y + 24, 'No teams played.', 15, '#718096'); y += 40 }
+      y += 14
+
+      // highlights
+      const hl = []
+      if (fastest) hl.push(['⚡', 'Fastest solve', clip(fastest.clue, 34) + ' — ' + fmtTime(fastest.elapsed) + ' · ' + clip(teamName(g, fastest.teamId), 16)])
+      if (players.length) hl.push(['⭐', 'Top players', players.map(p => clip(p[0], 14) + ' ' + p[1]).join('  ·  ')])
+      stumpers.forEach((r, i) => hl.push(['🧩', i === 0 ? 'Stumpers' : '', clip(r.clue, 40) + ' · ' + clip(teamName(g, r.teamId), 16)]))
+      if (hl.length) {
+        text(P, y + 10, 'Highlights', 20, '#1a202c', 800)
+        y += 30
+        hl.forEach(([icon, label, val]) => {
+          text(P, y + 22, icon, 16, '#1a202c')
+          text(P + 32, y + 22, label.toUpperCase(), 11, '#718096', 700)
+          text(P + 150, y + 22, val, 16, '#2d3748', 600)
+          y += 32
+        })
+        y += 12
+      }
+
+      // footer
+      out.push('<line x1="' + P + '" y1="' + y + '" x2="' + (W - P) + '" y2="' + y + '" stroke="#e2e8f0"/>')
+      text(P, y + 28, 'junk.tomhummel.com/charades', 13, '#a0aec0', 600)
+      text(W - P, y + 28, new Date().toLocaleDateString(), 13, '#a0aec0', 400, 'end')
+      const H = y + 50
+
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" font-family="' + FONT + '" role="img" aria-label="' + esc(g.name) + ' report">' +
+        '<defs><linearGradient id="hdr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b6cb0"/><stop offset="1" stop-color="#6b46c1"/></linearGradient></defs>' +
+        '<rect width="' + W + '" height="' + H + '" fill="#f7fafc"/>' + out.join('') + '</svg>'
+    }
+
+    function saveFile (filename, content, type) {
+      const url = URL.createObjectURL(new Blob([content], { type }))
+      const a = h('a', { href: url, download: filename })
+      document.body.append(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }
+    function saveReport (kind) {
+      const g = game()
+      const svg = buildReport(g)
+      if (kind === 'svg') { saveFile('report-' + slug(g.name) + '.svg', svg, 'image/svg+xml'); return }
+      const page = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<title>' + esc(g.name) + ' — report</title>' +
+        '<style>body{margin:0;background:#e2e8f0;display:flex;justify-content:center;padding:1rem}svg{width:100%;max-width:800px;height:auto;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.15)}</style>' +
+        '</head><body>' + svg + '</body></html>'
+      saveFile('report-' + slug(g.name) + '.html', page, 'text/html')
     }
 
     // ---- games dialog, export -------------------------------------------
