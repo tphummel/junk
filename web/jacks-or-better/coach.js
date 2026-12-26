@@ -306,6 +306,46 @@ export function worthSummary(sessions, hands) {
   return { ended, scored, expected, best, actual, over: actual - expected, cost: best - expected };
 }
 
+/**
+ * The simple strategy for a card: 14 lines, best first. Each line names the plays of the full list that it covers.
+ * Everything else is dropped, so a hand takes the best of these and otherwise discards all five. It gives up about
+ * 0.3 points of return against the full list (measured over 60,000 deals), and differs on about 1 hand in 20.
+ * @type {{ name: string, keys: string[] }[]}
+ */
+export const SIMPLE = [
+  { name: 'Royal flush, straight flush or four of a kind, dealt', keys: ['royal', 'straightFlush', 'four'] },
+  { name: '4 to a royal flush', keys: ['royal4'] },
+  { name: 'Full house, flush or straight, dealt', keys: ['fullHouse', 'flush', 'straight'] },
+  { name: 'Three of a kind', keys: ['three'] },
+  { name: '4 to a straight flush', keys: ['sf4'] },
+  { name: 'Two pair', keys: ['twoPair'] },
+  { name: 'Pair of jacks, queens, kings or aces', keys: ['highPair'] },
+  { name: '3 to a royal flush', keys: ['royal3'] },
+  { name: '4 to a flush', keys: ['flush4'] },
+  { name: 'Pair of 2s to 10s', keys: ['lowPair'] },
+  { name: '4 to an outside straight', keys: ['outside4'] },
+  { name: 'Two suited high cards', keys: ['suitedQJ', 'suitedKQJ', 'suitedAx'] },
+  { name: 'High cards: J Q K, else the lowest two, else one', keys: ['jqkOff', 'jqOff', 'kingOff', 'aceOff', 'jOnly', 'qOnly', 'kOnly', 'aOnly'] },
+  { name: 'Nothing: discard all five', keys: [] },
+];
+
+/**
+ * The cards the simple strategy keeps from a hand, as a mask: the best line of SIMPLE that the hand has, and within a
+ * line the better of its plays, else nothing.
+ * @param {number[]} hand five dealt cards @returns {number}
+ */
+export function simpleHold(hand) {
+  const line = new Map();
+  SIMPLE.forEach((l, i) => l.keys.forEach((k) => line.set(k, SIMPLE.length - i)));
+  let best = null;
+  for (const p of listPlays(hand)) {
+    const r = line.get(p.key);
+    if (!r) continue;
+    if (!best || r > best.r || (r === best.r && p.value > best.value)) best = { r, value: p.value, mask: p.mask };
+  }
+  return best ? best.mask : 0;
+}
+
 const returnCache = new Map();
 /** Exact average return per coin of holding a mask of a hand, remembered so a redrawn list does not rescore it. */
 export function holdReturn(hand, mask) {

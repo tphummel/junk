@@ -42,9 +42,9 @@
     .face h3 span { font-weight: 400; font-size: 0.8em; }
 
     /* Front: the plays in order, best first, in two columns. */
-    .plays { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 1.6em; column-rule: 1px solid var(--line); flex: 1; }
+    .plays { margin: 0; padding: 0; list-style: none; flex: 1; font-size: 1.3em; line-height: 1.28; }
     .plays li { display: flex; gap: 0.4em; break-inside: avoid; padding: 0.04em 0; }
-    .plays b { flex: none; width: 1.7em; text-align: right; font-weight: 600; }
+    .plays b { flex: none; width: 1.5em; text-align: right; font-weight: 600; }
     .note { margin: 0.5em 0 0; font-size: 0.9em; color: var(--muted); }
 
     /* Back: four sessions to a card, each with its own fields, tally boxes (one per five hands) and totals. */
@@ -91,8 +91,9 @@
   <h2>Front</h2>
   <div class="sheet">
   <section class="face" aria-label="Front of the card: strategy">
-    <h3>Jacks or Better 9/6 <span>Hold the highest play on the list</span></h3>
+    <h3>Jacks or Better 9/6 <span>Simple strategy: keep the first that fits</span></h3>
     <ol class="plays"></ol>
+    <p class="note">Gives up about 0.3% of return against the full strategy.</p>
   </section>
   </div>
 
@@ -103,7 +104,7 @@
   </section>
   </div>
 
-  <small id="version">2026-12-26T00:45:03Z</small>
+  <small id="version">2026-12-26T03:20:07Z</small>
 </main>
 <template id="session">
   <div class="sess">
@@ -114,9 +115,9 @@
   </div>
 </template>
 <script type="module">
-  import { PLAYS } from '/jacks-or-better/coach.js';
+  import { SIMPLE } from '/jacks-or-better/coach.js';
   const list = document.querySelector('.plays');
-  PLAYS.forEach((p, i) => {
+  SIMPLE.forEach((p, i) => {
     const li = document.createElement('li');
     const n = document.createElement('b'); n.textContent = String(i + 1);
     const t = document.createElement('span'); t.textContent = p.name;

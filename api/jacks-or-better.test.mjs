@@ -9,7 +9,7 @@ import {
   parseCap, endIfFull, sessionHandCount, flaggedHands, removeSession,
   parseBankroll, sessionBuyIns, assignBuyIns,
 } from '../web/jacks-or-better/game.js';
-import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, lossText, missedHands, reviewHands, describeHold, playInfo, handExpectation, sessionWorth, worthKnown, worthSummary } from '../web/jacks-or-better/coach.js';
+import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, lossText, missedHands, reviewHands, describeHold, playInfo, handExpectation, sessionWorth, worthKnown, worthSummary, SIMPLE, simpleHold } from '../web/jacks-or-better/coach.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
 const card = (s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]);
@@ -769,4 +769,44 @@ test('the schema 6 fixture upgrades with no worth, and a session keeps a well fo
     assert.equal(out2.sessions[0].worth, undefined);
     assert.equal(out2.dropped, 0, 'the session itself is kept');
   }
+});
+
+test('the simple strategy only names plays on the full list, each once, and ends with discarding everything', () => {
+  const known = new Set(PLAYS.map((p) => p.key));
+  const seen = new Set();
+  for (const line of SIMPLE) for (const k of line.keys) { assert.ok(known.has(k), k); assert.ok(!seen.has(k), `${k} twice`); seen.add(k); }
+  assert.equal(SIMPLE.length, 14);
+  assert.deepEqual(SIMPLE.at(-1).keys, []);
+});
+
+test('simpleHold keeps what the card says', () => {
+  const hold = (s) => simpleHold(cards(s));
+  assert.equal(hold('As Ks Qs Js Ts'), 0b11111, 'a royal flush');
+  assert.equal(hold('2h 9d 9s Ah Kc'), 0b00110, 'a pair of nines');
+  assert.equal(hold('As Ks Qs Js 2c'), 0b01111, '4 to a royal flush');
+  assert.equal(hold('7h Jd Qs 3c 9h'), 0b00110, 'two unsuited high cards');
+  assert.equal(hold('2c 5d 7h 9s Kd'), 0b10000, 'one high card');
+  assert.equal(hold('2c 5d 7h 9s 3d'), 0, 'nothing worth keeping');
+  assert.equal(hold('As Ks Qs 2c 7d'), 0b00111, '3 to a royal flush');
+  assert.equal(hold('9h Jh Kh 2c 7d'), 0b00110, 'suited J K: the card has no line for 3 to a straight flush, so it keeps the two suited high cards');
+  assert.equal(hold('Ah Kd Qc 2s 7d'), 0b00110, 'three high cards with an ace keeps the lowest two');
+  assert.equal(hold('Jh Kd Qc 2s 7d'), 0b00111, 'J Q K together');
+});
+
+test('the simple strategy gives up under half a point of return against the full list', () => {
+  let seed = 424242;
+  const rnd = (n) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
+  const garbage = PLAYS.find((p) => p.key === 'garbage').value;
+  const ev = (hand, m) => (m === 0 ? garbage : exactReturn(hand, m));
+  let sum = 0; const N = 4000;
+  for (let i = 0; i < N; i++) {
+    const hand = shuffledDeck(rnd).slice(0, 5);
+    const pl = listPlays(hand);
+    const full = pl.reduce((b, p) => (p.value > b.value ? p : b)).mask;
+    const simple = simpleHold(hand);
+    if (full !== simple) sum += ev(hand, simple) - ev(hand, full);
+  }
+  const mean = sum / N;
+  assert.ok(mean <= 0, 'never better than the full list');
+  assert.ok(mean > -0.005, `cost ${mean}`);
 });
