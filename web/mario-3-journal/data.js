@@ -19,6 +19,8 @@ export default {
   coinLabel: 'Coins',
   points: true,
   defaultAttempts: 1,
+  timeLeft: true, // the countdown timer when the level was cleared
+  card: true, // the card at the end of a level
   systems: ['NES', 'Super Mario All-Stars (SNES)', 'Game Boy Advance (Super Mario Advance 4)', 'Wii U Virtual Console', 'Nintendo Switch Online', 'Emulator', 'Other'],
   groups: worlds.map(([label, levels]) => ({
     label,
