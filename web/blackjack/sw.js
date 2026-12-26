@@ -1,6 +1,6 @@
 // Offline support: cache the page's own files, never the requests the page sends.
 // Bump CACHE_NAME when a file is removed or renamed so the old entries are deleted on activate.
-const CACHE_NAME = 'blackjack-v2';
+const CACHE_NAME = 'blackjack-v3';
 const SCOPE_PATH = '/blackjack/';
 
 const PRECACHE = [
@@ -9,6 +9,8 @@ const PRECACHE = [
   '/blackjack/practice/app.js',
   '/blackjack/practice/game.js',
   '/blackjack/practice/browser-data.js',
+  '/blackjack/print/',
+  '/blackjack/print/app.js',
   '/blackjack/engine/rules.js',
   '/blackjack/engine/ev.js',
   '/blackjack/engine/strategy.js',

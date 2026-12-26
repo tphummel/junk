@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>blackjack strategy card</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #D2A62D cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #91721F;
+      --support: #84754E;
+      --accent:  #1D8386;
+      --bg: #FFFFFF;
+      --text: #111111;
+      --surface: #F6F3EA;
+      --line: #BDB6A4;
+      --muted: #5E5640;
+      --on-accent: #FFFFFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #D2A62D; --support: #A18F5F; --accent: #2DCED2;
+        --bg: #111111; --text: #EEEEEE; --surface: #1D1B15; --line: #4A4637; --muted: #B5AB8E; --on-accent: #111111;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 52rem; margin: 0 auto; padding: 1rem 16px 3rem; }
+    h1 { font-size: 1.7rem; margin: .5rem 0 .25rem; color: var(--primary); line-height: 1.15; }
+    a { color: var(--primary); }
+    .muted { color: var(--muted); }
+    form.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .6rem .9rem; padding: .8rem; border: 1px solid var(--line); border-radius: 8px; }
+    form.rules label, .layout label { display: grid; gap: .15rem; font-size: .85rem; color: var(--muted); }
+    form.rules label.wide { grid-column: 1 / -1; }
+    form.rules label.check { display: flex; align-items: center; gap: .45rem; color: var(--text); }
+    select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--support); border-radius: 6px; padding: .35rem .4rem; }
+    input[type=checkbox] { width: 1.1rem; height: 1.1rem; accent-color: var(--primary); }
+    .row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin: 1rem 0; }
+    button { font: inherit; background: var(--accent); color: var(--on-accent); border: 0; border-radius: .6rem; padding: .6rem 1.1rem; min-height: 2.75rem; font-weight: 700; cursor: pointer; }
+    button:focus-visible, select:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+
+    /* the preview and the printed page share these rules; everything inside a card is black and white */
+    #sheet { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; padding: 1rem 0; }
+    .pg { width: 8.5in; height: 11in; flex: none; background: #fff; zoom: .42; box-shadow: 0 0 0 1px #888; display: grid; align-content: center; justify-content: center; }
+    .pg.grid4 { grid-template-columns: repeat(2, 3in); grid-template-rows: repeat(2, 5in); }
+        .card { width: 3in; height: 5in; background: #fff; color: #000; border: .5pt dashed #777; padding: .12in .12in .1in; font: 6.2pt/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+    #howto { max-width: 40rem; }
+    .ch { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1.2pt solid #000; padding-bottom: 1.5pt; margin-bottom: 3pt; font-size: 8pt; }
+    .ch span { font-size: 6pt; }
+    table.chart { border-collapse: collapse; width: 100%; table-layout: fixed; margin-bottom: 4pt; font-variant-numeric: tabular-nums; }
+    .chart caption { text-align: left; font-weight: 700; font-size: 7pt; padding: 0 0 1pt; }
+    .chart th, .chart td { border: .5pt solid #000; padding: 0; text-align: center; height: .18in; font-size: 7.5pt; font-weight: 700; }
+    .chart thead th { font-size: 6pt; border-bottom: 1.2pt solid #000; }
+    .chart thead th:first-child { width: .52in; font-size: 4.6pt; }
+    .chart tbody th { text-align: left; padding-left: 2pt; background: #fff; font-size: 6pt; white-space: nowrap; }
+    .chart small, .legend small { font-size: .62em; }
+    td.D, td.Ds, .k.D, .k.Ds { background-image: repeating-linear-gradient(135deg, transparent 0 1.6pt, #000 1.6pt 2.1pt); }
+    td.P, .k.P { box-shadow: inset 0 0 0 1.2pt #000; }
+    td.Rh, td.Rs, td.Rp, .k.Rh { background: #000; color: #fff; }
+    .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 2pt 6pt; list-style: none; margin: 0 0 3pt; padding: 0; font-size: 5.6pt; }
+    .legend li { display: flex; align-items: center; gap: 3pt; }
+    .k { display: inline-grid; place-items: center; width: .2in; height: .15in; border: .5pt solid #000; font-size: 6.5pt; flex: none; }
+    .foot { margin: 3pt 0 0; font-size: 5.6pt; }
+    .fields { display: grid; grid-template-columns: repeat(9, 1fr); gap: 0 5pt; margin-top: 2pt; }
+    .f { border-bottom: .6pt solid #000; height: .3in; display: flex; align-items: flex-start; }
+    .f span { font-size: 5.6pt; }
+    .w3 { grid-column: span 3; } .w9 { grid-column: span 9; }
+    .tally { margin-top: 4pt; border: .8pt solid #000; height: 1.2in; padding: 2pt 3pt; background-image: repeating-linear-gradient(transparent 0 .2in, #000 .2in calc(.2in + .4pt)); background-position: 0 .09in; }
+    .tally span { font-size: 5.6pt; background: #fff; }
+    .tally i { font-style: normal; font-weight: 700; font-size: 7pt; }
+
+    @page { size: letter portrait; margin: 0; }
+    @media print {
+      body { background: #fff; }
+      main > :not(#sheet), small#version { display: none !important; }
+      main { max-width: none; padding: 0; margin: 0; }
+      #sheet { display: block; padding: 0; margin: 0; }
+      .pg { zoom: 1; box-shadow: none; height: 10.98in; overflow: hidden; break-after: page; page-break-after: always; }
+      .pg:last-child { break-after: auto; page-break-after: auto; }
+    }
+    small#version { display: block; margin-top: 2rem; color: var(--muted); font-size: .85rem; }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/blackjack/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/blackjack/apple-touch-icon.png">
+  <link rel="manifest" href="/blackjack/manifest.webmanifest">
+</head>
+<body>
+<main>
+  <h1>Blackjack strategy card</h1>
+  <p class="muted">Print 3 × 5 inch cards on letter card stock, with basic strategy for your table on both sides and room to log date, times, location, money in and out, hands and a tally. <a href="/blackjack/">Strategy charts</a></p>
+
+  <form class="rules" id="rules" aria-label="Table rules">
+    <label class="wide">Preset
+      <select name="preset" id="preset"></select>
+    </label>
+    <label>Decks
+      <select name="decks"><option value="1">1</option><option value="2">2</option><option value="4">4</option><option value="6">6</option><option value="8">8</option></select>
+    </label>
+    <label>Dealer on soft 17
+      <select name="h17"><option value="1">hits (H17)</option><option value="0">stands (S17)</option></select>
+    </label>
+    <label>Blackjack pays
+      <select name="blackjackPays"><option value="1.5">3:2</option><option value="1.2">6:5</option></select>
+    </label>
+    <label>Surrender
+      <select name="surrender"><option value="late">late</option><option value="none">none</option></select>
+    </label>
+    <label class="check"><input type="checkbox" name="das"> Double after split</label>
+    <label class="check"><input type="checkbox" name="resplitAces"> Resplit aces</label>
+  </form>
+  <p class="muted" id="rules-line"></p>
+  <p class="muted" id="edge"></p>
+
+  <div class="row layout"><button id="print" type="button">Print</button></div>
+
+  <p class="muted" id="howto">Print in black and white, two-sided, on letter card stock, flipping on the long edge. Page 1 is four fronts and page 2 is four backs. Cut along the dashed lines.</p>
+  <div id="sheet" aria-label="Preview"></div>
+
+  <small id="version">2026-12-26T00:28:05Z</small>
+</main>
+<script type="module" src="/blackjack/print/app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => {
+      navigator.serviceWorker.register('/blackjack/sw.js', { scope: '/blackjack/' }).catch(() => {});
+    });
+  }
+</script>
+</body>
+</html>
