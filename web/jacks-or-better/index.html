@@ -18,7 +18,9 @@
       --line: #D3DDEA;
       --text: #121A26;
       --muted: #4B5A6E;
+      --good: #1B7F3B;
       --red: #B3261E;
+      --good: #1B7F3B; /* right play: 5.2:1 on #FFFFFF */
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -31,6 +33,7 @@
         --text: #EAF0F7;
         --muted: #A9B6C7;
         --red: #FF8F86;
+        --good: #5FD38A; /* 9.8:1 on #111111 */
       }
     }
     * { box-sizing: border-box; }
@@ -92,8 +95,16 @@
     dialog h2 { margin: 0; }
     dialog h3 { font-size: 1rem; margin: 1.25rem 0 0.25rem; color: var(--primary); }
     #guideList { padding-left: 1.5rem; font-variant-numeric: tabular-nums; }
-    #msg { min-height: 1.6rem; margin: 0.5rem 0; font-weight: 600; }
-    #msg.loss { color: var(--muted); font-weight: 400; }
+    #msg { min-height: 1.6rem; margin: 0.5rem 0; }
+    #msg h3 { font-size: 1rem; margin: 0.75rem 0 0.1rem; color: var(--primary); }
+    #msg h3:first-child { margin-top: 0; }
+    #msg p { margin: 0; }
+    #msg .lead, #msg .win { font-weight: 600; }
+    #msg .loss { color: var(--muted); }
+    #msg .tick { width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin-right: 0.35em; color: var(--good); }
+    #payBox { margin-top: 1rem; }
+    #payBox summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
+    #payBox #pay { margin-top: 0; }
     .seg { display: inline-flex; border: 1px solid var(--support); border-radius: 0.6rem; overflow: hidden; }
     .seg button { border: 0; border-radius: 0; background: transparent; min-width: 2.75rem; padding: 0.55rem 0.7rem; }
     .seg button[aria-pressed=true] { background: var(--primary); color: var(--bg); font-weight: 700; }
@@ -150,13 +161,16 @@
     </div>
   </div>
 
-  <table id="pay">
-    <thead><tr><th scope="col">Hand</th><th scope="col">$1</th><th scope="col">$2</th><th scope="col">$3</th><th scope="col">$4</th><th scope="col">$5</th></tr></thead>
-    <tbody></tbody>
-  </table>
+  <details id="payBox">
+    <summary>Pay table</summary>
+    <table id="pay">
+      <thead><tr><th scope="col">Hand</th><th scope="col">$1</th><th scope="col">$2</th><th scope="col">$3</th><th scope="col">$4</th><th scope="col">$5</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </details>
 
   <div id="cards" role="group" aria-label="Your hand"></div>
-  <p id="msg" role="status" aria-live="polite"></p>
+  <div id="msg" role="status" aria-live="polite"></div>
 
   <div class="row">
     <button id="main" class="main" type="button">Deal</button>
@@ -264,7 +278,7 @@
     </ul>
   </dialog>
 
-  <small id="version">2026-12-26T00:24:57Z</small>
+  <small id="version">2026-12-26T15:13:17Z</small>
 </main>
 <script type="module" src="/jacks-or-better/app.js"></script>
 <script>

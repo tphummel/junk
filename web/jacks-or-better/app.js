@@ -347,37 +347,79 @@ function dealBlocked() {
   return derived().open && balance() < MIN_BET ? 'Out of money: add more or end the session.' : '';
 }
 
-function renderMessage() {
-  const m = $('msg');
-  m.className = '';
-  if (round) {
-    const r = evaluate(round.hand);
-    m.textContent = r === 'none' ? 'Tap the cards to keep, then draw.' : `Dealt ${handInfo(r).name.toLowerCase()}. Tap the cards to keep, then draw.`;
-  }
-  else if (last) {
-    const h = handInfo(last.rank);
-    if (last.won > 0) m.textContent = `${h.name}. Paid ${money(last.won)}.`;
-    else { m.textContent = `No win. Lost ${money(last.bet)}.`; m.className = 'loss'; }
-    if (last.coach) m.textContent += ' ' + coachSays(last);
-    if (last.flag) m.textContent += ' Flagged for review.';
-    if (last.capped) m.textContent += ` Session over after ${last.capped.toLocaleString()} hands.`;
-    if (dealBlocked()) m.textContent += ' ' + dealBlocked();
-  } else m.textContent = dealBlocked();
+/** A green check for a right play: a drawn icon, not an emoji (ADR 0004), in the page's own green. */
+function checkIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('class', 'tick');
+  svg.setAttribute('aria-hidden', 'true');
+  const circle = document.createElementNS(ns, 'circle');
+  circle.setAttribute('cx', '10'); circle.setAttribute('cy', '10'); circle.setAttribute('r', '10'); circle.setAttribute('fill', 'currentColor');
+  const tick = document.createElementNS(ns, 'path');
+  tick.setAttribute('d', 'M5.5 10.5l3 3 6-7'); tick.setAttribute('fill', 'none'); tick.setAttribute('stroke', 'var(--bg)');
+  tick.setAttribute('stroke-width', '2.2'); tick.setAttribute('stroke-linecap', 'round'); tick.setAttribute('stroke-linejoin', 'round');
+  svg.append(circle, tick);
+  return svg;
 }
 
-/** The coach's verdict on the hand that just finished, in a sentence. */
-function coachSays(hand) {
+/** A block of lines under a heading (or none). The first line takes `cls`. */
+function section(title, lines, cls = '') {
+  const box = document.createElement('div');
+  if (title) { const h = document.createElement('h3'); h.textContent = title; box.append(h); }
+  lines.forEach((text, i) => {
+    const p = document.createElement('p');
+    p.textContent = text;
+    if (cls && i === 0) p.className = cls;
+    box.append(p);
+  });
+  return box;
+}
+
+function renderMessage() {
+  const m = $('msg');
+  m.replaceChildren();
+  if (round) {
+    const r = evaluate(round.hand);
+    m.append(section(null, [r === 'none' ? 'Tap the cards to keep, then draw.' : `Dealt ${handInfo(r).name.toLowerCase()}. Tap the cards to keep, then draw.`], 'lead'));
+  } else if (last) {
+    const h = handInfo(last.rank);
+    const result = last.won > 0 ? [`${h.name}. Paid ${money(last.won)}.`] : [`No win. Lost ${money(last.bet)}.`];
+    if (last.flag) result.push('Flagged for review.');
+    m.append(section('Result', result, last.won > 0 ? 'win' : 'loss'));
+    if (last.coach) {
+      const box = section('Coach', coachLines(last), 'lead');
+      if (last.coach.ok) box.querySelector('p').prepend(checkIcon());
+      m.append(box);
+    }
+    const session = [];
+    if (last.capped) session.push(`Session over after ${last.capped.toLocaleString()} hands.`);
+    if (dealBlocked()) session.push(dealBlocked());
+    if (session.length) m.append(section('Session', session));
+  } else if (dealBlocked()) m.append(section(null, [dealBlocked()], 'lead'));
+}
+
+/** A play name inside a sentence: "High pair" becomes "high pair", but "A only" and "4 to a flush" keep their card letters and numbers. */
+const inline = (name) => name.replace(/^([A-Z])([a-z]+)/, (_, f, rest) => f.toLowerCase() + rest);
+
+/** The coach's verdict on the hand that just finished, one fact to a line. */
+function coachLines(hand) {
   const c = hand.coach;
   const name = playInfo(c.play).name;
-  const keep = describeHold(hand.dealt, c.best, cardName);
-  const cost = c.ok ? '' : lossText(c.loss, hand.bet);
-  const better = c.bestEv === undefined ? name.toLowerCase() : `${name.toLowerCase()}, ${perCoin(c.bestEv)}`;
-  const yours = c.ev === undefined ? '' : ` Your hold: ${perCoin(c.ev)}.`;
-  const said = c.ok ? `Right play: ${name.toLowerCase()}${c.ev === undefined ? '' : `, ${perCoin(c.ev)}`}.`
-    : `Better play: hold ${keep} (${better}).${yours}${cost ? ' ' + cost : ''}`;
-  if (!c.alt) return said;
+  const lines = [];
+  if (c.ok) {
+    lines.push(`Right play: ${inline(name)}`);
+    if (c.ev !== undefined) lines.push(`Return: ${perCoin(c.ev)}`);
+  } else {
+    lines.push(`Better play: hold ${describeHold(hand.dealt, c.best, cardName)}`);
+    lines.push(c.bestEv === undefined ? name : `${name}: ${perCoin(c.bestEv)}`);
+    if (c.ev !== undefined) lines.push(`Your hold: ${perCoin(c.ev)}`);
+    const cost = lossText(c.loss, hand.bet);
+    if (cost) lines.push(cost);
+  }
   // A rare exception: the strategy list is what to learn, and this is only a note.
-  return `${said} Rare exception: on these cards ${playInfo(c.alt).name.toLowerCase()} is slightly better than the list play.`;
+  if (c.alt) lines.push(`Rare exception: on these cards ${inline(playInfo(c.alt).name)} is slightly better than the list play.`);
+  return lines;
 }
 
 const when = (ms) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
