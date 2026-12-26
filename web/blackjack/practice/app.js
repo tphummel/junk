@@ -372,20 +372,81 @@ function renderSessions() {
   const shown = scoped().sess;
   for (const { session: x, stats: st } of rows.slice(0, 30)) {
     const li = document.createElement("li");
-    const b = document.createElement("button"); b.type = "button";
+    li.className = "swipe";
+    const b = document.createElement("button"); b.type = "button"; b.className = "swiper";
     b.setAttribute("aria-pressed", String(scope === "session" && shown && shown.id === x.id));
     const a = document.createElement("span"); a.textContent = `${when(x.at)}${x.endedAt ? "" : " (in progress)"}`;
     const m = document.createElement("span"); m.className = "muted"; m.textContent = `${st.hands} hands, ${pct(st.accuracy)}`;
     const n = document.createElement("span"); n.className = "net"; n.textContent = signed(st.net);
     b.append(a, m, n);
-    b.addEventListener("click", () => { scope = "session"; viewId = x.id; render(); });
-    const del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "Delete";
-    del.setAttribute("aria-label", `Delete session started ${when(x.at)}`);
-    del.disabled = !!(play && !x.endedAt);
-    del.addEventListener("click", () => deleteSession(x, st));
-    li.append(b, del);
+    b.addEventListener("click", () => {
+      if (li.classList.contains("open")) closeSwipe(li);
+      else { scope = "session"; viewId = x.id; render(); }
+    });
+    li.append(b);
+    // The session being played can't be deleted until its hand is finished.
+    if (!(play && !x.endedAt)) {
+      const del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "Delete session";
+      del.tabIndex = -1;
+      del.addEventListener("click", () => deleteSession(x, st));
+      li.append(del);
+      makeSwipeable(li, b);
+    }
     ol.append(li);
   }
+}
+
+/** How far a row slides to show its Delete button, in pixels. */
+const SWIPE_OPEN = 112;
+let openRow = null;
+
+function closeSwipe(li) {
+  li.classList.remove("open");
+  li.firstChild.style.transform = "";
+  li.querySelector(".del").tabIndex = -1;
+  if (openRow === li) openRow = null;
+}
+
+function openSwipe(li) {
+  if (openRow && openRow !== li) closeSwipe(openRow);
+  li.classList.add("open");
+  li.firstChild.style.transform = `translateX(${-SWIPE_OPEN}px)`;
+  li.querySelector(".del").tabIndex = 0;
+  openRow = li;
+}
+
+/** Swipe a session row left to show Delete; swipe right, tap the row or press Escape to hide it again. */
+function makeSwipeable(li, row) {
+  let startX = 0; let startY = 0; let from = 0; let dragging = false; let moved = false;
+  row.addEventListener("pointerdown", (e) => {
+    startX = e.clientX; startY = e.clientY; dragging = false; moved = false;
+    from = li.classList.contains("open") ? -SWIPE_OPEN : 0;
+  });
+  row.addEventListener("pointermove", (e) => {
+    const dx = e.clientX - startX; const dy = e.clientY - startY;
+    if (!dragging) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+      dragging = true; moved = true;
+      row.setPointerCapture(e.pointerId);
+      li.classList.add("dragging");
+    }
+    row.style.transform = `translateX(${Math.min(0, Math.max(-SWIPE_OPEN, from + dx))}px)`;
+  });
+  const end = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    li.classList.remove("dragging");
+    const x = Math.min(0, Math.max(-SWIPE_OPEN, from + (e.clientX - startX)));
+    if (x < -SWIPE_OPEN / 2) openSwipe(li); else closeSwipe(li);
+  };
+  row.addEventListener("pointerup", end);
+  row.addEventListener("pointercancel", end);
+  // A drag ends in a click on the row; it must not select the session.
+  row.addEventListener("click", (e) => { if (moved) { e.stopImmediatePropagation(); moved = false; } }, true);
+  row.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") { e.preventDefault(); openSwipe(li); }
+    else if (e.key === "ArrowRight" || e.key === "Escape") closeSwipe(li);
+  });
 }
 
 function deleteSession(x, st) {
@@ -394,6 +455,7 @@ function deleteSession(x, st) {
   sessions = sessions.filter((s) => s.id !== x.id);
   rounds = rounds.filter((r) => r.sessionId !== x.id);
   if (viewId === x.id) viewId = null;
+  openRow = null;
   if (last && last.rec.sessionId === x.id) last = null;
   persist({ removeSessions: [x.id], removeRounds: ids });
 }

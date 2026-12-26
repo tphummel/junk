@@ -91,11 +91,13 @@
     #review li { padding: .6rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; display: grid; gap: .15rem; justify-items: start; }
     #review .when { color: var(--muted); font-size: .85rem; }
     #review .miss { color: var(--red); font-weight: 600; }
-    #sessions li { display: flex; border-bottom: 1px solid var(--line); }
-    #sessions li > button:first-child { flex: 1; display: flex; gap: .75rem; justify-content: space-between; text-align: left; background: transparent; border: 0; border-radius: 0; font-variant-numeric: tabular-nums; }
-    #sessions li > button[aria-pressed=true] { background: var(--surface); box-shadow: inset 4px 0 0 var(--primary); }
+    #sessions li.swipe { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+    #sessions .swiper { position: relative; z-index: 1; display: flex; width: 100%; gap: .75rem; justify-content: space-between; text-align: left; background: var(--bg); border: 0; border-radius: 0; font-variant-numeric: tabular-nums; touch-action: pan-y; transition: transform .15s; }
+    #sessions .swiper[aria-pressed=true] { background: var(--surface); box-shadow: inset 4px 0 0 var(--primary); }
+    #sessions li.dragging .swiper { transition: none; }
     #sessions .net { font-weight: 700; white-space: nowrap; }
-    #sessions .del { border: 0; background: transparent; color: var(--red); }
+    #sessions .del { position: absolute; top: 0; right: 0; bottom: 0; width: 7rem; border: 0; border-radius: 0; background: var(--red); color: var(--bg); font-weight: 700; }
+    @media (prefers-reduced-motion: reduce) { #sessions .swiper { transition: none; } }
     details summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
     .banner { border-left: 4px solid var(--accent); padding: .5rem .75rem; margin: 1rem 0; background: var(--surface); }
     .banner p { margin: 0 0 .5rem; }
@@ -205,7 +207,7 @@
   </div>
   <p id="importMsg" class="muted" role="status"></p>
 
-  <small id="version">2026-12-26T00:02:03Z</small>
+  <small id="version">2026-12-26T00:04:59Z</small>
 </main>
 <script type="module" src="/blackjack/practice/app.js"></script>
 <script>
