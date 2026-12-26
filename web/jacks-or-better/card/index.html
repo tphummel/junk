@@ -56,15 +56,19 @@
     .tally i { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
     .totals { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5em 1em; }
 
+    /* Print: letter paper, landscape. One sheet of four fronts, then one sheet of four backs, centered so the two sides
+       line up whichever way the printer turns the page. Cut along the dashed lines. */
+    .sheet .face:nth-child(n+2) { display: none; }
     @media print {
-      @page { size: 5in 3in; margin: 0; }
+      @page { size: 11in 8.5in; margin: 0; }
       :root { --bg: #fff; --text: #000; --muted: #000; --line: #999; --primary: #000; }
       body { background: #fff; color: #000; font: 12pt/1.2 system-ui, sans-serif; }
       .wrap { max-width: none; padding: 0; }
       header, h2, #version, .screen { display: none !important; }
-      .face { width: 5in; height: 3in; aspect-ratio: auto; border: 0; padding: 0.16in 0.2in; font-size: 6.6pt; break-after: page; overflow: hidden; }
-      .face:last-of-type { break-after: auto; }
-      .face + .face { margin: 0; }
+      .sheet { width: 11in; height: 8.5in; padding: 1.25in 0.5in; display: grid; grid-template-columns: 5in 5in; grid-template-rows: 3in 3in; break-after: page; }
+      .sheet:last-of-type { break-after: auto; }
+      .sheet .face:nth-child(n+2) { display: flex; }
+      .face { width: 5in; height: 3in; aspect-ratio: auto; border: 0.5pt dashed #888; padding: 0.16in 0.2in; font-size: 6.6pt; overflow: hidden; }
     }
   </style>
   <meta name="theme-color" content="#111111">
@@ -80,12 +84,15 @@
   </header>
 
   <h2>Front</h2>
+  <div class="sheet">
   <section class="face" aria-label="Front of the card: strategy">
     <h3>Jacks or Better 9/6 <span>Hold the highest play on the list</span></h3>
-    <ol class="plays" id="plays"></ol>
+    <ol class="plays"></ol>
   </section>
+  </div>
 
   <h2>Back</h2>
+  <div class="sheet">
   <section class="face" aria-label="Back of the card: session log">
     <h3>Session</h3>
     <div class="fields">
@@ -101,12 +108,13 @@
       <div class="field"><span>Money out $</span><i></i></div>
     </div>
   </section>
+  </div>
 
-  <small id="version">2026-12-26T00:24:57Z</small>
+  <small id="version">2026-12-26T00:27:14Z</small>
 </main>
 <script type="module">
   import { PLAYS } from '/jacks-or-better/coach.js';
-  const list = document.getElementById('plays');
+  const list = document.querySelector('.plays');
   PLAYS.forEach((p, i) => {
     const li = document.createElement('li');
     const n = document.createElement('b'); n.textContent = String(i + 1);
@@ -115,6 +123,11 @@
   });
   const tally = document.querySelector('.tally');
   for (let i = 0; i < 32; i++) tally.append(document.createElement('i'));
+  // Four of each face to a sheet. Only the first shows on screen.
+  for (const sheet of document.querySelectorAll('.sheet')) {
+    const face = sheet.firstElementChild;
+    for (let i = 1; i < 4; i++) { const copy = face.cloneNode(true); copy.setAttribute('aria-hidden', 'true'); sheet.append(copy); }
+  }
   document.getElementById('print').addEventListener('click', () => print());
 </script>
 <script>
