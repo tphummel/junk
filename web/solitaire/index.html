@@ -15,6 +15,7 @@
 <link rel="apple-touch-icon" href="/solitaire/apple-touch-icon.png">
 <title>Tom Hummel :: Solitaire</title>
 <style>
+html { touch-action: manipulation; }
 :root{
   --cw:min(12.5vw,88px);--ch:calc(var(--cw)*1.4);--gap:calc(var(--cw)*.12);
   --felt:#0b6b3a;--felt-dark:#084d2a;--red:#c62828;--ink:#1b1b1b;--sel:#ffd54f;
@@ -101,7 +102,7 @@ a{color:#fff}
 <div id="panel" hidden></div>
 <div class="boardwrap"><div class="board" id="board"></div><div id="startOverlay" hidden><button id="start">Start</button></div></div>
 <p class="hint" id="hint">Drag a card to where it goes, or tap it and then tap the destination. Tap a selected card again to send it to a foundation. Once every tableau card is face up, Auto-solve can finish the game. Your progress and stats are saved in this browser only; export them from Stats to keep a backup.</p>
-<p class="hint"><small id="version">2026-12-17T13:35:42Z</small></p>
+<p class="hint"><small id="version">2026-12-26T15:06:56Z</small></p>
 <div id="toast"></div>
 <script src="/solitaire/efficiency.js"></script>
 <script>
