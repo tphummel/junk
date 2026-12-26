@@ -153,7 +153,7 @@ export function computeStats(hands, buyIns) {
   };
 }
 
-export const SCHEMA = 6;
+export const SCHEMA = 7;
 /** A hand dealt this long after the previous one starts a new session. */
 export const SESSION_GAP = 6 * 3600 * 1000;
 /** The id in backup files. It predates the page's move to /jacks-or-better/ and stays so old backups still import. */
@@ -209,7 +209,15 @@ function cleanSession(x) {
   if (!x || typeof x.id !== 'string' || !x.id || !Number.isFinite(x.at)) return null;
   const endedAt = Number.isFinite(x.endedAt) && x.endedAt >= x.at ? x.endedAt : null;
   return { id: x.id, at: x.at, offset: Number.isFinite(x.offset) ? x.offset : 0, endedAt,
-    updatedAt: Number.isFinite(x.updatedAt) ? x.updatedAt : (endedAt ?? x.at), coach: x.coach === true, cap: Number.isInteger(x.cap) ? parseCap(x.cap) : null };
+    updatedAt: Number.isFinite(x.updatedAt) ? x.updatedAt : (endedAt ?? x.at), coach: x.coach === true, cap: Number.isInteger(x.cap) ? parseCap(x.cap) : null,
+    ...cleanWorth(x.worth) };
+}
+
+/** What an ended session's hands were worth, in dollars, kept only if it is well formed. */
+function cleanWorth(w) {
+  const money = (v) => Number.isFinite(v) && Math.abs(v) <= 1e7;
+  if (!w || !Number.isInteger(w.n) || w.n < 0 || w.n > MAX_CAP * 10 || !money(w.expected) || !money(w.best)) return {};
+  return { worth: { n: w.n, expected: w.expected, best: w.best } };
 }
 
 function cleanBuyIn(b) {
@@ -232,6 +240,9 @@ const UPGRADES = {
   4: (d) => ({ ...d, schema: 5 }),
   // Schema 6 made money belong to a session: each buy-in names its session. Older buy-ins go to the session they
   // fall inside, else the first one that started after them. Money left over between sessions no longer carries.
+  // Schema 7 lets an ended session carry `worth`, what its hands were worth. Older sessions have none, which means
+  // not scored yet, so nothing to change.
+  6: (d) => ({ ...d, schema: 7 }),
   5: (d) => ({ ...d, schema: 6, buyins: assignBuyIns(Array.isArray(d.buyins) ? d.buyins : [], Array.isArray(d.sessions) ? d.sessions : []) }),
   3: (d) => ({ ...d, schema: 4, sessions: (Array.isArray(d.sessions) ? d.sessions : []).map((x) => ({ ...x, cap: null })) }),
   2: (d) => ({ ...d, schema: 3, sessions: (Array.isArray(d.sessions) ? d.sessions : []).map((x) => ({ ...x, coach: false })) }),

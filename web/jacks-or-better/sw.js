@@ -1,6 +1,6 @@
 // Offline support: cache the page's own files, never the requests the page sends.
 // Bump CACHE_NAME when a file is removed or renamed so the old entries are deleted on activate.
-const CACHE_NAME = 'jacks-or-better-v1';
+const CACHE_NAME = 'jacks-or-better-v2';
 const SCOPE_PATH = '/jacks-or-better/';
 
 const PRECACHE = [
@@ -8,6 +8,7 @@ const PRECACHE = [
   '/jacks-or-better/app.js',
   '/jacks-or-better/game.js',
   '/jacks-or-better/coach.js',
+  '/jacks-or-better/ev-worker.js',
   '/jacks-or-better/journal.js',
   '/jacks-or-better/journal/',
   '/jacks-or-better/journal/app.js',

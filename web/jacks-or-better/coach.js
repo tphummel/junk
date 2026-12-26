@@ -148,6 +148,8 @@ export function listPlays(hand) {
 // ---- exact return, used only to settle close calls ------------------------------------------
 
 const PAY = Object.fromEntries(HANDS.map((h) => [h.key, h.key === 'royal' ? 800 : h.pay]));
+/** What a royal flush pays per coin while a return is being scored: 800 at five coins, 250 at fewer. Reset after each scoring. */
+let royalPay = 800;
 
 /** Pays for five cards, a quicker copy of `evaluate` for the many hands a close call has to score. */
 function fastPay(c0, c1, c2, c3, c4) {
@@ -167,7 +169,7 @@ function fastPay(c0, c1, c2, c3, c4) {
     straight = mask >> lo === 31 || mask === 0b1000000001111;
     royal = mask === 0b1111100000000;
   }
-  if (straight && flush) return royal ? PAY.royal : PAY.straightFlush;
+  if (straight && flush) return royal ? royalPay : PAY.straightFlush;
   if (quads) return PAY.four;
   if (trips && pairs) return PAY.fullHouse;
   if (flush) return PAY.flush;
@@ -180,9 +182,10 @@ function fastPay(c0, c1, c2, c3, c4) {
 
 /**
  * Exact average return per coin of holding the cards in `mask`, over every possible draw.
- * Cheap for a hold of one or more cards; holding nothing scores 1.5 million draws.
+ * Cheap for a hold of one or more cards; holding nothing scores 1.5 million draws. `royal` is what a royal flush
+ * pays per coin: 800 at five coins (the default), 250 at one to four.
  */
-export function exactReturn(hand, mask) {
+export function exactReturn(hand, mask, royal = 800) {
   const kept = hand.filter((_, i) => mask & (1 << i));
   const used = new Set(hand);
   const deck = [];
@@ -195,7 +198,8 @@ export function exactReturn(hand, mask) {
     if (depth === need) { total += fastPay(k[0], k[1], k[2], k[3], k[4]); count++; return; }
     for (let i = from; i < n; i++) { k[kept.length + depth] = deck[i]; go(i + 1, depth + 1); }
   };
-  go(0, 0);
+  royalPay = royal;
+  try { go(0, 0); } finally { royalPay = 800; }
   return total / count;
 }
 
@@ -240,6 +244,66 @@ export function judge(hand, held) {
   const bestEv = r4(exactReturn(hand, top.mask));
   return { ok: false, best: top.mask, play: top.key, mine: mine.key, ...(alt ? { alt } : {}), ev, bestEv,
     loss: Math.max(0, r4(bestEv - ev)) };
+}
+
+const round4 = (x) => Math.round(x * 10000) / 10000;
+
+/**
+ * What a hand was worth: the average return per coin of the hold you made (`ev`) and of the hold the strategy
+ * list wanted (`bestEv`, never below `ev`), both at the pay of the bet placed, since a royal flush pays 800 a coin
+ * only at five. Scoring a hand can take a fraction of a second, so the page does it in a worker.
+ * @param {number[]} hand five dealt cards @param {number} mask the cards held @param {number} bet coins, 1 to 5
+ * @returns {{ ev: number, bestEv: number }}
+ */
+export function handExpectation(hand, mask, bet = 5) {
+  const v = judge(hand, heldFromMask(mask));
+  if (bet === 5) return { ev: v.ev, bestEv: Math.max(v.ev, v.bestEv ?? v.ev) };
+  const ev = round4(exactReturn(hand, mask, 250));
+  return { ev, bestEv: v.ok ? ev : Math.max(ev, round4(exactReturn(hand, v.best, 250))) };
+}
+
+/**
+ * What a set of hands was worth, in dollars: `expected` is your cards and your holds, `best` the same deals played by
+ * the strategy list. A hand played at five coins with the coach on already carries its worth. Scoring a long session
+ * takes seconds, so the page does it in a worker.
+ * @param {{ dealt: number[], held: number, bet: number, coach?: { ev?: number, bestEv?: number } }[]} hands
+ * @returns {{ n: number, expected: number, best: number }}
+ */
+export function sessionWorth(hands) {
+  let expected = 0; let best = 0;
+  for (const h of hands) {
+    const c = h.coach;
+    const e = h.bet === 5 && c && typeof c.ev === 'number' ? { ev: c.ev, bestEv: Math.max(c.ev, c.bestEv ?? c.ev) }
+      : handExpectation(h.dealt, h.held, h.bet);
+    expected += (e.ev - 1) * h.bet;
+    best += (e.bestEv - 1) * h.bet;
+  }
+  return { n: hands.length, expected: round4(expected), best: round4(best) };
+}
+
+/** Whether a session's saved worth is current: it was scored over as many hands as the session has. */
+export const worthKnown = (session, handCount) => handCount === 0 || (!!session.worth && session.worth.n === handCount);
+
+/**
+ * Expected against actual over the ended sessions in `sessions`. Open sessions are left out, and so are ended ones not
+ * scored yet (`scored` says how many were). `actual` covers the same sessions, so the figures compare.
+ * @param {{ id: string, endedAt: number | null, worth?: { n: number, expected: number, best: number } }[]} sessions
+ * @param {{ sessionId: string | null, bet: number, won: number }[]} hands
+ */
+export function worthSummary(sessions, hands) {
+  const by = new Map();
+  for (const h of hands) by.set(h.sessionId, [...(by.get(h.sessionId) || []), h]);
+  let ended = 0; let scored = 0; let expected = 0; let best = 0; let actual = 0;
+  for (const s of sessions) {
+    if (!s.endedAt) continue;
+    ended++;
+    const mine = by.get(s.id) || [];
+    if (!worthKnown(s, mine.length)) continue;
+    scored++;
+    if (s.worth && mine.length) { expected += s.worth.expected; best += s.worth.best; }
+    for (const h of mine) actual += h.won - h.bet;
+  }
+  return { ended, scored, expected, best, actual, over: actual - expected, cost: best - expected };
 }
 
 const returnCache = new Map();
