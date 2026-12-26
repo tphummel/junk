@@ -1323,7 +1323,7 @@ async function fillHealth(list) {
   const est = await navigator.storage?.estimate?.().catch(() => null);
   const persisted = await navigator.storage?.persisted?.().catch(() => undefined);
   const cacheName = (await caches?.keys?.().catch(() => []))?.find((k) => k.startsWith("deckard-"));
-  const cached = cacheName ? (await (await caches.open(cacheName)).keys()).length : 0;
+  const cached = cacheName ? (await (await caches.open(cacheName)).keys()).filter((k) => !k.url.endsWith("/.ready")).length : 0;
   const pct = est?.quota ? Math.round(((est.usage || 0) / est.quota) * 100) : null;
   rows.push(["Database", state.dbOk ? "IndexedDB is working" : "IndexedDB is blocked, so cards are not being saved", !state.dbOk]);
   rows.push(["Deckard data", `${plural(state.days.size, "card")}, about ${bytes(dataBytes)} with the stamp`]);
