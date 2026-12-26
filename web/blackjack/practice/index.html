@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>blackjack practice</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #D2A62D cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #91721F;
+      --support: #84754E;
+      --accent:  #1D8386;
+      --bg: #FFFFFF;
+      --text: #111111;
+      --surface: #F6F3EA;
+      --line: #BDB6A4;
+      --muted: #5E5640;
+      --red: #B3261E;
+      --on-accent: #FFFFFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #D2A62D;
+        --support: #A18F5F;
+        --accent:  #2DCED2;
+        --bg: #111111;
+        --text: #EEEEEE;
+        --surface: #1D1B15;
+        --line: #4A4637;
+        --muted: #B5AB8E;
+        --red: #FF8F86;
+        --on-accent: #111111;
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .wrap { max-width: 40rem; margin: 0 auto; padding: 0 1rem 4rem; }
+    header { padding: 1.25rem 0 .25rem; }
+    h1 { font-size: 1.8rem; margin: 0; letter-spacing: -.02em; color: var(--primary); }
+    h2 { font-size: 1.1rem; margin: 2rem 0 .5rem; color: var(--primary); }
+    h3 { font-size: .95rem; margin: 0 0 .3rem; }
+    .sub, .muted { color: var(--muted); }
+    .sub { margin: .1rem 0 0; }
+    a { color: var(--primary); }
+    button, input { font: inherit; color: var(--text); }
+    button { background: var(--surface); border: 1px solid var(--support); border-radius: .6rem; padding: .55rem .9rem; cursor: pointer; min-height: 2.75rem; }
+    @media (hover: hover) { button:hover:not(:disabled) { border-color: var(--primary); } }
+    button:disabled { opacity: .5; cursor: default; }
+    button:focus-visible, input:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+    button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; min-width: 8rem; }
+    .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    .grow { flex: 1; }
+    input[type=number], input[type=text] { min-height: 2.75rem; width: 6rem; background: var(--surface); border: 1px solid var(--support); border-radius: .6rem; padding: 0 .6rem; }
+    input[type=checkbox] { width: 1.25rem; height: 1.25rem; accent-color: var(--primary); }
+    label.field { display: grid; gap: .15rem; font-size: .9rem; color: var(--muted); }
+    label.check { display: inline-flex; gap: .5rem; align-items: center; min-height: 2.75rem; font-weight: 600; }
+    .setup { display: grid; gap: .75rem; padding: 1rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-top: 1rem; }
+
+    #table { display: grid; gap: .9rem; margin: 1rem 0 .25rem; }
+    .cards { display: flex; flex-wrap: wrap; gap: .4rem; }
+    .card { width: 3.4rem; aspect-ratio: 5 / 7; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--surface);
+      border: 2px solid var(--line); border-radius: .6rem; font-weight: 700; line-height: 1; font-size: 1.35rem; }
+    .card .s { font-size: 1.1em; }
+    .card.red { color: var(--red); }
+    .card.back { border-style: dashed; color: var(--muted); }
+    .hand { padding-left: .6rem; border-left: 4px solid transparent; }
+    .hand.active { border-left-color: var(--accent); }
+    #msg { min-height: 1.6rem; margin: .5rem 0; font-weight: 600; }
+    #msg.loss { font-weight: 500; }
+    .money { font-variant-numeric: tabular-nums; font-weight: 700; }
+    .bar { justify-content: space-between; margin-top: .75rem; font-variant-numeric: tabular-nums; }
+
+    dl.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem 1rem; margin: 0; }
+    dl.facts div { border-top: 1px solid var(--line); padding-top: .35rem; }
+    dl.facts dt { color: var(--muted); font-size: .9rem; }
+    dl.facts dd { margin: 0; font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    #verdict { font-weight: 600; margin: .75rem 0 0; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin-top: 1rem; }
+    th, td { padding: .25rem .4rem; text-align: right; border-bottom: 1px solid var(--line); }
+    th:first-child, td:first-child { text-align: left; }
+    thead th { font-weight: 600; color: var(--muted); }
+    .seg { display: inline-flex; border: 1px solid var(--support); border-radius: .6rem; overflow: hidden; }
+    .seg button { border: 0; border-radius: 0; background: transparent; padding: .55rem .9rem; }
+    .seg button[aria-pressed=true] { background: var(--primary); color: var(--bg); font-weight: 700; }
+    ul.plain, ol.plain { margin: .3rem 0 0; padding-left: 1.2rem; }
+    ol#review, ol#sessions { list-style: none; margin: 0; padding: 0; }
+    #review li { padding: .6rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; display: grid; gap: .15rem; justify-items: start; }
+    #review .when { color: var(--muted); font-size: .85rem; }
+    #review .miss { color: var(--red); font-weight: 600; }
+    #sessions li { display: flex; border-bottom: 1px solid var(--line); }
+    #sessions li > button:first-child { flex: 1; display: flex; gap: .75rem; justify-content: space-between; text-align: left; background: transparent; border: 0; border-radius: 0; font-variant-numeric: tabular-nums; }
+    #sessions li > button[aria-pressed=true] { background: var(--surface); box-shadow: inset 4px 0 0 var(--primary); }
+    #sessions .net { font-weight: 700; white-space: nowrap; }
+    #sessions .del { border: 0; background: transparent; color: var(--red); }
+    details summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
+    .banner { border-left: 4px solid var(--accent); padding: .5rem .75rem; margin: 1rem 0; background: var(--surface); }
+    .banner p { margin: 0 0 .5rem; }
+    #note.err, #importMsg.err { color: var(--red); font-weight: 600; }
+    small#version { display: block; margin-top: 2.5rem; color: var(--muted); }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/blackjack/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/blackjack/apple-touch-icon.png">
+  <link rel="manifest" href="/blackjack/manifest.webmanifest">
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>Blackjack practice</h1>
+    <p class="sub">Play hands against a real shoe and see how closely you follow basic strategy. <a href="/blackjack/">Strategy charts</a></p>
+  </header>
+
+  <div id="banner" class="banner" hidden>
+    <p id="bannerText"></p>
+    <div class="row">
+      <button id="bannerExport" type="button">Export</button>
+      <button id="bannerLater" type="button">Remind me tomorrow</button>
+    </div>
+  </div>
+
+  <section id="setup" class="setup" aria-label="Start a session">
+    <div class="row">
+      <label class="field">Starting bankroll ($)<input id="wantBank" type="number" inputmode="numeric" min="1" max="1000000" step="1"></label>
+      <label class="field">Number of hands<input id="wantHands" type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="No limit"></label>
+      <label class="field">Bet per hand ($)<input id="wantBet" type="number" inputmode="numeric" min="1" max="100000" step="1"></label>
+    </div>
+    <label class="check"><input id="wantFeedback" type="checkbox"> Tell me after each hand when I miss</label>
+    <p id="rulesLine" class="muted" style="margin:0"></p>
+    <div class="row"><button id="start" class="main" type="button">Start session</button></div>
+    <p id="setupNote" class="muted" style="margin:0" role="status"></p>
+  </section>
+
+  <div id="table" hidden></div>
+  <p id="msg" role="status" aria-live="polite"></p>
+
+  <div id="playbar" hidden>
+    <div id="moves" class="row">
+      <button id="hit" type="button" aria-keyshortcuts="h">Hit</button>
+      <button id="stand" type="button" aria-keyshortcuts="s">Stand</button>
+      <button id="double" type="button" aria-keyshortcuts="d">Double</button>
+      <button id="split" type="button" aria-keyshortcuts="p">Split</button>
+      <button id="surrender" type="button" aria-keyshortcuts="r">Surrender</button>
+    </div>
+    <div class="row">
+      <button id="next" class="main" type="button">Deal</button>
+      <label class="check" id="flagBox" hidden>Flag this hand <input type="checkbox" id="flag"></label>
+    </div>
+    <div class="row bar">
+      <span id="count" class="muted"></span>
+      <span class="muted"><span id="rulesNow"></span> · bet <span id="betNow"></span></span>
+      <span>Bankroll <span id="bankroll" class="money"></span></span>
+    </div>
+    <div class="row" style="margin-top:.5rem"><button id="endSession" type="button">End session</button></div>
+  </div>
+  <p id="note" class="muted" role="status"></p>
+
+  <h2>Report</h2>
+  <div class="row">
+    <div class="seg" role="group" aria-label="Report for">
+      <button id="scopeSession" type="button" aria-pressed="true">Session</button>
+      <button id="scopeAll" type="button" aria-pressed="false">All time</button>
+    </div>
+  </div>
+  <p id="scopeLabel" class="muted"></p>
+  <p id="reportEmpty" class="muted">No hands yet.</p>
+  <div id="report" hidden>
+    <dl class="facts" id="facts"></dl>
+    <p id="verdict"></p>
+    <table id="byKind"><thead><tr><th scope="col">Hand type</th><th scope="col">Decisions</th><th scope="col">Accuracy</th></tr></thead><tbody></tbody></table>
+    <table id="byBest"><thead><tr><th scope="col">Right play</th><th scope="col">Decisions</th><th scope="col">Accuracy</th></tr></thead><tbody></tbody></table>
+    <div id="patternsBox" hidden>
+      <h3 style="margin-top:1rem">Mistake patterns</h3>
+      <ul id="patterns" class="plain"></ul>
+    </div>
+    <div id="worstBox" hidden>
+      <table id="worst"><thead><tr><th scope="col">Spots you miss</th><th scope="col">Missed</th><th scope="col">What you did</th><th scope="col">Cost</th></tr></thead><tbody></tbody></table>
+      <p class="muted">Cost is an estimate: the expected value given up on your starting bet.</p>
+    </div>
+    <details id="reviewBox" open hidden>
+      <summary id="reviewCount"></summary>
+      <ol id="review"></ol>
+    </details>
+  </div>
+
+  <h2>Sessions</h2>
+  <ol id="sessions"></ol>
+  <p id="sessionsEmpty" class="muted">No sessions yet.</p>
+
+  <h2>Backup</h2>
+  <p class="muted" id="lastBackup"></p>
+  <div class="row">
+    <button id="export" type="button">Export</button>
+    <label class="field">This device<input id="deviceLabel" type="text" autocomplete="off"></label>
+    <span id="deviceCode" class="muted"></span>
+  </div>
+  <p class="muted">Hands stay on this device. Export to move them to another one.</p>
+  <div class="row">
+    <input id="file" type="file" accept="application/json,.json" aria-label="Backup file">
+    <button id="merge" type="button">Merge</button>
+    <button id="replace" type="button">Replace</button>
+  </div>
+  <p id="importMsg" class="muted" role="status"></p>
+
+  <small id="version">2026-12-26T00:02:03Z</small>
+</main>
+<script type="module" src="/blackjack/practice/app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => {
+      navigator.serviceWorker.register('/blackjack/sw.js', { scope: '/blackjack/' }).catch(() => {});
+    });
+  }
+</script>
+</body>
+</html>
