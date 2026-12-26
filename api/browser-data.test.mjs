@@ -201,7 +201,7 @@ test("every page's copy of browser-data.js is current (run skill/browser-data/sc
   const { stale, problems } = syncCopies({ check: true });
   assert.deepEqual(problems, []);
   assert.deepEqual(stale, []);
-  assert.equal(COPIES.length, 13);
+  assert.equal(COPIES.length, 14);
 });
 
 test("each page uses its own prefix for the device keys", () => {

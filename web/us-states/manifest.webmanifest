@@ -1,0 +1,14 @@
+{
+  "name": "US states visited",
+  "short_name": "US states",
+  "description": "Mark which of the 50 states you have visited and when, keep notes, and make a map report",
+  "start_url": "/us-states/",
+  "scope": "/us-states/",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>US states visited</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2DD253 cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: #1D8836;
+      --support: #4D8259;
+      --accent: #832DD2;
+      --bg: #FFFFFF;
+      --text: #111111;
+      --muted: #555B57;
+      --rule: #D3D9D4;
+      --visited: #1D8836;
+      --airport: #BFE3C7;
+      --never: #DADFDB;
+      --unasked: #FFFFFF;
+      --outline: #8A928C;
+      --line: #FFFFFF;
+      --on-primary: #FFFFFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #2DD253;
+        --support: #5FA16E;
+        --accent: #9E5CDC;
+        --bg: #111111;
+        --text: #EEEEEE;
+        --muted: #A0A7A2;
+        --rule: #2F3531;
+        --visited: #2DD253;
+        --airport: #1F4A2A;
+        --never: #2D332F;
+        --unasked: #111111;
+        --outline: #6A736D;
+        --line: #111111;
+        --on-primary: #111111;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 70rem; padding: 1rem; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+    h1, h2, h3 { line-height: 1.2; }
+    h1 { margin: 0; color: var(--primary); font-size: 1.75rem; }
+    h2 { margin: 0 0 .5rem; font-size: 1.25rem; }
+    h3 { margin: 1.25rem 0 .5rem; font-size: 1rem; }
+    a { color: var(--primary); }
+    header { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+    #totals { margin: .25rem 0 1rem; color: var(--muted); }
+    #banner { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem 0; margin-bottom: 1rem; border-block: 1px solid var(--accent); }
+    #banner p { margin: 0; }
+    main { display: grid; gap: 1.5rem 2rem; grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 1fr); align-items: start; }
+    @media (max-width: 52rem) { main { grid-template-columns: 1fr; } }
+    #map > svg { display: block; width: 100%; height: auto; }
+    #map path[data-code] { cursor: pointer; transition: opacity .15s; }
+    #map path[data-code]:hover { opacity: .75; }
+    #map path[data-code]:focus-visible { outline: none; stroke: var(--accent) !important; stroke-width: 3 !important; }
+    #pick { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linejoin: round; pointer-events: none; }
+    .legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: .5rem 0 0; font-size: .9rem; color: var(--muted); }
+    .key { display: inline-flex; align-items: center; gap: .4rem; }
+    button, select, textarea, input[type=text] { font: inherit; color: inherit; }
+    button { padding: .4rem .9rem; border: 1px solid var(--primary); border-radius: .35rem; background: transparent; color: var(--primary); cursor: pointer; }
+    button.main, button[aria-pressed=true] { background: var(--primary); color: var(--on-primary); }
+    button.link { border: 0; padding: 0; text-decoration: underline; }
+    button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    select, textarea, input[type=text] { padding: .35rem .5rem; border: 1px solid var(--outline); border-radius: .35rem; background: var(--bg); }
+    select:disabled { opacity: .5; }
+    textarea { width: 100%; min-height: 5rem; resize: vertical; }
+    label { display: block; margin: .6rem 0 .2rem; font-weight: 600; }
+    label.inline { display: flex; align-items: center; gap: .5rem; font-weight: 400; margin: .75rem 0 0; }
+    .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    .fields { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+    .fields > div { min-width: 9rem; }
+    #panel { border-top: 2px solid var(--primary); padding-top: .75rem; }
+    #panel .answers { margin: .5rem 0; }
+    .state-note { margin: 0; color: var(--muted); }
+    ul.notes { list-style: none; margin: 0; padding: 0; }
+    ul.notes li { padding: .5rem 0; border-top: 1px solid var(--rule); }
+    ul.notes time { display: block; color: var(--muted); font-size: .875rem; }
+    ul.notes p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .empty { color: var(--muted); }
+    section.data { grid-column: 1 / -1; border-top: 1px solid var(--rule); padding-top: 1rem; }
+    section.data .row { margin: .5rem 0; }
+    #drop.over { outline: 2px dashed var(--accent); outline-offset: 6px; }
+    #incoming { margin: .75rem 0; padding: .75rem 0; border-block: 1px solid var(--rule); }
+    #incoming p { margin: 0 0 .5rem; }
+    #message { min-height: 1.5rem; margin: .5rem 0 0; }
+    #message.error { color: var(--accent); font-weight: 600; }
+    .muted { color: var(--muted); }
+    #version { display: block; margin-top: 2rem; color: var(--muted); }
+    [hidden] { display: none !important; }
+    @media (prefers-reduced-motion: reduce) { #map path[data-code] { transition: none; } }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/us-states/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/us-states/apple-touch-icon.png">
+  <link rel="manifest" href="/us-states/manifest.webmanifest">
+</head>
+<body>
+  <header>
+    <h1>US states visited</h1>
+    <img src="/us-states/icon.svg" alt="" width="28" height="28">
+  </header>
+  <p id="totals"></p>
+
+  <div id="banner" hidden>
+    <p id="bannerText"></p>
+    <button type="button" class="main" id="bannerExport">Export</button>
+    <button type="button" id="bannerLater">Remind me tomorrow</button>
+  </div>
+
+  <main>
+    <div id="map"></div>
+    <div id="panel" aria-live="polite"></div>
+
+    <section class="data" id="drop">
+      <h2>Backup and reports</h2>
+      <div class="row">
+        <button type="button" class="main" id="export">Export backup</button>
+        <button type="button" id="importBtn">Import backup</button>
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+        <span class="muted" id="lastBackup"></span>
+      </div>
+      <div id="incoming" hidden></div>
+      <div class="row">
+        <label for="deviceLabel" style="margin:0">This device</label>
+        <input type="text" id="deviceLabel" maxlength="40" size="18" autocomplete="off">
+        <span class="muted" id="deviceCode"></span>
+      </div>
+      <p class="muted" style="margin:.25rem 0 .75rem">Data stays on this device until you export it.</p>
+      <div class="row">
+        <button type="button" id="reportHtml">Save report (HTML)</button>
+        <button type="button" id="reportSvg">Save map (SVG)</button>
+        <button type="button" id="reportPdf">Save report as PDF</button>
+      </div>
+      <p id="message" role="status"></p>
+    </section>
+  </main>
+
+  <small id="version">2026-12-26T02:34:15Z</small>
+  <script type="module" src="/us-states/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/us-states/sw.js', { scope: '/us-states/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
