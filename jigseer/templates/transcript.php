@@ -7,6 +7,7 @@
     <title>Transcript &middot; <?= htmlspecialchars($puzzle['name'], ENT_QUOTES) ?></title>
     <link rel="stylesheet" href="https://unpkg.com/sakura.css/css/sakura.css" integrity="sha384-T7n0ANKPOuUMGAfJOyrUo9qeycGQ21MCH2RKDWEUtNdz/BPZt6r9Ga6IpiOb8t6V" crossorigin="anonymous">
     <style>
+        html { touch-action: manipulation; }
         .transcript-table-wrapper { overflow-x: auto; }
         .transcript-table { width: 100%; border-collapse: collapse; min-width: 100%; }
         .transcript-table th,

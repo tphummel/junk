@@ -45,6 +45,7 @@ Rules are in [ADR 0002](../../adr/0002-webpages.md) (structure, icons, offline, 
   <meta name="color-scheme" content="light dark">
   <title>display name</title>
   <style>
+    html { touch-action: manipulation; } /* no double-tap zoom; pinch zoom still works */
     /* palette variables from the golden-angle-styling skill */
   </style>
   <meta name="theme-color" content="#111111"> <!-- the page's dark --bg -->
@@ -185,5 +186,6 @@ Source: `https://github.com/tphummel/blog/tree/main/static/<name>/`.
 - The entry is under the right heading in `web/index.html`, in order.
 - For a self-contained page: the service worker installs (DevTools > Application), every `PRECACHE` file exists, and with the network off (DevTools > Network > Offline) a reload still loads the page. A page with external dependencies has no service worker.
 - The interface checklist passes.
+- The CSS has `html { touch-action: manipulation; }` (it is in the template), so double-tap does not zoom.
 - The manifest has no errors in DevTools > Application, and the icons show there.
 - `npm run types && npm run typecheck && npm test` pass (if an API or shared module is involved).

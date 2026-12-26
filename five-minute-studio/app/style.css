@@ -1,3 +1,5 @@
+html { touch-action: manipulation; }
+
 /* Sizes come from config.json via the custom properties set in app.js. */
 html, body {
   margin: 0;

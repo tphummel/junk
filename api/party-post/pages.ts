@@ -9,6 +9,7 @@ export type Html = ReturnType<typeof h>;
 export const VERSION = "2026-12-16T22:00:00Z";
 
 const CSS = `
+html { touch-action: manipulation; }
 :root {
   color-scheme: light dark;
   /* golden-angle seed: #2DD2D0 cw */

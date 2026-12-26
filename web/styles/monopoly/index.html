@@ -7,6 +7,7 @@
   <title>monopoly style sheet</title>
   <link rel="stylesheet" href="monopoly.css">
   <style>
+    html { touch-action: manipulation; }
     /* storybook chrome only; the components below come from monopoly.css */
     .sb { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 72rem; margin: 0 auto; padding: 0 1rem 5rem; gap: 0 2.5rem; }
     @media (min-width: 60rem) { .sb { grid-template-columns: 12rem minmax(0, 1fr); } }
@@ -245,7 +246,7 @@
   </main>
 
   <footer>Source: <code>web/styles/monopoly/monopoly.css</code> in <a href="https://github.com/tphummel/junk">tphummel/junk</a>. Decision record: ADR 0003. Not affiliated with Hasbro; the look is inspired by a vintage set.</footer>
-  <small id="version">2026-12-07T02:34:04Z</small>
+  <small id="version">2026-12-26T15:06:56Z</small>
 </div>
 <script>
 (() => {

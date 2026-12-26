@@ -67,6 +67,7 @@ export const errorText = (key: string | undefined) => (key ? ERRORS[key] : undef
 
 // Palette from the golden-angle API for seed #D22DD2 (ADR 0003), baked in at authoring time.
 const CSS = `
+html { touch-action: manipulation; }
 :root {
   color-scheme: light dark;
   /* golden-angle seed: #D22DD2 cw */

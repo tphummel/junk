@@ -7,6 +7,7 @@
     <title>Jigseer</title>
     <link rel="stylesheet" href="https://unpkg.com/sakura.css/css/sakura.css" integrity="sha384-T7n0ANKPOuUMGAfJOyrUo9qeycGQ21MCH2RKDWEUtNdz/BPZt6r9Ga6IpiOb8t6V" crossorigin="anonymous">
     <style>
+        html { touch-action: manipulation; }
         body { max-width: 720px; margin: 0 auto; padding: 1.5rem; }
         form { margin-bottom: 2rem; }
         label { display: block; margin-bottom: 0.5rem; }

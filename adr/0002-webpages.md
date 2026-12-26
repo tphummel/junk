@@ -18,7 +18,8 @@
 6. **Offline only when self-contained.** A page that calls no API or other origin and loads no CDN code ships a service worker that caches its own files. Any other page ships none, since a cached shell would only show errors. A page that gains such a dependency first deploys a worker that unregisters itself, then deletes the file.
 7. **Version string.** `<small id="version">` is the last element, holding an ISO 8601 UTC timestamp to the second (`2026-11-22T14:37:09Z`). Whoever changes anything a visitor could notice rewrites it by hand in the same commit.
 8. **Migrating from the blog:** copy files unchanged, then make only the edits needed here, each stated in its commit message. Redirects are Cloudflare rules, not repo files.
-9. **Older pages are exempt** from any rule added after they were written, until next modified.
+9. **No double-tap zoom.** Every page sets `html { touch-action: manipulation; }` in its own CSS, so quick repeated taps in games and counters do not zoom, while pinch and browser zoom still work. Slide decks set `touch-action: none` instead ([ADR 0010](0010-slide-decks.md)).
+10. **Older pages are exempt** from any rule added after they were written, until next modified.
 
 ## Consequences
 

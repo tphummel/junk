@@ -26,6 +26,7 @@ For apps that run in a container with their own state. Static pages and Worker A
    - **PHP** for server-rendered forms and quick templating. Reuse jigseer's structure.
    - **Go** for API or streaming work, concurrent downloads, checksums, or metrics. Reuse artifact-cache's layering.
 4. **Build it** using the matching pattern below.
+4a. **Every HTML page** the app serves has `html { touch-action: manipulation; }` in its CSS, so double-tap does not zoom while pinch still does.
 5. **Dockerfile** (patterns below). Run it locally: `docker build -t <name> <name>/ && docker run --rm -p 8080:8080 -v <name>-data:/data <name>`.
 6. **README:** what it is, `docker build` and `docker run`, environment variables, volumes, the proxy stanza, local test commands, what is not implemented.
 7. **Workflow** `.github/workflows/<name>.yml`, copied from [`sworn.yml`](../../.github/workflows/sworn.yml) as [ADR 0009](../../adr/0009-docker-images.md) says: a `test` job, then `build-and-push` to `ghcr.io/<owner>/<name>`, tagged by `docker/metadata-action` (`main`, PR, semver, SHA). PRs build without pushing. Release with a `v1.2.3` tag. Change the name, paths, image name and test steps.
