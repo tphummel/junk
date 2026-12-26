@@ -4,7 +4,7 @@ import test from "node:test";
 import { DEFAULT_RULES } from "../web/blackjack/engine/rules.js";
 import { buildStrategy } from "../web/blackjack/engine/strategy.js";
 import {
-  act, analyze, deal, finish, grade, isFlagged, legalMoves, needsShuffle, newShoe, parseCard, cardName, patterns, toRecord, worstSituations,
+  act, analyze, earnings, perfectEv, deal, finish, grade, isFlagged, legalMoves, needsShuffle, newShoe, parseCard, cardName, patterns, toRecord, worstSituations,
 } from "../web/blackjack/practice/game.js";
 
 const rules = DEFAULT_RULES;
@@ -152,4 +152,32 @@ test("records and the report: misses flag a hand, your own flag too, and the rep
   assert.equal(worst[0].best, "surrender");
   assert.equal(worst[0].chosen, "stand");
   assert.deepEqual(patterns(s)[0], { chosen: "stand", best: "surrender", count: 2 });
+});
+
+test("earnings: perfect play on the hands dealt, the cost of deviations, and the actual result", () => {
+  const recs = [];
+  const play = (names, move) => {
+    const shoe = stack(...names, "5♣", "5♦", "5♥");
+    const r = deal(shoe, 10);
+    if (!r.over) { act(r, move, shoe, rules, strategy, BIG); if (!r.over) act(r, "stand", shoe, rules, strategy, BIG); }
+    finish(r, shoe, rules);
+    const n = recs.length;
+    recs.push(toRecord(r, { id: `e${n}`, sessionId: "s", at: n + 1, offset: 0, deviceId: "d", flag: false, number: n + 1 }));
+  };
+  play(["K♠", "10♥", "Q♦", "6♣"], "stand"); // 20 vs 10
+  play(["10♠", "10♥", "6♦", "6♣"], "stand"); // 16 vs 10, should surrender
+  play(["A♠", "6♥", "K♦", "9♣"], "stand"); // blackjack
+  const setup = () => ({ rules, strategy });
+  const e = earnings(recs, setup);
+  assert.equal(e.hands, 3);
+  assert.ok(e.deviation < 0);
+  assert.equal(e.deviations, 1);
+  assert.ok(Math.abs(e.asPlayed - (e.perfect + e.deviation)) < 1e-9);
+  assert.ok(Math.abs(e.vsPlayed - (e.actual - e.asPlayed)) < 1e-9);
+  assert.ok(e.swing > 0);
+  // Surrendering 16 vs 10 is worth about -0.5; a blackjack vs 6 is worth about +1.5; 20 vs 10 about +0.4.
+  assert.ok(e.perfect / 10 > 0.5 && e.perfect / 10 < 2);
+  // The expected value of a dealt hand does not depend on how it was played.
+  assert.equal(perfectEv(recs[1], rules, strategy) > -0.6 && perfectEv(recs[1], rules, strategy) < -0.4, true);
+  assert.ok(perfectEv(recs[2], rules, strategy) > 1.4);
 });

@@ -1,6 +1,7 @@
 // Practice mode logic: a dealt blackjack hand, the shoe, grading against basic strategy, and the reports.
 // Plain functions with no page state, so api/blackjack-practice.test.mjs can run them. Cards are 0-51 as in
 // Jacks or Better: rank = c % 13 (0 = 2 ... 8 = 10, 9 = J, 10 = Q, 11 = K, 12 = ace), suit = floor(c / 13).
+import { createSolver, removeCards, shoeCounts } from "../engine/ev.js";
 import { describeHand, lookup } from "../engine/strategy.js";
 
 export const APP = "blackjack-practice";
@@ -331,3 +332,54 @@ export const money = (n) => {
   return `${n < 0 ? "−" : ""}$${t}`;
 };
 export const signed = (n) => (n > 0 ? "+" : "") + money(n);
+
+// ---- expected earnings ---------------------------------------------------------------------------------
+
+/**
+ * Expected result of a dealt hand if played perfectly, in units of the starting bet, from the first two cards, the dealer's
+ * upcard and the shoe those cards leave. It includes the chance the dealer has blackjack, so it does not depend on how the hand
+ * turned out or on what you chose. An estimate: see the notes in engine/ev.js.
+ * @param {any} rec a saved round @param {import("../engine/rules.js").Rules} rules @param {import("../engine/strategy.js").Strategy} strategy
+ */
+export function perfectEv(rec, rules, strategy) {
+  // The first decision (or, with none, the hand itself) holds the two cards that were dealt.
+  const dealt = (rec.decisions[0] ? rec.decisions[0].cards : rec.hands[0].cards).map(parseCard);
+  const [c1, c2] = dealt.map(cardValue);
+  const up = cardValue(parseCard(rec.up));
+  const counts = removeCards(removeCards(shoeCounts(rules.decks), [up]), [c1, c2]);
+  const left = counts.reduce((a, b) => a + b, 0);
+  const pDealerBJ = up === 11 ? counts[10] / left : up === 10 ? counts[11] / left : 0;
+  if ((c1 === 11 && c2 === 10) || (c1 === 10 && c2 === 11)) return (1 - pDealerBJ) * rules.blackjackPays;
+  const { cell } = lookup(strategy, [c1, c2], up);
+  const evs = createSolver(rules, up, counts).evs(c1, c2);
+  const best = /** @type {number} */ (evs[cell.action] ?? evs.stand);
+  return -pDealerBJ + (1 - pDealerBJ) * best;
+}
+
+/** One hand's standard deviation is about 1.15 bets in blackjack (doubles and splits included). */
+export const HAND_SD = 1.15;
+
+/**
+ * The earnings analysis for finished rounds: what perfect play was worth on the hands dealt, what your deviations cost,
+ * what that leaves as the expected result for how you played, and how the actual result compares.
+ * @param {any[]} recs @param {(rec: any) => { rules: import("../engine/rules.js").Rules, strategy: import("../engine/strategy.js").Strategy } | null} setup
+ */
+export function earnings(recs, setup) {
+  const a = analyze(recs);
+  let perfect = 0; let variance = 0; let n = 0;
+  for (const rec of recs) {
+    const s = setup(rec);
+    if (!s) continue;
+    perfect += perfectEv(rec, s.rules, s.strategy) * rec.bet;
+    variance += (HAND_SD * rec.bet) ** 2;
+    n++;
+  }
+  const deviation = -a.evGiven;
+  const asPlayed = perfect + deviation;
+  const unknown = recs.reduce((c, r) => c + r.decisions.filter((d) => !d.ok && (d.cost === null || d.cost === undefined)).length, 0);
+  const missed = a.decisions - a.right;
+  return {
+    hands: n, perfect, deviation, asPlayed, actual: a.net, deviations: missed, deviationHands: a.handsWithMiss, unknown,
+    vsPlayed: a.net - asPlayed, vsPerfect: a.net - perfect, swing: Math.sqrt(variance),
+  };
+}

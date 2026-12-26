@@ -2,7 +2,7 @@ import { DEFAULT_RULES, normalizeRules, shortRules } from "../engine/rules.js";
 import { buildStrategy, playerEdge } from "../engine/strategy.js";
 import {
   APP, SCHEMA, DEFAULT_BANKROLL, DEFAULT_BET, DEFAULT_HANDS, MOVE_PAST, MOVE_VERB, RANKS, SUITS,
-  act, analyze, atRisk, cardName, deal, finish, flagWhy, isFlagged, legalMoves, money, needsShuffle, newShoe, parseCard, patterns,
+  act, analyze, atRisk, earnings, cardName, deal, finish, flagWhy, isFlagged, legalMoves, money, needsShuffle, newShoe, parseCard, patterns,
   sessionRows, signed, situationLabel, toRecord, total, worstSituations,
 } from "./game.js";
 import {
@@ -278,6 +278,7 @@ function renderReport() {
   $("scopeAll").setAttribute("aria-pressed", String(scope === "all"));
   $("scopeLabel").textContent = label;
   const s = analyze(recs);
+  renderEarnings(sess);
   $("report").hidden = !s.hands;
   $("reportEmpty").hidden = s.hands > 0;
   if (!s.hands) return;
@@ -293,9 +294,6 @@ function renderReport() {
     ["Flagged", `${s.flagged.toLocaleString()} (${s.flaggedByYou.toLocaleString()} by you)`],
   ];
   if (sess) facts.push([sess.endedAt ? "Ending bankroll" : "Bankroll", `${money(bankroll(sess))} from ${money(sess.bankroll)}`]);
-  // What perfect play would have cost on average, from each table's house edge.
-  const expected = recs.reduce((a, r) => { const x = sessions.find((q) => q.id === r.sessionId); return a + (x ? x.edge * r.bet : 0); }, 0);
-  facts.push(["Expected with perfect play", `${signed(expected)} on average`]);
   const dl = $("facts"); dl.replaceChildren();
   for (const [k, v] of facts) {
     const d = document.createElement("div");
@@ -317,6 +315,39 @@ function renderReport() {
   $("patterns").replaceChildren(...pat.map((p) => { const li = document.createElement("li"); li.textContent = `Chose ${MOVE_VERB[p.chosen]} when the chart says ${MOVE_VERB[p.best]}: ${p.count} ${p.count === 1 ? "time" : "times"}`; return li; }));
   $("patternsBox").hidden = !pat.length;
   renderReview(recs);
+}
+
+/** Expected against actual earnings, for sessions that are over. */
+function renderEarnings(sess) {
+  const box = $("earn");
+  const done = scope === "all" ? sessions.filter((x) => x.endedAt) : sess && sess.endedAt ? [sess] : [];
+  const open = scope === "session" && sess && !sess.endedAt;
+  box.hidden = !done.length && !open;
+  if (box.hidden) return;
+  $("earnNote").textContent = open ? "The earnings analysis appears when this session ends." : "";
+  $("earnTable").hidden = !!open;
+  $("earnText").textContent = "";
+  if (open) return;
+  const ids = new Set(done.map((x) => x.id));
+  const recs = rounds.filter((r) => ids.has(r.sessionId));
+  const e = earnings(recs, (rec) => {
+    const x = sessions.find((q) => q.id === rec.sessionId);
+    return x ? { rules: x.rules, strategy: strategyFor(x.rules) } : null;
+  });
+  $("earnTitle").textContent = scope === "all" ? `Expected against actual, ${done.length} completed ${done.length === 1 ? "session" : "sessions"}` : "Expected against actual";
+  const rows = [
+    [`Perfect strategy on the ${e.hands} hands dealt`, signed(e.perfect)],
+    [`Your deviations (${e.deviations} in ${e.deviationHands} ${e.deviationHands === 1 ? "hand" : "hands"})`, e.deviation ? signed(e.deviation) : "$0"],
+    ["Expected the way you played", signed(e.asPlayed)],
+    ["Actual result", signed(e.actual)],
+    ["Actual against expected, as played", signed(e.vsPlayed)],
+    ["Actual against perfect strategy", signed(e.vsPerfect)],
+  ];
+  fill($("earnTable"), rows);
+  const swing = Math.round(e.swing);
+  $("earnText").textContent = `Deviations cost about ${money(-e.deviation)} of expected earnings. Luck, the gap between what happened and what was expected for your play, was ${signed(e.vsPlayed)}. ` +
+    `Over ${e.hands} hands a typical swing is about ${money(swing)} either way, so ${Math.abs(e.vsPlayed) <= swing ? "the result is within normal variance" : e.vsPlayed > 0 ? "you ran well above expectation" : "you ran well below expectation"}.` +
+    (e.unknown ? ` ${e.unknown} ${e.unknown === 1 ? "deviation has" : "deviations have"} no cost estimate and ${e.unknown === 1 ? "is" : "are"} not counted.` : "");
 }
 
 function verdictText(s) {

@@ -168,6 +168,13 @@
   </div>
   <p id="scopeLabel" class="muted"></p>
   <p id="reportEmpty" class="muted">No hands yet.</p>
+  <section id="earn" hidden>
+    <h3 id="earnTitle" style="margin-top:1rem">Expected against actual</h3>
+    <p id="earnNote" class="muted"></p>
+    <table id="earnTable"><thead><tr><th scope="col">Earnings</th><th scope="col">Amount</th></tr></thead><tbody></tbody></table>
+    <p id="earnText"></p>
+    <p class="muted">Expected values are estimates from the hands you were dealt and the table rules. The cost of a deviation is the expected value your play gave up compared with the chart.</p>
+  </section>
   <div id="report" hidden>
     <dl class="facts" id="facts"></dl>
     <p id="verdict"></p>
@@ -206,7 +213,7 @@
   </div>
   <p id="importMsg" class="muted" role="status"></p>
 
-  <small id="version">2026-12-26T00:10:54Z</small>
+  <small id="version">2026-12-26T00:13:23Z</small>
 </main>
 <script type="module" src="/blackjack/practice/app.js"></script>
 <script>
