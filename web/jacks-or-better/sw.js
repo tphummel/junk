@@ -11,6 +11,7 @@ const PRECACHE = [
   '/jacks-or-better/ev-worker.js',
   '/jacks-or-better/journal.js',
   '/jacks-or-better/journal/',
+  '/jacks-or-better/card/',
   '/jacks-or-better/journal/app.js',
   '/jacks-or-better/manifest.webmanifest',
   '/jacks-or-better/icon.svg',
