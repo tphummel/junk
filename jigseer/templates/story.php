@@ -7,7 +7,6 @@
     <title>Story &middot; <?= htmlspecialchars($puzzle['name'], ENT_QUOTES) ?></title>
     <link rel="stylesheet" href="https://unpkg.com/sakura.css/css/sakura.css" integrity="sha384-T7n0ANKPOuUMGAfJOyrUo9qeycGQ21MCH2RKDWEUtNdz/BPZt6r9Ga6IpiOb8t6V" crossorigin="anonymous">
     <style>
-        html { touch-action: manipulation; }
         .session-list { margin-top: 1.25rem; border-top: 1px solid rgba(0, 0, 0, 0.08); }
         .session-row { display: flex; gap: 1rem; align-items: flex-start; padding: 1rem 0; border-bottom: 1px solid rgba(0, 0, 0, 0.06); }
         .session-row.current { background: rgba(217, 48, 37, 0.05); }
