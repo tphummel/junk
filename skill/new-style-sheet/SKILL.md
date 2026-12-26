@@ -14,7 +14,7 @@ Decisions: [ADR 0003](../../adr/0003-look.md) (looks) and [ADR 0004](../../adr/0
 `web/styles/<name>/` (lowercase kebab-case, the look's name), served at `/styles/<name>/`:
 
 - `<name>.css`: the sheet. Pages link it at `/styles/<name>/<name>.css`.
-- `index.html`: the storybook, one page showing every token and component rendered live with its markup beside it. Its CSS includes `html { touch-action: manipulation; }` like every installable page ([ADR 0002](../../adr/0002-webpages.md)). The sheet itself leaves `html` to the page.
+- `index.html`: the storybook, one page showing every token and component rendered live with its markup beside it. The storybook and the sheet leave `html { touch-action: manipulation; }` out; that rule is for apps ([ADR 0002](../../adr/0002-webpages.md)).
 - Icons, a manifest, and a service worker whose `PRECACHE` lists the sheet ([ADR 0002](../../adr/0002-webpages.md)). Make icons with `skill/new-webpage/scripts/make-icons.mjs styles/<name> <emoji> [#background]`.
 
 ## The sheet
