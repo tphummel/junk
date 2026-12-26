@@ -78,20 +78,18 @@ function render() {
 
   faces.front =
     `<header class="ch"><b>Basic strategy</b><span>${rulesText}</span></header>` +
-    tableHtml("Hard totals", HARD_TOTALS, strategy.hard, hardLabel) +
-    tableHtml("Soft totals", SOFT_TOTALS, strategy.soft, softLabel) +
-    legendHtml +
-    `<p class="foot">Three or more cards: no double, split or surrender. D hits, Ds stands. Never take insurance.</p>`;
+    `<div class="two">${tableHtml("Hard totals", HARD_TOTALS, strategy.hard, hardLabel)}${tableHtml("Soft totals", SOFT_TOTALS, strategy.soft, softLabel)}</div>` +
+    `<div class="two">${tableHtml("Pairs", PAIR_CARDS, strategy.pairs, pairLabel, false)}<div>${legendHtml}` +
+    `<p class="foot">Three or more cards: no double, split or surrender. D hits, Ds stands. Never take insurance.</p></div></div>`;
 
   faces.back =
-    `<header class="ch"><b>Session log</b><span>${rulesText}</span></header>` +
-    tableHtml("Pairs", PAIR_CARDS, strategy.pairs, pairLabel, false) +
-    `<div class="fields">
+    `<header class="ch"><b>Session log</b><span>${rulesText}</span></header>
+    <div class="fields">
       ${field("Date", "w3")}${field("Start", "w3")}${field("End", "w3")}
       ${field("Location", "w9")}
       ${field("Money in", "w3")}${field("Money out", "w3")}${field("Hands", "w3")}
     </div>
-    <div class="tally"><span>Tally and notes &nbsp; <i>/</i> win &nbsp; <i>\\</i> loss &nbsp; <i>–</i> push &nbsp; <i>★</i> blackjack &nbsp; circle a mark if you broke from the chart</span></div>`;
+    <div class="tally"><span>Tally and notes. &nbsp; <i>/</i> win &nbsp; <i>\\</i> loss &nbsp; <i>–</i> push &nbsp; <i>★</i> blackjack. Circle a mark if you broke from the chart.</span>${'<div class="ln"></div>'.repeat(11)}</div>`;
   compose();
 }
 
