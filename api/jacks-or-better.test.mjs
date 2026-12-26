@@ -9,7 +9,7 @@ import {
   parseCap, endIfFull, sessionHandCount, flaggedHands, removeSession,
   parseBankroll, sessionBuyIns, assignBuyIns,
 } from '../web/jacks-or-better/game.js';
-import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, lossText, missedHands, reviewHands, describeHold, playInfo, handExpectation, sessionWorth, worthKnown, worthSummary, SIMPLE, simpleHold } from '../web/jacks-or-better/coach.js';
+import { PLAYS, classify, listPlays, judge, exactReturn, coachStats, lossText, missedHands, reviewHands, describeHold, playInfo, handExpectation, sessionWorth, worthKnown, worthSummary, SIMPLE, simpleHold, nextBest } from '../web/jacks-or-better/coach.js';
 
 // "As Kh" style helper: rank letters then suit letters c d h s.
 const card = (s) => '23456789TJQKA'.indexOf(s[0]) + 13 * 'cdhs'.indexOf(s[1]);
@@ -809,4 +809,25 @@ test('the simple strategy gives up under half a point of return against the full
   const mean = sum / N;
   assert.ok(mean <= 0, 'never better than the full list');
   assert.ok(mean > -0.005, `cost ${mean}`);
+});
+
+test('nextBest names the best other hold on the list and what it is worth, never the hold you made', () => {
+  const kings = cards('2c 7d Js Ks Kd');
+  const n = nextBest(kings, 0b11000);
+  assert.notEqual(n.mask, 0b11000);
+  assert.equal(n.play, 'suitedKQJ');
+  assert.ok(Math.abs(n.ev - 0.5317) < 0.0002);
+  assert.ok(judge(kings, heldFromMask(0b11000)).ev > n.ev + 1, 'a pair of kings is far ahead of the suited king jack');
+  const royal = cards('As Ks Qs Js 2c');
+  assert.equal(nextBest(royal, 0b01111).play, 'royal3');
+  const close = nextBest(cards('Jh Kd Qc 2s 7d'), 0b00111);
+  assert.equal(close.play, 'jqOff');
+  assert.ok(close.ev < judge(cards('Jh Kd Qc 2s 7d'), heldFromMask(0b00111)).ev, 'J Q K edges out J Q');
+});
+
+test('nextBest counts discarding everything as a play', () => {
+  const dead = cards('2c 5d 7h 9s Jd');
+  const n = nextBest(dead, 0b10000);
+  assert.ok(n && n.mask !== 0b10000);
+  assert.ok(nextBest(dead, 0).ev > 0.4, 'holding the jack is worth more than discarding everything');
 });

@@ -2,9 +2,9 @@ import {
   HANDS, EXPECTED, MIN_BET, MAX_BET, BUY_IN, SUITS, RANKS, APP, SCHEMA,
   handInfo, evaluate, payout, computeStats, parseBackup, mergeById, mergeSessions, activeSession, sessionRows, planDeal, endCurrent, endIfStale,
   shownSession, scopeHands, upsertById, newRound, finishRound, roundToJson, roundFromJson,
-  startsSession, cardName, heldFromMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands, removeSession,
+  startsSession, cardName, heldFromMask, heldMask, parseCap, parseBankroll, endIfFull, sessionHandCount, sessionBuyIns, assignBuyIns, flaggedHands, removeSession,
 } from '/jacks-or-better/game.js';
-import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold, lossText, holdReturn, perCoin, sessionWorth, worthKnown, worthSummary } from '/jacks-or-better/coach.js';
+import { PLAYS, judge, playInfo, coachStats, missedHands, reviewHands, describeHold, lossText, holdReturn, perCoin, sessionWorth, worthKnown, worthSummary, nextBest } from '/jacks-or-better/coach.js';
 
 /** Prefix for this page's localStorage keys and database name. It predates the page's move to /jacks-or-better/ and stays so saved hands are found. */
 const NAME = 'video-poker';
@@ -347,22 +347,6 @@ function dealBlocked() {
   return derived().open && balance() < MIN_BET ? 'Out of money: add more or end the session.' : '';
 }
 
-/** A green check for a right play: a drawn icon, not an emoji (ADR 0004), in the page's own green. */
-function checkIcon() {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('class', 'tick');
-  svg.setAttribute('aria-hidden', 'true');
-  const circle = document.createElementNS(ns, 'circle');
-  circle.setAttribute('cx', '10'); circle.setAttribute('cy', '10'); circle.setAttribute('r', '10'); circle.setAttribute('fill', 'currentColor');
-  const tick = document.createElementNS(ns, 'path');
-  tick.setAttribute('d', 'M5.5 10.5l3 3 6-7'); tick.setAttribute('fill', 'none'); tick.setAttribute('stroke', 'var(--bg)');
-  tick.setAttribute('stroke-width', '2.2'); tick.setAttribute('stroke-linecap', 'round'); tick.setAttribute('stroke-linejoin', 'round');
-  svg.append(circle, tick);
-  return svg;
-}
-
 /** A block of lines under a heading (or none). The first line takes `cls`. */
 function section(title, lines, cls = '') {
   const box = document.createElement('div');
@@ -389,7 +373,12 @@ function renderMessage() {
     m.append(section('Result', result, last.won > 0 ? 'win' : 'loss'));
     if (last.coach) {
       const box = section('Coach', coachLines(last), 'lead');
-      if (last.coach.ok) box.querySelector('p').prepend(checkIcon());
+      if (last.coach.ok) {
+        const mark = document.createElement('span');
+        mark.textContent = '✅ ';
+        mark.setAttribute('aria-hidden', 'true'); // the line already says "Right play"
+        box.querySelector('p').prepend(mark);
+      }
       m.append(box);
     }
     const session = [];
@@ -402,6 +391,15 @@ function renderMessage() {
 /** A play name inside a sentence: "High pair" becomes "high pair", but "A only" and "4 to a flush" keep their card letters and numbers. */
 const inline = (name) => name.replace(/^([A-Z])([a-z]+)/, (_, f, rest) => f.toLowerCase() + rest);
 
+const runnerUps = new Map();
+/** The next best hold for a hand just played, worked out once. */
+function runnerUp(hand) {
+  // The hand just played carries its hold as a list of true and false; a saved one as a number.
+  const mask = Array.isArray(hand.held) ? heldMask(hand.held) : hand.held;
+  if (!runnerUps.has(hand.id)) runnerUps.set(hand.id, nextBest(hand.dealt, mask));
+  return runnerUps.get(hand.id);
+}
+
 /** The coach's verdict on the hand that just finished, one fact to a line. */
 function coachLines(hand) {
   const c = hand.coach;
@@ -410,6 +408,13 @@ function coachLines(hand) {
   if (c.ok) {
     lines.push(`Right play: ${inline(name)}`);
     if (c.ev !== undefined) lines.push(`Return: ${perCoin(c.ev)}`);
+    const next = c.ev === undefined ? null : runnerUp(hand);
+    if (next) {
+      lines.push(`Next best: ${inline(playInfo(next.play).name)}, ${perCoin(next.ev)}`);
+      const gap = c.ev - next.ev;
+      if (gap >= 0.005) lines.push(`Yours is ${gap.toFixed(2)} better per coin, ${(gap * hand.bet).toFixed(2)} better on this ${hand.bet}-coin bet.`);
+      else if (gap > -0.005) lines.push('Yours is about the same return.');
+    }
   } else {
     lines.push(`Better play: hold ${describeHold(hand.dealt, c.best, cardName)}`);
     lines.push(c.bestEv === undefined ? name : `${name}: ${perCoin(c.bestEv)}`);

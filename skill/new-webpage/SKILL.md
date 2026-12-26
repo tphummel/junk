@@ -13,7 +13,7 @@ Rules are in [ADR 0002](../../adr/0002-webpages.md) (structure, icons, offline, 
 
 1. **Branch.** `git switch -c <name>` from an up-to-date `main`. Name is lowercase kebab-case.
 2. **Write the `h1` and the button labels first,** in plain words about the user's task (ADR 0004). If you cannot, you do not yet know what the page does. Then **create `web/<name>/index.html`** from the template below. Put every other file the page needs (scripts, modules, data, images) in the same directory and reference it relatively.
-3. **Style it** with the [`golden-angle-styling` skill](../golden-angle-styling/SKILL.md): random seed, light and dark variables. Migrated webpages are exempt until they are next changed. Keep it restrained (ADR 0004): structure with space, type and rules rather than cards; flat colors; no eyebrows, status badges, blur or glow; one identity emoji (the icon from step 4) and no emoji in headings or buttons.
+3. **Style it** with the [`golden-angle-styling` skill](../golden-angle-styling/SKILL.md): random seed, light and dark variables. Migrated webpages are exempt until they are next changed. Keep it restrained (ADR 0004): structure with space, type and rules rather than cards; flat colors; no eyebrows, status badges, blur or glow; one identity emoji (the icon from step 4), plus emoji wherever they carry meaning at a glance (a result, a category, a state).
 4. **Icons and manifest, and a service worker if self-contained** (ADR 0002). Icons, manifest and head tags are required for every page, including ones that call an API or load code from a CDN; migrated pages are exempt until next changed. The service worker is only for pages with no external dependencies (no API or other-origin calls, no CDN code); a page with one ships no `sw.js` and does not register one. Pick an emoji, then:
    ```sh
    node skill/new-webpage/scripts/make-icons.mjs <name> 🚀 [#background]   # needs Playwright + Chromium
@@ -153,7 +153,7 @@ Run before finishing any new or changed page ([ADR 0004](../../adr/0004-interfac
 | Effects | Blur, glow, aurora, parallax without a commented exception |
 | Motion | Looping or scroll-driven animation, no reduced-motion fallback |
 | Containers | Identical bordered cards in a grid; cards in cards |
-| Emoji and icons | Emoji in headings, buttons or bullets; mixed icon styles |
+| Emoji and icons | Strings of decorative emoji, or one that only repeats the word beside it; the same emoji meaning two things; an emoji that is the only carrier of meaning with no label; mixed icon styles |
 | Copy | *Elevate, seamless, intuitive*; the stack or the brief in page text; a sentence repeating a button; field names as labels |
 
 ## Retiring a service worker
@@ -166,7 +166,7 @@ A page that gains an API, other-origin call or CDN dependency removes its `sw.js
 - Put tests, notes, or drafts in `web/`; everything there is served as-is. Tests for shared logic go in `api/<name>.test.mjs`.
 - Import from another webpage's directory, or add a shared layout or stylesheet.
 - Create a project folder or `notes.md` for this work.
-- Put what you were told to build into page text ("100% client-side", "built with ..."), or add marketing copy, status badges for normal states, or emoji outside the project's identity icon (ADR 0004).
+- Put what you were told to build into page text ("100% client-side", "built with ..."), or add marketing copy, status badges for normal states, or filler emoji that carry no meaning (ADR 0004).
 - Let `sw.js` cache or replay requests outside `/<name>/` (the page's own `fetch()` calls, `/api/*`), or share one service worker between pages (ADR 0002).
 
 ## Migrating from tomhummel.com
