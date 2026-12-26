@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Jacks or Better card</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: #2D7AD2 cw, the same palette as the rest of Jacks or Better */
+      --primary: #2C77CE;
+      --bg: #FFFFFF;
+      --surface: #F2F6FB;
+      --line: #D3DDEA;
+      --text: #121A26;
+      --muted: #4B5A6E;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: #317DD3;
+        --bg: #111111;
+        --surface: #1B2028;
+        --line: #333D4A;
+        --text: #EAF0F7;
+        --muted: #A9B6C7;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    .wrap { max-width: 40rem; margin: 0 auto; padding: 0 1rem 4rem; }
+    header { padding: 1.25rem 0 0.5rem; display: flex; gap: 1rem; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    a { color: var(--primary); }
+    button { font: inherit; padding: 0.5rem 1rem; border: 1px solid var(--primary); background: var(--primary); color: #fff; border-radius: 6px; cursor: pointer; }
+    h2 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+    small#version { display: block; margin-top: 2rem; color: var(--muted); }
+
+    /* One face of the card: 5 by 3 inches on paper, the same shape on screen. */
+    .face { width: 100%; aspect-ratio: 5 / 3; border: 1px solid var(--text); background: var(--bg); color: var(--text); padding: 3.2% 3.6%; display: flex; flex-direction: column; font-size: calc(min(100vw - 2rem, 40rem) * 0.0175); line-height: 1.22; overflow: hidden; }
+    .face h3 { margin: 0 0 0.6em; font-size: 1.35em; display: flex; justify-content: space-between; align-items: baseline; }
+    .face h3 span { font-weight: 400; font-size: 0.8em; }
+
+    /* Front: the plays in order, best first, in two columns. */
+    .plays { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 1.6em; column-rule: 1px solid var(--line); flex: 1; }
+    .plays li { display: flex; gap: 0.4em; break-inside: avoid; padding: 0.04em 0; }
+    .plays b { flex: none; width: 1.7em; text-align: right; font-weight: 600; }
+    .note { margin: 0.5em 0 0; font-size: 0.9em; color: var(--muted); }
+
+    /* Back: the log. */
+    .fields { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5em 1em; }
+    .field { display: flex; gap: 0.4em; align-items: flex-end; }
+    .field i { flex: 1; border-bottom: 1px solid var(--text); height: 1.3em; }
+    .field.wide { grid-column: 1 / -1; }
+    .tally { flex: 1; margin: 0.8em 0 0.5em; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(4, 1fr); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+    .tally i { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .totals { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5em 1em; }
+
+    @media print {
+      @page { size: 5in 3in; margin: 0; }
+      :root { --bg: #fff; --text: #000; --muted: #000; --line: #999; --primary: #000; }
+      body { background: #fff; color: #000; font: 12pt/1.2 system-ui, sans-serif; }
+      .wrap { max-width: none; padding: 0; }
+      header, h2, #version, .screen { display: none !important; }
+      .face { width: 5in; height: 3in; aspect-ratio: auto; border: 0; padding: 0.16in 0.2in; font-size: 6.6pt; break-after: page; overflow: hidden; }
+      .face:last-of-type { break-after: auto; }
+      .face + .face { margin: 0; }
+    }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/jacks-or-better/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/jacks-or-better/apple-touch-icon.png">
+  <link rel="manifest" href="/jacks-or-better/manifest.webmanifest">
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>Jacks or Better card</h1>
+    <span class="screen"><button id="print" type="button">Print</button> <a href="/jacks-or-better/">Back to the game</a></span>
+  </header>
+
+  <h2>Front</h2>
+  <section class="face" aria-label="Front of the card: strategy">
+    <h3>Jacks or Better 9/6 <span>Hold the highest play on the list</span></h3>
+    <ol class="plays" id="plays"></ol>
+  </section>
+
+  <h2>Back</h2>
+  <section class="face" aria-label="Back of the card: session log">
+    <h3>Session</h3>
+    <div class="fields">
+      <div class="field"><span>Date</span><i></i></div>
+      <div class="field"><span>Start</span><i></i></div>
+      <div class="field"><span>End</span><i></i></div>
+      <div class="field wide"><span>Location</span><i></i></div>
+    </div>
+    <div class="tally" aria-label="Tally marks, one box for each five hands"></div>
+    <div class="totals">
+      <div class="field"><span>Hands</span><i></i></div>
+      <div class="field"><span>Money in $</span><i></i></div>
+      <div class="field"><span>Money out $</span><i></i></div>
+    </div>
+  </section>
+
+  <small id="version">2026-12-26T00:24:57Z</small>
+</main>
+<script type="module">
+  import { PLAYS } from '/jacks-or-better/coach.js';
+  const list = document.getElementById('plays');
+  PLAYS.forEach((p, i) => {
+    const li = document.createElement('li');
+    const n = document.createElement('b'); n.textContent = String(i + 1);
+    const t = document.createElement('span'); t.textContent = p.name;
+    li.append(n, t); list.append(li);
+  });
+  const tally = document.querySelector('.tally');
+  for (let i = 0; i < 32; i++) tally.append(document.createElement('i'));
+  document.getElementById('print').addEventListener('click', () => print());
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => {
+      navigator.serviceWorker.register('/jacks-or-better/sw.js', { scope: '/jacks-or-better/' }).catch(() => {});
+    });
+  }
+</script>
+</body>
+</html>
