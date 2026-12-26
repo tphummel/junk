@@ -38,7 +38,13 @@ web/blackjack/
   manifest.webmanifest sw.js icon*.png apple-touch-icon.png
 ```
 
-Planned (add every new file to `PRECACHE` in `sw.js`): `print/`, `drill/`, `play/`, `sessions/`, `stats/`, and a small shared store module.
+```
+  practice/            play-through: real shoe, graded against the chart, sessions, report, backup
+    game.js            dealing, legal moves, grading, report numbers (tested in api/blackjack-practice.test.mjs)
+    app.js             page; browser-data.js is a synced copy (skill/browser-data)
+```
+
+Planned (add every new file to `PRECACHE` in `sw.js`): `print/`, `drill/`, and a small shared store module.
 
 ## Plan and status
 
@@ -46,7 +52,7 @@ Planned (add every new file to `PRECACHE` in `sw.js`): `print/`, `drill/`, `play
 2. **Printables.** The 8-panel one-cut mini-zine on US Letter landscape (each panel 4.25 × 2.75 in), plus a layout that cuts the sheet into four 3×5 cards. Panels: cover, hard totals, soft totals, pairs, table reference (payouts, hand signals, etiquette, no insurance), session log A (tally grid), session log B (tally, buy-in, cash-out, hours, fun rating, deviation count), guardrails (budget, time limit, "leave when", house edge and expected cost per hour). Verify by exporting to PDF in headless Chromium.
 3. **Drills and Anki export.** Flash drill (hand vs upcard) with the reason and the EV cost of a miss, weak-spot mode, and a tab-separated file for Anki (front, back, tags such as `blackjack`, the rule-set key and the hand type; roughly 350 cards per rule set).
 4. **Sessions and stats.** An entry form that mirrors the paper log, localStorage store, accuracy heatmap on the chart (hatch density, not color), trend, session ledger, bankroll against expectation, fun against result.
-5. **Play-through and report polish.** A dealt-hand simulator with a real shoe, graded afterward, and a printable one-page report.
+5. **Play-through and report polish.** Practice mode is done: set a bankroll, hand count and bet; every decision is graded against the chart (misses flag the hand automatically, you can flag any hand yourself); reports per session and all time with accuracy by hand type, repeat mistakes, the spots you miss and the expected value given up. Still open: a printable one-page report.
 6. **Optional.** A Hi-Lo counting drill.
 
 ## The analog log
