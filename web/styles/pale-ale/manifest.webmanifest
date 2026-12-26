@@ -1,0 +1,14 @@
+{
+  "name": "pale ale style sheet",
+  "short_name": "pale ale",
+  "description": "A lime green and yellow style sheet inspired by the Sierra Nevada Pale Ale label, with a storybook.",
+  "start_url": "/styles/pale-ale/",
+  "scope": "/styles/pale-ale/",
+  "display": "standalone",
+  "background_color": "#0C1D12",
+  "theme_color": "#0C1D12",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

@@ -1,5 +1,5 @@
 // Coach: scores which cards you held against the optimal Jacks or Better strategy (full pay, five coins).
-// api/video-poker.test.mjs tests it. Cards are 0-51 as in game.js: rank = c % 13 (0 = 2 ... 12 = ace), suit = floor(c / 13).
+// api/jacks-or-better.test.mjs tests it. Cards are 0-51 as in game.js: rank = c % 13 (0 = 2 ... 12 = ace), suit = floor(c / 13).
 import { evaluate, HANDS, heldFromMask } from './game.js';
 
 /**
@@ -148,6 +148,8 @@ export function listPlays(hand) {
 // ---- exact return, used only to settle close calls ------------------------------------------
 
 const PAY = Object.fromEntries(HANDS.map((h) => [h.key, h.key === 'royal' ? 800 : h.pay]));
+/** What a royal flush pays per coin while a return is being scored: 800 at five coins, 250 at fewer. Reset after each scoring. */
+let royalPay = 800;
 
 /** Pays for five cards, a quicker copy of `evaluate` for the many hands a close call has to score. */
 function fastPay(c0, c1, c2, c3, c4) {
@@ -167,7 +169,7 @@ function fastPay(c0, c1, c2, c3, c4) {
     straight = mask >> lo === 31 || mask === 0b1000000001111;
     royal = mask === 0b1111100000000;
   }
-  if (straight && flush) return royal ? PAY.royal : PAY.straightFlush;
+  if (straight && flush) return royal ? royalPay : PAY.straightFlush;
   if (quads) return PAY.four;
   if (trips && pairs) return PAY.fullHouse;
   if (flush) return PAY.flush;
@@ -180,9 +182,10 @@ function fastPay(c0, c1, c2, c3, c4) {
 
 /**
  * Exact average return per coin of holding the cards in `mask`, over every possible draw.
- * Cheap for a hold of one or more cards; holding nothing scores 1.5 million draws.
+ * Cheap for a hold of one or more cards; holding nothing scores 1.5 million draws. `royal` is what a royal flush
+ * pays per coin: 800 at five coins (the default), 250 at one to four.
  */
-export function exactReturn(hand, mask) {
+export function exactReturn(hand, mask, royal = 800) {
   const kept = hand.filter((_, i) => mask & (1 << i));
   const used = new Set(hand);
   const deck = [];
@@ -195,7 +198,8 @@ export function exactReturn(hand, mask) {
     if (depth === need) { total += fastPay(k[0], k[1], k[2], k[3], k[4]); count++; return; }
     for (let i = from; i < n; i++) { k[kept.length + depth] = deck[i]; go(i + 1, depth + 1); }
   };
-  go(0, 0);
+  royalPay = royal;
+  try { go(0, 0); } finally { royalPay = 800; }
   return total / count;
 }
 
@@ -210,7 +214,9 @@ const NEAR = 0.03;
  * a whisker of it, the exact return of both decides, which covers the footnoted exceptions
  * (penalty cards that flip a close call).
  * @param {number[]} hand five dealt cards @param {boolean[]} held
- * @returns {{ ok: boolean, best: number, play: string, mine: string | null, alt?: string }}
+ * `ev` is the exact average return per coin of your hold. A wrong hold also carries `bestEv`, the same for the best
+ * hold, and `loss`, the difference.
+ * @returns {{ ok: boolean, best: number, play: string, mine: string | null, alt?: string, ev: number, bestEv?: number, loss?: number }}
  */
 export function judge(hand, held) {
   const plays = listPlays(hand);
@@ -231,15 +237,161 @@ export function judge(hand, held) {
     for (const p of scored) if (p.ev > exactBest.ev + 1e-9) exactBest = p;
     if (exactBest.value < top.value - 1e-9) alt = exactBest.key;
   }
-  if (mine.value >= top.value - 1e-9) return { ok: true, best: mask, play: mine.key, mine: mine.key, ...(alt ? { alt } : {}) };
-  if (alt && mask === exactBest.mask) return { ok: true, best: mask, play: mine.key, mine: mine.key, alt };
-  return { ok: false, best: top.mask, play: top.key, mine: mine.key, ...(alt ? { alt } : {}) };
+  const r4 = (x) => Math.round(x * 10000) / 10000;
+  const ev = r4(exactReturn(hand, mask));
+  if (mine.value >= top.value - 1e-9) return { ok: true, best: mask, play: mine.key, mine: mine.key, ...(alt ? { alt } : {}), ev };
+  if (alt && mask === exactBest.mask) return { ok: true, best: mask, play: mine.key, mine: mine.key, alt, ev };
+  const bestEv = r4(exactReturn(hand, top.mask));
+  return { ok: false, best: top.mask, play: top.key, mine: mine.key, ...(alt ? { alt } : {}), ev, bestEv,
+    loss: Math.max(0, r4(bestEv - ev)) };
 }
+
+const round4 = (x) => Math.round(x * 10000) / 10000;
+
+/**
+ * What a hand was worth: the average return per coin of the hold you made (`ev`) and of the hold the strategy
+ * list wanted (`bestEv`, never below `ev`), both at the pay of the bet placed, since a royal flush pays 800 a coin
+ * only at five. Scoring a hand can take a fraction of a second, so the page does it in a worker.
+ * @param {number[]} hand five dealt cards @param {number} mask the cards held @param {number} bet coins, 1 to 5
+ * @returns {{ ev: number, bestEv: number }}
+ */
+export function handExpectation(hand, mask, bet = 5) {
+  const v = judge(hand, heldFromMask(mask));
+  if (bet === 5) return { ev: v.ev, bestEv: Math.max(v.ev, v.bestEv ?? v.ev) };
+  const ev = round4(exactReturn(hand, mask, 250));
+  return { ev, bestEv: v.ok ? ev : Math.max(ev, round4(exactReturn(hand, v.best, 250))) };
+}
+
+/**
+ * What a set of hands was worth, in dollars: `expected` is your cards and your holds, `best` the same deals played by
+ * the strategy list. A hand played at five coins with the coach on already carries its worth. Scoring a long session
+ * takes seconds, so the page does it in a worker.
+ * @param {{ dealt: number[], held: number, bet: number, coach?: { ev?: number, bestEv?: number } }[]} hands
+ * @returns {{ n: number, expected: number, best: number }}
+ */
+export function sessionWorth(hands) {
+  let expected = 0; let best = 0;
+  for (const h of hands) {
+    const c = h.coach;
+    const e = h.bet === 5 && c && typeof c.ev === 'number' ? { ev: c.ev, bestEv: Math.max(c.ev, c.bestEv ?? c.ev) }
+      : handExpectation(h.dealt, h.held, h.bet);
+    expected += (e.ev - 1) * h.bet;
+    best += (e.bestEv - 1) * h.bet;
+  }
+  return { n: hands.length, expected: round4(expected), best: round4(best) };
+}
+
+/** Whether a session's saved worth is current: it was scored over as many hands as the session has. */
+export const worthKnown = (session, handCount) => handCount === 0 || (!!session.worth && session.worth.n === handCount);
+
+/**
+ * Expected against actual over the ended sessions in `sessions`. Open sessions are left out, and so are ended ones not
+ * scored yet (`scored` says how many were). `actual` covers the same sessions, so the figures compare.
+ * @param {{ id: string, endedAt: number | null, worth?: { n: number, expected: number, best: number } }[]} sessions
+ * @param {{ sessionId: string | null, bet: number, won: number }[]} hands
+ */
+export function worthSummary(sessions, hands) {
+  const by = new Map();
+  for (const h of hands) by.set(h.sessionId, [...(by.get(h.sessionId) || []), h]);
+  let ended = 0; let scored = 0; let expected = 0; let best = 0; let actual = 0;
+  for (const s of sessions) {
+    if (!s.endedAt) continue;
+    ended++;
+    const mine = by.get(s.id) || [];
+    if (!worthKnown(s, mine.length)) continue;
+    scored++;
+    if (s.worth && mine.length) { expected += s.worth.expected; best += s.worth.best; }
+    for (const h of mine) actual += h.won - h.bet;
+  }
+  return { ended, scored, expected, best, actual, over: actual - expected, cost: best - expected };
+}
+
+/**
+ * The simple strategy for a card: 14 lines, best first. Each line names the plays of the full list that it covers.
+ * Everything else is dropped, so a hand takes the best of these and otherwise discards all five. It gives up about
+ * 0.3 points of return against the full list (measured over 60,000 deals), and differs on about 1 hand in 20.
+ * @type {{ name: string, keys: string[] }[]}
+ */
+export const SIMPLE = [
+  { name: 'Royal flush, straight flush or four of a kind, dealt', keys: ['royal', 'straightFlush', 'four'] },
+  { name: '4 to a royal flush', keys: ['royal4'] },
+  { name: 'Full house, flush or straight, dealt', keys: ['fullHouse', 'flush', 'straight'] },
+  { name: 'Three of a kind', keys: ['three'] },
+  { name: '4 to a straight flush', keys: ['sf4'] },
+  { name: 'Two pair', keys: ['twoPair'] },
+  { name: 'Pair of jacks, queens, kings or aces', keys: ['highPair'] },
+  { name: '3 to a royal flush', keys: ['royal3'] },
+  { name: '4 to a flush', keys: ['flush4'] },
+  { name: 'Pair of 2s to 10s', keys: ['lowPair'] },
+  { name: '4 to an outside straight', keys: ['outside4'] },
+  { name: 'Two suited high cards', keys: ['suitedQJ', 'suitedKQJ', 'suitedAx'] },
+  { name: 'High cards: J Q K, else the lowest two, else one', keys: ['jqkOff', 'jqOff', 'kingOff', 'aceOff', 'jOnly', 'qOnly', 'kOnly', 'aOnly'] },
+  { name: 'Nothing: discard all five', keys: [] },
+];
+
+/**
+ * The cards the simple strategy keeps from a hand, as a mask: the best line of SIMPLE that the hand has, and within a
+ * line the better of its plays, else nothing.
+ * @param {number[]} hand five dealt cards @returns {number}
+ */
+export function simpleHold(hand) {
+  const line = new Map();
+  SIMPLE.forEach((l, i) => l.keys.forEach((k) => line.set(k, SIMPLE.length - i)));
+  let best = null;
+  for (const p of listPlays(hand)) {
+    const r = line.get(p.key);
+    if (!r) continue;
+    if (!best || r > best.r || (r === best.r && p.value > best.value)) best = { r, value: p.value, mask: p.mask };
+  }
+  return best ? best.mask : 0;
+}
+
+const returnCache = new Map();
+/** Exact average return per coin of holding a mask of a hand, remembered so a redrawn list does not rescore it. */
+export function holdReturn(hand, mask) {
+  const k = hand.join() + '/' + mask;
+  if (!returnCache.has(k)) returnCache.set(k, exactReturn(hand, mask));
+  return returnCache.get(k);
+}
+
+/** Average return per coin as shown beside a hold, like "1.54 per coin". */
+export const perCoin = (ev) => `${ev.toFixed(2)} per coin`;
 
 /** The held cards of a mask, as a readable list like "A♠ K♠ Q♠". */
 export function describeHold(hand, mask, name) {
   const cards = hand.filter((_, i) => mask & (1 << i)).map(name);
   return cards.length ? cards.join(' ') : 'nothing';
+}
+
+/**
+ * Every hand the coach marked wrong, newest first: the cards you were dealt, the hold you made (`held`, a mask),
+ * the hold it wanted (`best`, a mask) and the play names. `mine` is null when your hold is not on the list.
+ * @param {{ id: string, at: number, bet: number, dealt: number[], held: number,
+ *   coach?: { ok: boolean, best: number, play: string, mine: string | null, alt?: string, ev?: number, bestEv?: number, loss?: number } | null }[]} hands
+ */
+export function missedHands(hands) {
+  return hands.filter((h) => h.coach && !h.coach.ok).sort((a, b) => b.at - a.at)
+    .map((h) => ({ id: h.id, at: h.at, bet: h.bet, dealt: h.dealt, held: h.held, best: h.coach.best, play: h.coach.play,
+      mine: h.coach.mine, alt: h.coach.alt ?? null, loss: h.coach.loss ?? null,
+      ev: h.coach.ev ?? null, bestEv: h.coach.bestEv ?? null }));
+}
+
+/**
+ * One review list: every missed hand first (each marked `flagged` when you also flagged it, so it shows once),
+ * then the flagged hands that were not missed. Each list is newest first.
+ * @template {{ id: string }} M
+ * @template {{ id: string }} F
+ * @param {M[]} missed from `missedHands`
+ * @param {F[]} flagged from `flaggedHands`
+ * @returns {({ kind: 'missed', miss: M, flagged: boolean } | { kind: 'flagged', hand: F })[]}
+ */
+export function reviewHands(missed, flagged) {
+  const flaggedIds = new Set(flagged.map((h) => h.id));
+  const missedIds = new Set(missed.map((m) => m.id));
+  return [
+    ...missed.map((miss) => /** @type {const} */ ({ kind: 'missed', miss, flagged: flaggedIds.has(miss.id) })),
+    ...flagged.filter((h) => !missedIds.has(h.id)).map((hand) => /** @type {const} */ ({ kind: 'flagged', hand })),
+  ];
 }
 
 /**
@@ -261,4 +413,15 @@ export function coachStats(hands) {
   const exceptions = coached.filter((h) => h.coach.alt).length;
   return { decisions: coached.length, right, exceptions, wrong: coached.length - right, longest, misses,
     accuracy: coached.length ? right / coached.length * 100 : null };
+}
+
+/**
+ * The expected return a wrong hold gave up, in a sentence: per coin bet and for the bet played. Empty when the
+ * verdict has no loss (a right hold, or a hand recorded before the coach measured it).
+ * @param {number | null | undefined} loss average return per coin @param {number} bet coins bet, 1 to 5
+ */
+export function lossText(loss, bet) {
+  if (typeof loss !== 'number' || !(loss > 0)) return '';
+  const per = loss.toFixed(2);
+  return `Expected return: ${per} less per coin, ${(loss * bet).toFixed(2)} less on this ${bet}-coin bet.`;
 }

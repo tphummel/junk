@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, itemMarkdown, itemCsv, itemJson, itemFileName, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
+  DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, linkParts, sectionChoices, sectionHistory, isSectionKey, sectionMarkdown, sectionCsv, sectionJson, itemMarkdown, itemCsv, itemJson, itemFileName, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
   richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
-import { MODES, renderView } from "../web/deckard/views.js";
+import { MODES, renderView, changeOf, diffChars, countChange } from "../web/deckard/views.js";
 import { cardHtml, cardSvg, esc, htmlH } from "../web/deckard/cardfile.js";
 import { DECK, RANKS, SUITS, cardFace, cardName, dealCard, isCard, isRed } from "../web/deckard/deck.js";
 import { clampMonth, monthDays, monthLabel, monthOf, monthWeeks, shiftMonth } from "../web/deckard/calendar.js";
@@ -1616,6 +1616,10 @@ test("image items: a small stored picture, kept out of the edit log, checked on 
   // text exports say so; the checksum covers the picture
   assert.ok(cardText(d).includes("photo, 0 KB, 1 × 1") && !cardText(d).includes("base64"));
   assert.notEqual(cardChecksum(d), cardChecksum(gone));
+  // the item review gets the picture itself, only on a day that has one
+  const rows = itemHistory([d, makeDay("2027-01-02", stamp, T0, 0)], "p", d.id);
+  assert.deepEqual(rows.find((r) => r.date === d.id)?.img, v, "a day with a picture carries it");
+  assert.equal(rows.find((r) => r.date !== d.id)?.img, undefined, "a missed day has none");
   // a backup round trip keeps it; a stored picture that is too big or not a picture is dropped
   const back = parseImport(JSON.stringify(buildExport(stamp, [d], T0))).days[0];
   assert.deepEqual(getValue(back, item), v);
@@ -1708,4 +1712,150 @@ test("one item over time: choices, newest first, filled days only, per type, and
   assert.deepEqual(JSON.parse(itemJson("Done", itemHistory(days, "c", "2027-01-04").filter((r) => r.date <= "2027-01-02"))), { item: "Done", days: [{ date: "2027-01-02", lines: ["12:00 PM first", "12:00 PM second"] }, { date: "2027-01-01", lines: [] }] }, "JSON: the item and its days, a missed day with no lines");
   assert.equal(itemFileName("🦷 Brush, Floss", "csv", T0), "deckard-item-brush-floss-2027-01-01.csv");
   assert.equal(itemFileName("🦷", "md", T0), "deckard-item-item-2027-01-01.md");
+});
+
+test("links in text: http and https only, with sentence punctuation and unopened brackets left outside", () => {
+  assert.deepEqual(linkParts("no links here"), [{ text: "no links here" }]);
+  assert.deepEqual(linkParts(""), []);
+  assert.deepEqual(linkParts("https://example.com"), [{ text: "https://example.com", url: "https://example.com" }], "an entry that is all link");
+  assert.deepEqual(linkParts("see https://example.com/a?b=1#c, then go"), [{ text: "see " }, { text: "https://example.com/a?b=1#c", url: "https://example.com/a?b=1#c" }, { text: ", then go" }], "a comma after the link is not part of it");
+  assert.deepEqual(linkParts("(read https://example.com/x.)"), [{ text: "(read " }, { text: "https://example.com/x", url: "https://example.com/x" }, { text: ".)" }], "a closing bracket the link did not open, and the full stop before it, stay outside");
+  assert.equal(linkParts("https://en.wikipedia.org/wiki/Deckard_(film)")[0].url, "https://en.wikipedia.org/wiki/Deckard_(film)", "a bracket the link opened stays in");
+  assert.deepEqual(linkParts("a https://x.io b HTTP://Y.IO/z c").filter((p) => p.url).map((p) => p.url), ["https://x.io", "HTTP://Y.IO/z"], "several links, any case of the scheme");
+  assert.deepEqual(linkParts("javascript:alert(1) ftp://x.io mailto:a@b.c data:text/html,hi"), [{ text: "javascript:alert(1) ftp://x.io mailto:a@b.c data:text/html,hi" }], "no other scheme is a link");
+  assert.deepEqual(linkParts("https:// alone"), [{ text: "https:// alone" }], "a scheme with no host is not a link");
+  assert.deepEqual(linkParts('say "https://x.io" now').filter((p) => p.url).map((p) => p.url), ["https://x.io"], "a quote ends the link");
+  assert.deepEqual(linkParts("a\nhttps://x.io\nb").map((p) => p.text).join(""), "a\nhttps://x.io\nb", "the pieces always add back up to the text");
+});
+
+test("review a section: its items with a value per day, any item lights the day, stamps may differ", () => {
+  const stamp = normalizeStamp({ sections: [
+    { id: "am", title: "Morning", items: [{ id: "w", type: "checkbox", label: "Weigh" }, { id: "j", type: "text", label: "Journal" }, { id: "r", type: "note", label: "Ref", text: "x" }] },
+    { id: "pm", title: "Evening", items: [{ id: "e", type: "entries", label: "Done" }] },
+    { id: "nt", title: "Notes only", items: [{ id: "n", type: "note", label: "Ref", text: "y" }] }] });
+  const [weigh, journal] = stamp.sections[0].items;
+  const done = stamp.sections[1].items[0];
+  let d1 = makeDay("2027-03-01", stamp, T0, 0);
+  d1 = setValue(setValue(d1, "w", true, T0 + 1), "j", "slept well\nwoke early", T0 + 2);
+  let d2 = makeDay("2027-03-02", stamp, T0, 0);
+  d2 = addEntry(d2, done, "walked", T0 + 3, 0);
+  const d3 = makeDay("2027-03-03", stamp, T0, 0);
+  // a later card renames the section, drops its journal and adds an item
+  const later = normalizeStamp({ sections: [{ id: "am", title: "AM", items: [{ id: "w", type: "checkbox", label: "Weigh" }, { id: "x", type: "line", label: "Extra" }] }] });
+  let d4 = makeDay("2027-03-04", later, T0, 0); d4 = setValue(d4, "x", "hello", T0 + 4);
+  const days = [d1, d2, d3, d4];
+  assert.deepEqual(sectionChoices(days), [{ id: "section:am", label: "AM" }, { id: "section:pm", label: "Evening" }], "titled as on the newest card that has it, in stamp order, a notes-only section left out");
+  assert.ok(isSectionKey("section:am") && !isSectionKey("am"));
+  const rows = sectionHistory(days, "section:am", "2027-03-04");
+  assert.deepEqual(rows.map((r) => [r.date, r.items.map((x) => x.label)]), [["2027-03-04", ["Extra"]], ["2027-03-03", []], ["2027-03-02", []], ["2027-03-01", ["Weigh", "Journal"]]], "newest first, only the items with a value, each card's own stamp decides which items are there");
+  assert.deepEqual(rows[3].items.map((x) => [x.type, x.lines]), [["checkbox", ["Yes"]], ["text", ["slept well\nwoke early"]]]);
+  assert.deepEqual(sectionHistory(days, "section:pm", "2027-03-04").map((r) => r.items.length), [0, 0, 1, 0], "the evening section: only 03-02 has a value, and the later stamp no longer has the section");
+  assert.deepEqual(sectionHistory(days, "section:nope", "2027-03-04"), []);
+  const md = sectionMarkdown("AM", rows);
+  assert.ok(md.startsWith("# AM\n\n## Thursday, March 4, 2027\n\n### Extra\n\nhello") && md.includes("_Not entered_") && md.includes("- [x] Weigh") && md.includes("### Journal\n\n> slept well\n> woke early"));
+  assert.equal(sectionCsv(rows), 'date,item,value\r\n2027-03-04,"Extra","hello"\r\n2027-03-03,"",""\r\n2027-03-02,"",""\r\n2027-03-01,"Weigh","Yes"\r\n2027-03-01,"Journal","slept well\nwoke early"\r\n');
+  const j = JSON.parse(sectionJson("AM", rows));
+  assert.equal(j.section, "AM"); assert.deepEqual(j.days[3], { date: "2027-03-01", items: [{ item: "Weigh", lines: ["Yes"] }, { item: "Journal", lines: ["slept well\nwoke early"] }] });
+  assert.equal(itemFileName("AM", "csv", T0, "section"), "deckard-section-am-2027-01-01.csv");
+});
+
+test("timeline: every edit of an item is its own event, with what it left there", () => {
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "S", items: [
+    { id: "n", type: "line", label: "Sleep note" }, { id: "w", type: "checkbox", label: "Weigh" }, { id: "t", type: "tags", label: "Tags", choices: ["a", "b"] }] }] });
+  const [note, weigh] = stamp.sections[0].items;
+  const h = (tag, props = {}, ...kids) => ({ tag, props, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
+  const find = (n, f, out = []) => { if (typeof n === "string") return out; if (f(n)) out.push(n); n.kids.forEach((k) => find(k, f, out)); return out; };
+  const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));
+  const at = (hh, mm) => Date.UTC(2027, 2, 5, hh, mm); // the card's offset is 0, so these are its clock times
+  let d = makeDay("2027-03-05", stamp, at(5, 0), 0);
+  d = editValue(d, note, "Woke at 6, groggy", at(6, 0), 0);
+  d = editValue(d, note, "Woke at 6, groggy at first, fine by 10", at(10, 0), 0);
+  d = editValue(d, note, "Woke at 6, groggy at first, fine by 10. Nap 2-3pm", at(14, 30), 0);
+  const events = (day) => find(renderView("timeline", day, h), (n) => n.tag === "li" && String(n.props.class).startsWith("tl-ev")).map(text);
+  const sleep = events(d).filter((e) => e.includes("Sleep note"));
+  assert.equal(sleep.length, 3, "three edits, three events");
+  assert.ok(sleep[0].includes("6:00 AM") && sleep[0].endsWith("Woke at 6, groggy"));
+  assert.ok(sleep[1].includes("10:00 AM") && sleep[1].includes("fine by 10") && !sleep[1].includes("Nap"));
+  assert.ok(sleep[2].includes("2:30 PM") && sleep[2].endsWith("Nap 2-3pm"), "the last one is the text on the card now");
+  // typing in a burst is still one event, and a checkbox ticked and unticked is two
+  d = editValue(d, note, "Woke at 6, groggy at first, fine by 10. Nap 2-3pm, then", at(14, 30) + 5000, 0);
+  assert.equal(events(d).filter((e) => e.includes("Sleep note")).length, 3, "a burst within a minute updates the same event");
+  d = editValue(editValue(d, weigh, true, at(15, 0), 0), weigh, false, at(16, 0), 0);
+  assert.deepEqual(events(d).filter((e) => e.includes("Weigh")).map((e) => e.trim().split(" ").pop()), ["Yes", "No"]);
+  // clearing the note is an event too; a card with no edits on record keeps its one event
+  const cleared = editValue(d, note, "", at(18, 0), 0);
+  const last = events(cleared).filter((e) => e.includes("Sleep note")).at(-1);
+  assert.ok(last && !last.includes("cleared"), "a cleared item shows no word, only its mark");
+  assert.equal(events(cleared).filter((e) => e.includes("Sleep note")).length, 4, "clearing is its own event");
+  const imported = { ...d, log: [] };
+  assert.equal(events(imported).filter((e) => e.includes("Sleep note")).length, 1, "no edits on record: one event");
+});
+
+test("timeline detail: each event says created, added, updated or deleted", () => {
+  // the rule on its own
+  assert.equal(changeOf(undefined, "hello"), "created");
+  assert.equal(changeOf("", "hello"), "created");
+  assert.equal(changeOf("hello", "hello world"), "added", "text on the end");
+  assert.equal(changeOf("hello world", "hello brave new world"), "added", "text in the middle, nothing taken out");
+  assert.equal(changeOf("hello world", "well, hello world"), "added", "text at the front");
+  assert.equal(changeOf("hello world", "hello there"), "updated", "something was taken out");
+  assert.equal(changeOf("hello", "jello"), "updated");
+  assert.equal(changeOf("hello", ""), "deleted");
+  assert.equal(changeOf("hello", "  "), "deleted", "blank is nothing");
+  assert.equal(changeOf(undefined, true), "created");
+  assert.equal(changeOf(true, false), "deleted", "unticked");
+  assert.equal(changeOf(["a"], ["a", "b"]), "added", "a choice added");
+  assert.equal(changeOf(["a", "b"], ["a", "c"]), "updated");
+  assert.equal(changeOf(["a"], []), "deleted");
+  assert.equal(changeOf(null, { bytes: 70, w: 1, h: 1 }), "created", "a picture");
+  assert.equal(changeOf({ bytes: 70, w: 1, h: 1 }, { bytes: 80, w: 2, h: 2 }), "updated");
+  assert.equal(changeOf({ bytes: 70, w: 1, h: 1 }, null), "deleted");
+  // in the timeline
+  const stamp = normalizeStamp({ sections: [{ id: "s", title: "S", items: [{ id: "n", type: "line", label: "Sleep note" }, { id: "e", type: "entries", label: "Done" }] }] });
+  const [note, done] = stamp.sections[0].items;
+  const h = (tag, props = {}, ...kids) => ({ tag, props, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
+  const find = (n, f, out = []) => { if (typeof n === "string") return out; if (f(n)) out.push(n); n.kids.forEach((k) => find(k, f, out)); return out; };
+  const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));
+  const at = (hh, mm) => Date.UTC(2027, 2, 5, hh, mm);
+  let d = makeDay("2027-03-05", stamp, at(5, 0), 0);
+  d = editValue(d, note, "Woke at 6", at(6, 0), 0);
+  d = editValue(d, note, "Woke at 6, groggy", at(7, 0), 0);
+  d = editValue(d, note, "Slept badly", at(8, 0), 0);
+  d = editValue(d, note, "", at(9, 0), 0);
+  d = addEntry(d, done, "called the bank", at(10, 0), 0);
+  const id = getValue(d, done)[0].id;
+  d = updateEntry(d, done, id, "called the bank back", at(11, 0), 0);
+  d = removeEntry(d, done, id, at(12, 0), 0);
+  const chips = (label) => find(renderView("timeline", d, h), (n) => n.tag === "li" && String(n.props.class).startsWith("tl-ev") && text(n).includes(label))
+    .map((li) => { const chip = find(li, (n) => n.tag === "span" && String(n.props.class ?? "").startsWith("chg"))[0]; return { change: chip.props.title.split(",")[0], shown: text(chip).replace(/\s+/g, " ").trim(), plus: find(chip, (n) => n.props.class === "plus").length, minus: find(chip, (n) => n.props.class === "minus").length }; });
+  assert.deepEqual(chips("Sleep note").map((c) => c.change), ["created", "added", "updated", "deleted"], "a note's life");
+  const swap = diffChars("Woke at 6, groggy", "Slept badly");
+  assert.deepEqual(chips("Sleep note").map((c) => c.shown), ["+9", "+8", `+${swap.add} -${swap.del}`, "-11"], "characters in and out, as in git: more in, a change is both, a clear is all out");
+  assert.deepEqual(chips("Sleep note").map((c) => [c.plus, c.minus]), [[1, 0], [1, 0], [1, 1], [0, 1]], "plus in green and minus in red are separate marks");
+  assert.deepEqual(chips("Done").map((c) => c.change), ["added", "updated", "deleted"], "an entry added, edited and removed is three events");
+  assert.deepEqual(chips("Done").map((c) => c.shown), ["+15", "+5", "-20"], "an entry's characters: 'called the bank', then ' back' on the end, then the whole 20 taken out");
+  assert.ok(text(renderView("timeline", d, h)).includes("called the bank back"), "the edit shows the new text");
+});
+
+test("counting an edit: characters for text, things for the rest", () => {
+  assert.deepEqual(diffChars("kitten", "sitting"), { add: 3, del: 2 }, "k to s, e to i, and a g at the end");
+  assert.deepEqual(diffChars("", "abc"), { add: 3, del: 0 });
+  assert.deepEqual(diffChars("abc", ""), { add: 0, del: 3 });
+  assert.deepEqual(diffChars("abc", "abc"), { add: 0, del: 0 });
+  assert.deepEqual(diffChars("hello", "hello world"), { add: 6, del: 0 }, "appended");
+  assert.deepEqual(diffChars("hello world", "hello brave new world"), { add: 10, del: 0 }, "put in the middle");
+  assert.deepEqual(diffChars("a", "a😀"), { add: 1, del: 0 }, "an emoji is one character");
+  assert.deepEqual(diffChars("é", "e"), { add: 1, del: 1 }, "accents are not folded");
+  const long = "x".repeat(1500);
+  assert.deepEqual(diffChars(long + "a", "b" + long), { add: 1, del: 1 }, "a long text with a common middle");
+  assert.deepEqual(diffChars("a".repeat(3000), "b".repeat(3000)), { add: 3000, del: 3000 }, "too long to compare, with nothing in common: all of it");
+  assert.deepEqual(countChange(undefined, "hi"), { add: 2, del: 0 });
+  assert.deepEqual(countChange("hi", ""), { add: 0, del: 2 });
+  assert.deepEqual(countChange(["a"], ["a", "b", "c"]), { add: 2, del: 0 }, "choices");
+  assert.deepEqual(countChange(["a", "b"], ["a", "c"]), { add: 1, del: 1 });
+  assert.deepEqual(countChange(undefined, true), { add: 1, del: 0 }, "a box ticked");
+  assert.deepEqual(countChange(true, false), { add: 0, del: 1 }, "a box unticked");
+  assert.deepEqual(countChange(null, { bytes: 70 }), { add: 1, del: 0 }, "a picture added");
+  assert.deepEqual(countChange({ bytes: 70 }, { bytes: 90 }), { add: 1, del: 1 }, "a picture replaced");
+  assert.deepEqual(countChange({ bytes: 70 }, null), { add: 0, del: 1 });
 });

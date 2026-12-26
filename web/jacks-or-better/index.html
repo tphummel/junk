@@ -75,7 +75,18 @@
     label.check { display: inline-flex; gap: 0.5rem; align-items: center; min-height: 2.75rem; font-weight: 600; }
     input[type=checkbox] { width: 1.25rem; height: 1.25rem; accent-color: var(--primary); }
     #coachNote { margin: 0.25rem 0 0; min-height: 1.5rem; }
+    #handCount { font-variant-numeric: tabular-nums; margin-left: 0.25rem; }
+    #cap, #bankroll { width: 5.5rem; min-height: 2.75rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--support); border-radius: 0.6rem; padding: 0 0.6rem; }
+    #cap:disabled, #bankroll:disabled { opacity: 0.55; }
     #missed { margin-top: 1rem; }
+    .logbox { margin-top: 1rem; }
+    .logbox summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
+    ol.loglist { list-style: none; margin: 0; padding: 0; }
+    .loglist li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    .loglist li > div:not(.when) { display: grid; grid-template-columns: 6rem 1fr; gap: 0.5rem; }
+    .loglist .lbl { color: var(--muted); }
+    .loglist .r { color: var(--red); }
+    .loglist .when { color: var(--muted); font-size: 0.85rem; }
     dialog { max-width: 36rem; width: calc(100% - 2rem); max-height: 90vh; overflow: auto; background: var(--bg); color: var(--text); border: 1px solid var(--support); border-radius: 0.6rem; padding: 1rem; }
     dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
     dialog h2 { margin: 0; }
@@ -100,6 +111,12 @@
     #sessions button { display: flex; width: 100%; gap: 0.75rem; justify-content: space-between; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font-variant-numeric: tabular-nums; }
     #sessions button[aria-pressed=true] { background: var(--surface); box-shadow: inset 4px 0 0 var(--primary); }
     #sessions .net { font-weight: 700; white-space: nowrap; }
+    #sessions li.swipe { position: relative; overflow: hidden; }
+    #sessions .swiper { position: relative; z-index: 1; background: var(--bg); touch-action: pan-y; transition: transform 0.15s; }
+    #sessions .swiper[aria-pressed=true] { background: var(--surface); }
+    #sessions li.dragging .swiper { transition: none; }
+    #sessions .del { position: absolute; top: 0; right: 0; bottom: 0; width: 7rem; border: 0; border-radius: 0; background: var(--red); color: var(--bg); font-weight: 700; }
+    @media (prefers-reduced-motion: reduce) { #sessions .swiper { transition: none; } }
     ol#history { list-style: none; margin: 0; padding: 0; }
     #history li { display: flex; gap: 0.75rem; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
     #history .r { color: var(--red); }
@@ -114,15 +131,15 @@
     small#version { display: block; margin-top: 2.5rem; color: var(--muted); }
   </style>
   <meta name="theme-color" content="#111111">
-  <link rel="icon" href="/video-poker/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/video-poker/apple-touch-icon.png">
-  <link rel="manifest" href="/video-poker/manifest.webmanifest">
+  <link rel="icon" href="/jacks-or-better/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/jacks-or-better/apple-touch-icon.png">
+  <link rel="manifest" href="/jacks-or-better/manifest.webmanifest">
 </head>
 <body>
 <main class="wrap">
   <header>
     <h1>Jacks or Better <span aria-hidden="true">🃏</span></h1>
-    <p class="sub">9/6 paytable, $1 a coin, bet 1 to 5 coins</p>
+    <p class="sub">9/6 paytable, $1 a coin, bet 1 to 5 coins. <a href="/jacks-or-better/journal/">Live play journal</a> <a href="/jacks-or-better/card/">Strategy card</a></p>
   </header>
 
   <div id="banner" class="banner" hidden>
@@ -142,9 +159,11 @@
   <p id="msg" role="status" aria-live="polite"></p>
 
   <div class="row">
-    <button id="main" class="main" type="button" aria-keyshortcuts="D" title="Deal (D)">Deal</button>
+    <button id="main" class="main" type="button">Deal</button>
     <button id="max" type="button">Bet $5 and deal</button>
     <button id="buyin" type="button" hidden>Add $100</button>
+    <label class="check" id="flagBox" hidden>Flag for review <input type="checkbox" id="flag"></label>
+    <span id="handCount" class="muted"></span>
   </div>
 
   <div class="row bar">
@@ -155,7 +174,9 @@
     <div>Balance <span id="balance" class="money">$0</span></div>
   </div>
   <div class="row">
-    <label class="check"><input type="checkbox" id="coach"> Coach</label>
+    <label class="check">Coach <input type="checkbox" id="coach"></label>
+    <label class="check">Hand limit <input type="number" id="cap" inputmode="numeric" min="1" max="9999" step="1" placeholder="None"></label>
+    <label class="check">Starting bankroll <input type="number" id="bankroll" inputmode="numeric" min="1" max="1000000" step="1" placeholder="100"></label>
     <button id="guide" type="button">Strategy guide</button>
   </div>
   <p id="coachNote" class="muted"></p>
@@ -175,6 +196,10 @@
     <thead><tr><th scope="col">Best play you missed</th><th scope="col">Times</th></tr></thead>
     <tbody></tbody>
   </table>
+  <details id="reviewLogBox" class="logbox" open hidden>
+    <summary id="reviewLogCount"></summary>
+    <ol id="reviewLog" class="loglist"></ol>
+  </details>
   <table id="dist">
     <thead><tr><th scope="col">Hand</th><th scope="col">Count</th><th scope="col">Share</th><th scope="col">Expected</th></tr></thead>
     <tbody></tbody>
@@ -239,13 +264,13 @@
     </ul>
   </dialog>
 
-  <small id="version">2026-12-15T23:11:15Z</small>
+  <small id="version">2026-12-26T00:24:57Z</small>
 </main>
-<script type="module" src="/video-poker/app.js"></script>
+<script type="module" src="/jacks-or-better/app.js"></script>
 <script>
   if ('serviceWorker' in navigator) {
     addEventListener('load', () => {
-      navigator.serviceWorker.register('/video-poker/sw.js', { scope: '/video-poker/' }).catch(() => {});
+      navigator.serviceWorker.register('/jacks-or-better/sw.js', { scope: '/jacks-or-better/' }).catch(() => {});
     });
   }
 </script>

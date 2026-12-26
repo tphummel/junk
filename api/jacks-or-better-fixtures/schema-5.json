@@ -1,0 +1,86 @@
+{
+  "app": "video-poker",
+  "schema": 5,
+  "exportedAt": "2026-12-19T05:00:00.000Z",
+  "settings": {
+    "bet": 5
+  },
+  "sessions": [
+    {
+      "id": "fixture-s1",
+      "at": 1000000,
+      "offset": -300,
+      "endedAt": 2000000,
+      "updatedAt": 2000000,
+      "coach": false,
+      "cap": null
+    },
+    {
+      "id": "fixture-s2",
+      "at": 5000000,
+      "offset": -300,
+      "endedAt": null,
+      "updatedAt": 5000000,
+      "coach": true,
+      "cap": 50
+    }
+  ],
+  "hands": [
+    {
+      "id": "fixture-h1",
+      "at": 1100000,
+      "offset": -300,
+      "sessionId": "fixture-s1",
+      "bet": 5,
+      "dealt": [
+        9,
+        22,
+        3,
+        40,
+        51
+      ],
+      "held": 3,
+      "final": [
+        9,
+        22,
+        14,
+        27,
+        30
+      ],
+      "rank": "twoPair",
+      "won": 10
+    }
+  ],
+  "buyins": [
+    {
+      "id": "fixture-b0",
+      "at": 100,
+      "offset": -300,
+      "amount": 10
+    },
+    {
+      "id": "fixture-b1",
+      "at": 900000,
+      "offset": -300,
+      "amount": 100
+    },
+    {
+      "id": "fixture-b2",
+      "at": 1500000,
+      "offset": -300,
+      "amount": 100
+    },
+    {
+      "id": "fixture-b3",
+      "at": 4000000,
+      "offset": -300,
+      "amount": 100
+    },
+    {
+      "id": "fixture-b4",
+      "at": 9000000,
+      "offset": -300,
+      "amount": 100
+    }
+  ]
+}
