@@ -334,7 +334,7 @@ function init() {
   $("importBtn").onclick = () => $("importFile").click();
   $("importFile").onchange = (e) => { chooseImport(e.target.files[0]); e.target.value = ""; };
   $("reportHtml").onclick = () => download(`us-states-report-${today()}.html`, reportHtml(byState, Date.now()), "text/html");
-  $("reportSvg").onclick = () => download(`us-states-map-${today()}.svg`, svgFile(byState), "image/svg+xml");
+  $("reportSvg").onclick = () => download(`us-states-summary-${today()}.svg`, svgFile(byState), "image/svg+xml");
   $("reportPdf").onclick = printReport;
   const drop = $("drop");
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });

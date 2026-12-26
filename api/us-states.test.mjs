@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanRecord, counts, decadeChoices, mergeRecords, recordsFromBackup, statusOf, whenText, yearChoices } from "../web/us-states/model.js";
 import { STATES } from "../web/us-states/states.js";
-import { reportHtml, svgFile } from "../web/us-states/report.js";
+import { factsOf, reportHtml, svgFile } from "../web/us-states/report.js";
 
 const codes = new Set(STATES.map((s) => s.code));
 const rec = (state, over = {}) => ({ id: state, state, answer: "been", notes: [], at: 1000, offset: 0, updatedAt: 1000, ...over });
@@ -64,4 +64,20 @@ test("counts and reports", () => {
   const html = reportHtml({ OH: rec("OH", { notes: [{ id: "x", at: 0, offset: 0, text: "<b>hi</b>" }] }) }, Date.now());
   assert.ok(html.includes("&lt;b&gt;hi&lt;/b&gt;"));
   assert.ok(svgFile(by).startsWith("<?xml"));
+});
+
+test("the SVG carries the map and key facts", () => {
+  const by = {
+    OH: rec("OH", { year: 2004 }), TX: rec("TX", { year: 2015 }), CA: rec("CA", { decade: 2000 }),
+    NY: rec("NY", { airportOnly: true }), FL: rec("FL", { answer: "never" }),
+  };
+  const f = factsOf(by);
+  assert.equal(f.seen, 4);
+  assert.equal(f.percent, 8);
+  assert.deepEqual([f.first.state, f.first.year, f.last.state, f.last.year], ["Ohio", 2004, "Texas", 2015]);
+  assert.deepEqual(f.busiest, { decade: 2000, states: 2 });
+  const svg = svgFile(by, Date.UTC(2026, 11, 26));
+  assert.ok(svg.includes("US states visited") && svg.includes("4 of 50") && svg.includes("Busiest decade: the 2000s"));
+  assert.ok(svg.includes("Ohio (2004)") && svg.includes("Not visited: 1"));
+  assert.equal(svg.match(/<svg/g).length, 1);
 });

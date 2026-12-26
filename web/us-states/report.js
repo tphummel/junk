@@ -50,14 +50,101 @@ export function legend(c) {
     .join("");
 }
 
-/** The map alone, as a file. @param {Record<string, any>} byState */
-export function svgFile(byState) {
+/** Numbers worth stating about the answers so far. @param {Record<string, any>} byState */
+export function factsOf(byState) {
+  const n = counts(STATES.map((s) => s.code), byState);
+  const been = Object.values(byState).filter((r) => r.answer === "been");
+  const years = been.map((r) => r.year).filter(Boolean).sort((a, b) => a - b);
+  const perDecade = new Map();
+  for (const r of been) {
+    const d = r.year ? Math.floor(r.year / 10) * 10 : r.decade;
+    if (d) perDecade.set(d, (perDecade.get(d) || 0) + 1);
+  }
+  const top = [...perDecade.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
+  const name = (code) => STATES.find((s) => s.code === code).name;
+  const first = years.length ? been.find((r) => r.year === years[0]) : null;
+  const last = years.length ? been.find((r) => r.year === years[years.length - 1]) : null;
+  return {
+    ...n,
+    seen: n.visited + n.airport,
+    percent: Math.round(((n.visited + n.airport) / 50) * 100),
+    notes: Object.values(byState).reduce((t, r) => t + r.notes.length, 0),
+    first: first && { year: first.year, state: name(first.state) },
+    last: last && { year: last.year, state: name(last.state) },
+    busiest: top && { decade: top[0], states: top[1] },
+  };
+}
+
+/** @param {string} text @param {number} max characters per line @returns {string[]} */
+function wrap(text, max) {
+  const lines = [];
+  let line = "";
+  for (const w of text.split(" ")) {
+    if (line && (line + " " + w).length > max) { lines.push(line); line = w; } else line = line ? line + " " + w : w;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** The map with a title, key facts and the states by status, as one stand-alone SVG file. @param {Record<string, any>} byState @param {number} [now] */
+export function svgFile(byState, now = Date.now()) {
   const c = PRINT_COLORS;
-  const svg = mapSvg(byState, c, { id: "export" }).replace(
-    "<defs>",
-    `<rect width="${MAP_WIDTH}" height="${MAP_HEIGHT}" style="fill:#FFFFFF"/><defs>`,
-  );
-  return `<?xml version="1.0" encoding="UTF-8"?>\n${svg}\n`;
+  const f = factsOf(byState);
+  const W = MAP_WIDTH;
+  const font = "font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif";
+  const text = (x, y, size, body, extra = "") => `<text x="${x}" y="${y}" style="${font};font-size:${size}px;${extra}">${body}</text>`;
+  let out = "";
+
+  out += text(40, 48, 32, "US states visited", `font-weight:700;fill:${c.visited}`);
+  out += text(40, 76, 15, esc(`Made ${new Date(now).toLocaleDateString(undefined, { dateStyle: "long" })}`), `fill:${c.muted}`);
+  out += text(W - 40, 48, 32, `${f.seen} of 50`, `font-weight:700;text-anchor:end;fill:${c.text}`);
+  out += text(W - 40, 76, 15, `${f.percent}% visited`, `text-anchor:end;fill:${c.muted}`);
+
+  const inner = mapSvg(byState, c, { id: "export" }).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+  out += `<g transform="translate(0,90)">${inner}</g>`;
+
+  let y = 90 + MAP_HEIGHT + 20;
+  const keys = [["visited", "Visited"], ["airport", "Airport only"], ["never", "Not visited"], ["unasked", "Not asked yet"]];
+  out += `<defs>${hatchPattern("key-hatch", c)}</defs>`;
+  keys.forEach(([k, t], i) => {
+    const x = 40 + i * 190;
+    out += `<rect x="${x}" y="${y - 12}" width="22" height="16" rx="3" style="fill:${k === "airport" ? "url(#key-hatch)" : c[k]};stroke:${c.outline}"/>`;
+    out += text(x + 30, y + 1, 15, t, `fill:${c.text}`);
+  });
+
+  y += 44;
+  out += `<line x1="40" x2="${W - 40}" y1="${y - 22}" y2="${y - 22}" style="stroke:${c.never};stroke-width:1.5"/>`;
+  out += text(40, y, 20, "Key facts", `font-weight:700;fill:${c.text}`);
+  const facts = [
+    `${f.seen} ${f.seen === 1 ? "state" : "states"} visited${f.airport ? `, ${f.airport} of them airport only` : ""}.`,
+    `${f.never} ${f.never === 1 ? "state" : "states"} not visited${f.unasked ? ` and ${f.unasked} not asked about yet` : ""}.`,
+    f.first ? `Earliest dated visit: ${f.first.state}, ${f.first.year}.` : "",
+    f.last && f.last.year !== (f.first && f.first.year) ? `Most recent dated visit: ${f.last.state}, ${f.last.year}.` : "",
+    f.busiest ? `Busiest decade: the ${f.busiest.decade}s, with ${f.busiest.states} ${f.busiest.states === 1 ? "state" : "states"}.` : "",
+    f.notes ? `${f.notes} ${f.notes === 1 ? "note" : "notes"} written.` : "",
+  ].filter(Boolean);
+  for (const line of facts) { y += 26; out += text(40, y, 16, esc(line), `fill:${c.text}`); }
+
+  y += 44;
+  const columns = [["visited", "Visited"], ["airport", "Airport only"], ["never", "Not visited"]].map(([k, t]) => {
+    const names = STATES.filter((s) => statusOf(byState[s.code]) === k).map((s) => {
+      const r = byState[s.code];
+      const when = r && r.answer === "been" ? whenText(r) : "";
+      return when ? `${s.name} (${when})` : s.name;
+    });
+    return { title: `${t}: ${names.length}`, lines: names.length ? wrap(names.join(", "), 38) : ["None"] };
+  });
+  const rows = Math.max(...columns.map((col) => col.lines.length));
+  columns.forEach((col, i) => {
+    const x = 40 + i * 310;
+    out += text(x, y, 17, esc(col.title), `font-weight:700;fill:${c.text}`);
+    col.lines.forEach((l, j) => { out += text(x, y + 26 + j * 20, 14, esc(l), `fill:${c.muted}`); });
+  });
+  const H = y + 26 + rows * 20 + 24;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="US states visited: ${f.seen} of 50"><rect width="${W}" height="${H}" style="fill:#FFFFFF"/>${out}</svg>
+`;
 }
 
 /** A readable summary of one state for the report. @param {any} r */
