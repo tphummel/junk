@@ -25,6 +25,7 @@ const formatTime = (ms) => {
   const pad = (n, w) => String(n).padStart(w, "0");
   return `${pad(Math.floor(ms / 60000), 2)}:${pad(Math.floor(ms / 1000) % 60, 2)}:${pad(Math.floor(ms / 10) % 100, 2)}`;
 };
+const CARDS = { mushroom: "Mushroom", flower: "Flower", star: "Star" }; // the card at the end of a level
 const tzOffset = () => -new Date().getTimezoneOffset(); // minutes east of UTC
 
 // ---------- small settings (localStorage, prefixed) ----------
@@ -166,6 +167,8 @@ function fillForm() {
   $("difficulty").value = e?.difficulty ?? "";
   $("attempts").value = e ? e.attempts ?? "" : CONFIG.defaultAttempts ?? "";
   if (CONFIG.time) $("time").value = e?.timeMs != null ? formatTime(e.timeMs) : "";
+  if (CONFIG.timeLeft) $("time-left").value = e?.timeLeft ?? "";
+  if (CONFIG.card) $("card").value = e?.card ?? "";
   $("notes").value = e?.notes ?? "";
   $("save").textContent = e ? "Update entry" : "Log entry";
   $("delete").hidden = !e;
@@ -209,6 +212,8 @@ function renderSummary() {
       if (CONFIG.points && e.points != null) bits.push(`${fmt(e.points)} points`);
       if (e.difficulty != null) bits.push(`Difficulty ${e.difficulty} of 5`);
       if (CONFIG.time && e.timeMs != null) bits.push(`Time ${formatTime(e.timeMs)}`);
+      if (CONFIG.timeLeft && e.timeLeft != null) bits.push(`Time left ${e.timeLeft}`);
+      if (CONFIG.card && e.card) bits.push(`${CARDS[e.card]} card`);
       if (e.attempts != null) bits.push(`${e.attempts} attempt${e.attempts === 1 ? "" : "s"}`);
       if (e.lat != null) bits.push(`Location ${e.lat.toFixed(4)}, ${e.lon.toFixed(4)}`);
       return `<li><button type="button" class="entry" data-id="${esc(e.id)}"><span class="en">${esc(it.name)}</span><span class="eb muted">${bits.map(esc).join(" · ")}</span>${e.notes ? `<span class="enote">${esc(e.notes)}</span>` : ""}</button></li>`;
@@ -259,6 +264,8 @@ async function onSave(ev) {
   const timeText = CONFIG.time ? $("time").value.trim() : "";
   const timeMs = timeText ? parseTime(timeText) : undefined;
   if (timeText && timeMs === null) { $("form-status").textContent = "Enter the time as minutes:seconds:hundredths, like 1:23:45."; $("time").focus(); return; }
+  const timeLeft = CONFIG.timeLeft ? finite($("time-left").value) : undefined;
+  if (timeLeft != null && (!Number.isInteger(timeLeft) || timeLeft < 0 || timeLeft > 999)) { $("form-status").textContent = "Time left is a whole number from 0 to 999."; $("time-left").focus(); return; }
   const rec = {
     ...(existing ?? { id: newDeviceId(), playthroughId: p.id, levelId, at: t, offset: tzOffset(), deviceId: device.id }),
     coins: finite($("coins").value),
@@ -266,6 +273,8 @@ async function onSave(ev) {
     difficulty: dif,
     attempts: att == null ? undefined : Math.max(1, Math.round(att)),
     timeMs,
+    timeLeft,
+    card: CONFIG.card && CARDS[$("card").value] ? $("card").value : undefined,
     notes: $("notes").value.trim(),
     updatedAt: t,
   };
@@ -398,6 +407,8 @@ function cleanEntry(r) {
   if (dif != null && dif >= 1 && dif <= 5) out.difficulty = Math.round(dif);
   if (att != null && att >= 1) out.attempts = Math.round(att);
   if (CONFIG.time && Number.isInteger(r.timeMs) && r.timeMs >= 0 && r.timeMs < 360000000) out.timeMs = r.timeMs;
+  if (CONFIG.timeLeft && Number.isInteger(r.timeLeft) && r.timeLeft >= 0 && r.timeLeft <= 999) out.timeLeft = r.timeLeft;
+  if (CONFIG.card && Object.hasOwn(CARDS, r.card)) out.card = r.card;
   if (validCoord(r.lat, r.lon)) {
     out.lat = r.lat; out.lon = r.lon;
     if (Number.isFinite(r.acc) && r.acc >= 0) out.acc = Math.round(r.acc);

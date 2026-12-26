@@ -111,6 +111,9 @@
             <div><label for="points">Points (score)</label><input id="points" type="number" min="0" inputmode="numeric"></div>
           <div><label for="difficulty">Difficulty</label>
             <select id="difficulty"><option value="">Not rated</option><option value="1">1, easy</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5, hard</option></select></div>
+          <div><label for="time-left">Time left at clear</label><input id="time-left" type="number" min="0" max="999" step="1" inputmode="numeric"></div>
+          <div><label for="card">End card</label>
+            <select id="card"><option value="">Not recorded</option><option value="mushroom">Mushroom</option><option value="flower">Flower</option><option value="star">Star</option></select></div>
           <div><label for="attempts">Attempts to pass</label><input id="attempts" type="number" min="1" step="1" inputmode="numeric"></div>
         </div>
         <label for="notes">Notes</label>
@@ -151,7 +154,7 @@
     <p class="muted">Data stays on this device until you export it. Exports include locations.</p>
   </section>
 
-  <small id="version">2026-12-26T15:06:56Z</small>
+  <small id="version">2026-12-26T23:03:21Z</small>
   <script type="module" src="/mario-3-journal/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
