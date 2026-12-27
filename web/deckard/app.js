@@ -6,7 +6,7 @@ import {
   parseStampImport, removeEntry, restamp, completion, MAX_IMAGE_BYTES, imageBytes, makeImage, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, linkParts, sectionChoices, sectionHistory, isSectionKey, sectionMarkdown, sectionCsv, sectionJson, itemMarkdown, itemCsv, itemJson, itemFileName, stats, stampExportName, todayKey, uid,
 } from "/deckard/logic.js";
 import { cardFace, cardName, dealCard, isCard, isRed } from "/deckard/deck.js";
-import { MODES, renderView } from "/deckard/views.js";
+import { MODES, renderView, shiftTag } from "/deckard/views.js";
 import { cardHtml, cardSvg } from "/deckard/cardfile.js";
 import { clipboardImage, pastedImage, readImage } from "/deckard/image.js";
 import { clampMonth, monthLabel, monthOf, monthWeeks, shiftMonth } from "/deckard/calendar.js";
@@ -925,7 +925,7 @@ const copyLabel = (item, id, get) => h("label", { for: id, class: "copy", title:
 /** The time of an entry: tap it to copy the entry's text. A span, not a button, so it still works on a card that is locked. @param {import("./logic.js").Entry} e */
 const copyTime = (e) => h("time", { class: "copy", role: "button", tabindex: "0", title: "Tap to copy", "aria-label": `Copy entry: ${e.text}`,
   onclick: (/** @type {any} */ ev) => copyAndSay(ev.currentTarget, e.text),
-  onkeydown: (/** @type {any} */ ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); copyAndSay(ev.currentTarget, e.text); } } }, fmtTime(e));
+  onkeydown: (/** @type {any} */ ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); copyAndSay(ev.currentTarget, e.text); } } }, fmtTime(e), shiftTag(h, currentDay().id, e.at, e.offset));
 
 /** An image item: pick or take a photo, or paste a picture. A picture over the limit is refused; the card keeps one picture, and replacing or removing it asks first. @param {import("./logic.js").Item} item */
 function renderImage(item) {
@@ -1065,10 +1065,10 @@ function renderHistory() {
 }
 
 /** The search box and item picker are modes of one area: matches for the words typed, else one item's days, else the list of days and the calendar. */
-/** What a review shows for one item on a day: its picture, then its lines, a multi entry line with its time bold. @param {{ lines: string[], times?: string[], img?: { data: string, w: number, h: number } }} r @param {string} alt */
+/** What a review shows for one item on a day: its picture, then its lines, a multi entry line with its time bold. @param {{ lines: string[], times?: string[], shifts?: string[], img?: { data: string, w: number, h: number } }} r @param {string} alt */
 const reviewLines = (r, alt) => [
   r.img && h("img", { class: "pic pic-r", src: r.img.data, width: r.img.w, height: r.img.h, alt, loading: "lazy" }),
-  ...r.lines.map((l, i) => h("span", { class: "ln" }, r.times && l.startsWith(r.times[i]) ? [h("time", {}, r.times[i]), l.slice(r.times[i].length)] : l)),
+  ...r.lines.map((l, i) => h("span", { class: "ln" }, r.times && l.startsWith(r.times[i]) ? [h("time", {}, r.times[i], r.shifts?.[i] && h("sup", { class: "shift" }, r.shifts[i])), l.slice(r.times[i].length)] : l)),
 ];
 
 /** The row under the search box: the starred-only box (when the plain list is showing) and a Clear link that drops the search, the item and the box. */
