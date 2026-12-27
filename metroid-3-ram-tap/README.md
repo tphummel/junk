@@ -20,6 +20,7 @@ The record feeds the [Metroid 3](../web/metroid-3/) tracker, which today is fill
 - Netplay, randomizer support, or ROM hacks. Vanilla only for now.
 - Shipping the ROM, or anything extracted directly from it, in this repo.
 - Real-time rendering at game frame rate. A few polls per second is enough.
+- Reading the `.srm` save file or RetroArch save states. Progress comes from live RAM, so nothing waits for a save room.
 - Special handling for fast-forward, rewind, save-state loading or run-ahead. The player does not use them, so the design does not support them. Pausing and resuming the game is expected and supported.
 - Special handling for dying. The design only keeps it harmless (see [Reading rules](#reading-rules)); it does not try to model it.
 
@@ -43,6 +44,22 @@ Three layers, kept apart so each can be fixed without redoing the others:
 1. **Poller**: reads a whitelist of addresses, writes only what changed.
 2. **Deriver**: turns raw diffs into meaningful events ("Missile collected, Norfair, Cathedral"), using lookup tables.
 3. **Bridge**: delivers events to Metroid 3.
+
+## Where the game's state lives
+
+Three different things get called "the save", and only one of them is live. This design reads only the live one.
+
+| What | Where | When it changes | Used here? |
+|---|---|---|---|
+| **Live work RAM** | The emulated console's 128 KB of RAM, held in memory by the running core | Every frame. An item pickup, a missile fired or a boss kill is visible the instant it happens. | **Yes.** This is what is polled. |
+| **Save file** (`.srm`) | A file on disk holding the cartridge's battery-backed save RAM: three save slots | Only when the game saves (at a save station) *and* the frontend flushes it, which RetroArch does at an interval or on exit. | No. Too slow, and it only holds what you last saved. |
+| **Save state** (RetroArch's state slot) | A snapshot of the whole emulator: CPU registers, all RAM, video memory | When you make one | No. Core-specific blob format, and nothing here needs it. |
+
+How they relate: the game keeps the player's progress (items, tanks, boss and event flags) in a block of **live RAM**, around `$7ED7C0` to `$7ED91A` (M confidence). It is updated the moment something happens. Saving at a save station just *copies that block into the save slot*, and loading a game copies it back. So live RAM is always at least as current as the save file, and you never need to save to see progress.
+
+The emulator's own internals (CPU registers, the core's data structures) are not read directly. The libretro core hands RetroArch a pointer to the emulated work RAM and save RAM, and RetroArch's network commands read through that. Scanning the emulator process's memory instead would be fragile and is not needed.
+
+One consequence, shared with the death case: after a death the game reloads the last *saved* data into live RAM, so unsaved progress disappears from live RAM too (U7).
 
 ## RetroArch side
 
@@ -97,7 +114,8 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 - **Pause and resume are expected.** `GET_STATUS` is polled on every tick; a change between playing and paused writes a `status` record (`{"t":...,"status":"PAUSED"}` and `PLAYING`). While paused, RAM does not change and the in-game clock stops, so no game diffs appear. If RetroArch stops answering reads while paused, a timeout during a paused status is a normal gap, not an error (U1).
 - The in-game pause menu (the Start-button screen) is a different game state from `08`. It is not logged as gameplay but it is not junk either; the poller keeps its last good values through it.
 - **Death and reloads get no special handling.** RAM returning to an older save shows up as ordinary diffs (values going down). The log stores them raw. The deriver only reacts to increases and newly set bits, and records each item, tank, boss flag or location once (see [Derived events](#derived-events)), so nothing is un-collected and nothing is double-counted.
-- Poll interval is configurable. One second is enough for flags that stay set (items, bosses, tanks). Four a second gives tighter timestamps and costs nothing locally. Only changes are written either way.
+- **Poll four times a second** (every 250 ms). A tick is a handful of small block reads over localhost, well under a few milliseconds. A pickup is timestamped to within a quarter second and reaches the tracker within a quarter second. Only changes are written. The interval is configurable.
+- Reading several blocks takes a few milliseconds, so a read can straddle a game frame and see two blocks from slightly different moments. The debounce rule (a value must hold for two polls) absorbs this; at 4/s it is rare and harmless.
 - Do not use "the room at poll time" to say where an item was found. A one-second poll credits the next room if the player leaves quickly. Use the item's own bit index (see tables).
 
 ## Derived events
@@ -166,7 +184,7 @@ metroid-3-ram-tap/
 - `verify`: read the current state and compare it with the 100% save expectations (see Verification).
 - `health`: exit 0 if the running instance answers; used by the container health check, since a minimal image has no `curl`.
 
-**Configuration** is environment variables with defaults, as in the repo's other Go apps: `RAMTAP_RETROARCH_ADDR` (default `127.0.0.1:55355`), `RAMTAP_POLL_MS` (default `1000`), `RAMTAP_DATA_DIR` (default `./data`, `/data` in the container), `RAMTAP_WHITELIST`, `RAMTAP_HTTP_ADDR` (default `127.0.0.1:8080`), `RAMTAP_ALLOW_ORIGIN` (the Metroid 3 origin). Logs are structured JSON via `slog`; the key settings are logged at startup.
+**Configuration** is environment variables with defaults, as in the repo's other Go apps: `RAMTAP_RETROARCH_ADDR` (default `127.0.0.1:55355`), `RAMTAP_POLL_MS` (default `250`), `RAMTAP_DATA_DIR` (default `./data`, `/data` in the container), `RAMTAP_WHITELIST`, `RAMTAP_HTTP_ADDR` (default `127.0.0.1:8080`), `RAMTAP_ALLOW_ORIGIN` (the Metroid 3 origin). Logs are structured JSON via `slog`; the key settings are logged at startup.
 
 **State is a JSONL file, not SQLite.** The repo's Docker skill defaults to SQLite, but the raw log is append-only and wants to be readable with `grep` and `jq`. SQLite in Go means cgo or a large pure-Go driver, which works against the single static binary. A different store can be added later if querying the log gets awkward.
 
