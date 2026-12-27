@@ -1,6 +1,6 @@
 # Metroid 3 RAM Tap: design
 
-Status: **draft, not built.** Nothing here has been run against a live emulator. Every RAM address is from memory of the community RAM map and must be verified (see [Verification](#verification)). The [Unknowns](#unknowns) section lists what has to be settled before this design is complete.
+Status: **draft, not built.** Nothing here has been run against a live emulator. Every RAM address is from memory of the community RAM map and must be verified (see [Verification](#verification)). The ROM-side assumptions (room headers, item locations, the map grid) have been checked against your two cartridge dumps; see [ROM check](#rom-check-what-was-verified-on-your-dumps). The [Unknowns](#unknowns) section lists what has to be settled before this design is complete.
 
 ## Goal
 
@@ -29,7 +29,10 @@ Track a running Super Metroid game (Snes9x core in RetroArch) in near real time 
 11. **Standalone.** No import or export with Metroid 3 or the spreadsheet.
 12. **In-game save stations are not supported.** If one is used, it is logged as a `save` event, and nothing relies on it (see [Save stations](#save-stations)). The expected way to resume is a RetroArch save state.
 13. **No web portal. The display is a terminal report that updates itself whenever something changes** (see [Display](#display)).
-14. **Map progress is a counter**: the number of explored map squares, attached to every event. Exploring a new square is not an event of its own (see [Map progress counter](#map-progress-counter)).
+14. **Map progress is recorded on every event, compactly**: the count of explored map squares and a packed bitmap of which squares. Exploring a new square is not an event of its own (see [Map progress](#map-progress)).
+15. **V1 includes names from the ROM table**: room names, item names and locations, resolved from your own ROM plus the speedrunning community's room names (see [Lookup tables](#lookup-tables-built-once-from-your-rom)).
+16. **Every event carries the room and Samus's exact position** (pixel X and Y in the room), as well as both clocks.
+17. **The report is read-only.** It takes no input. Ctrl-C ends it (see [Display](#display)).
 
 ## Non-goals
 
@@ -40,7 +43,7 @@ Track a running Super Metroid game (Snes9x core in RetroArch) in near real time 
 - Reading the `.srm` save file or RetroArch state files from disk. Progress comes from live RAM. (Loading a state *in* RetroArch is fine and is the expected way to resume.)
 - Relying on in-game save stations for anything. Using one is logged; that is all.
 - A web dashboard, an HTTP server, or any browser interface.
-- A live map view. The map counter is stored so one can be built later; it is not part of v1.
+- A live map view. The packed explored map is recorded on every event so one can be built later; it is not part of v1.
 - Tracking a game that is already in progress when the tool has no record of it. The tool starts from a new game, or resumes a run it already has.
 - Supporting fast-forward, rewind or run-ahead. Anything that makes the game differ from the tracker, rewinds included, simply shows as a mismatch.
 - Any integration with the Metroid 3 web app, its route, or the spreadsheet.
@@ -81,7 +84,7 @@ How they relate: the game keeps the player's progress (items, tanks, boss and ev
 
 The emulator's own internals (CPU registers, the core's data structures) are not read directly. The libretro core hands RetroArch a pointer to the emulated work RAM and save RAM, and RetroArch's network commands read through that. Scanning the emulator process's memory instead would be fragile and is not needed.
 
-The expected way to resume is a **RetroArch save state**, which restores live RAM to exactly what it was when you made the state. The in-game save stations are not part of the plan. If the game is ever resumed from its own save instead, or after a death, the game loads the last *saved* data into live RAM, so progress made since that save is gone from the game while the tracker still has it. That is exactly what the [resume check](#resume-and-reconciliation) catches.
+Resuming is done with a **RetroArch save state** (confirmed; the in-game continue screen is not used), which restores live RAM to exactly what it was when you made the state. The in-game save stations are not part of the plan. If the game is ever resumed from its own save instead, or after a death, the game loads the last *saved* data into live RAM, so progress made since that save is gone from the game while the tracker still has it. That is exactly what the [resume check](#resume-and-reconciliation) catches.
 
 ## RetroArch side
 
@@ -113,8 +116,8 @@ Work RAM offset equals the `$7Exxxx` address minus `$7E0000`. Confidence: **H** 
 | `$7E09DA`..`$09E0` | Game clock: frames, seconds, minutes, hours | M |
 | `$7ED820`..`$D82F` | Event and boss flags (one byte per area from `$D828`) | M |
 | `$7ED8B0`..`$D8EF` | Opened-door bits (doors that stay open once opened) | L |
-| `$7ED908`.. (about `0x600` bytes, 6 areas of `0x100`) | Explored map squares, one bit each. Read every tick and counted, never diffed (see [Map progress counter](#map-progress-counter)). The exact range is U28. | L |
-| `$7ED870`..`$D8AF` | Item-collected bits, one per pickup location | M |
+| `$7ED908`.. (about `0x600` bytes, 6 areas of `0x100`) | Explored map squares, one bit each. Read every tick, counted and packed, never diffed (see [Map progress](#map-progress)). The exact range is U28. | L |
+| `$7ED870`..`$D8AF` | Item-collected bits, one per pickup location. Bit numbers are sparse, 0 to 154 for the 100 items (see ROM check), so the table is needed to say which is which. | M |
 
 Item mask bits (`$09A4`): Varia `0001`, Spring Ball `0002`, Morph Ball `0004`, Screw Attack `0008`, Gravity `0020`, Hi-Jump `0100`, Space Jump `0200`, Bombs `1000`, Speed Booster `2000`, Grapple `4000`, X-Ray `8000`.
 Beam mask bits (`$09A8`): Wave `0001`, Ice `0002`, Spazer `0004`, Plasma `0008`, Charge `1000`.
@@ -133,7 +136,7 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 - Both clocks on every record: wall time and in-game time. If they diverge, the emulator was paused.
 - Whitelist only. Diffing all 128 KB would log tens of KB a second of frame counters, scroll, sprites and RNG.
 - **The clock is read every tick but not diffed byte for byte.** The frames and seconds fields change on every poll, so diffing them would write four records a second. They are used to fill in the `igt` field on each record, and the log gets a clock record only when the minute changes (see [In-game clock](#in-game-clock-and-minute-events)).
-- **The map region is read every tick but not diffed.** It is only counted (see [Map progress counter](#map-progress-counter)), so exploring a new square writes nothing.
+- **The map region is read every tick but not diffed.** It is only counted and packed (see [Map progress](#map-progress)), so exploring a new square writes nothing.
 - **Research mode** is separate: diff all of RAM with a noise mask (bytes that change during a minute of idle play are masked out). Used only to find addresses, never in normal play.
 
 ## Reading rules
@@ -223,9 +226,9 @@ Two sets of values are compared on every attach and every game load:
 | **Progress** | collected-items and beams masks, max energy and max reserve, max missiles/supers/power bombs, the item-location bits, the event, boss and gate bits, the opened-door bits | **Must match exactly.** Any difference is a mismatch. |
 | **Identity** | content checksum | Must match the run. A different ROM is a mismatch. |
 | **Clock** | in-game clock | Resuming from a RetroArch state made while the tool was watching, the game's clock equals the tracker's last clock. It may be *behind* (an older state, with the same progress; shown as informational). It may not be *ahead*: that means play the tracker never saw. Ahead is a mismatch. |
-| **Informational** | save slot, room, position, current energy and ammo, equipped masks, selected HUD item, the map counter | Shown, never a mismatch. The map counter is deliberately informational (see below). |
+| **Informational** | save slot, room, position, current energy and ammo, equipped masks, selected HUD item, the map | Shown, never a mismatch. The map is deliberately informational (see below). |
 
-What belongs in which row is a decision for the build (U23). **Decided:** the map counter is informational, and the save slot is informational.
+What belongs in which row is a decision for the build (U23). **Decided:** the map is informational, and the save slot is informational.
 
 ### When the check runs
 
@@ -286,16 +289,29 @@ In-game save stations are not supported and nothing relies on them.
 - **Detection** is by the game state or a variable that is set during the save sequence. Which one is unknown (U25). If it cannot be detected reliably, the `save` event is simply absent; nothing else is affected.
 - **Resuming is expected to use a RetroArch save state**, made and loaded in RetroArch. The tool does not read state files; it only sees the RAM they restore, and checks it like any other resume.
 
-## Map progress counter
+## Map progress
 
-The game records which map squares you have explored, one bit each, for all areas. This design stores it as **one number that only goes up** and nothing else in v1.
+The game records which map squares you have explored, one bit each, in a fixed grid for every area. Your decision: record it on **every event**, compactly, and never as an event of its own.
 
-- **The counter** is the number of explored squares (the count of set bits across the whole explored-map region). It may also be kept per area (six small numbers); that is cheap and is an open detail (U28).
-- **Read every tick, never diffed.** Exploring a new square is **not an event** and writes no record. The tool just reads the region and counts the bits.
-- **Attached to every event.** Every event the tracker emits (items, rooms, menu, gates, clock, sessions, saves) carries `"map":<count>`. Because the minute `clock` event carries it too, the log has the counter at least once a minute, a time series of exploration for free.
-- **Informational only.** It takes no part in the resume check. After loading an older state the counter is simply lower.
-- **Not a live map yet.** A map view built from the explored squares is left for later (not v1). To keep that possible without a redesign, the periodic snapshots and the session start and end records may also include the raw explored-map bytes (about 1.5 KB each, a few per hour). That is a decision (U28); if it is off, a future map view could only be rebuilt from the counter's history, not the squares.
-- **Cost:** the region is a bit over a kilobyte, so reading it takes a couple of UDP requests per tick. Negligible, but the reply size limit decides how many (U1).
+### Why the raw region looks large
+
+The explored-map region is a grid of **64 columns by 32 rows for each of 6 areas**: 12,288 bits, or 1,536 bytes (`0x600`). That is fixed by the game, not by how much you have explored. Most of it can never be set: the ROM shows the largest area uses at most 58 columns and 22 rows, and across the whole game **only 1,286 squares exist** (the community room data lists which squares of each room appear on the map). So about 90% of the region is permanently zero.
+
+### The compact form
+
+Using the list of squares that exist (built once from the tables, below), the explored map is **one bit per existing square, in a fixed order: 1,286 bits, 161 bytes**, about 216 characters as base64.
+
+- **Every event carries it:** `"map":{"n":312,"b":"<161 bytes, base64>"}`, where `n` is the count of explored squares and `b` is the packed bitmap. About 230 characters per event, so roughly 250 KB per hour at around a thousand events an hour. Small enough that nothing needs to be smarter.
+- **Every event is self-contained:** any single event says exactly which squares were explored at that moment. A map view can be built later from any event, with no replay.
+- **If size ever matters**, the fallback is a delta: each event carries only the squares newly explored since the previous event (usually none to three), plus a checksum, with the full packed bitmap in the session start, session end and periodic snapshots. Nothing in the design needs to change except the event field.
+
+### Rules
+
+- **Read every tick, never diffed.** The region is read and packed. Exploring a new square writes no record of its own; it shows up in the next event.
+- **Informational only.** It takes no part in the resume check. Loading an older state simply gives an older map.
+- **Needs the tables.** The packing needs the list of existing squares, which comes from the table build (so it comes with V1). The bit order inside the game's region (which bit is which column and row) has to be confirmed (U28). A good check: in a real game every set bit must fall inside the 1,286 existing squares, and in the 100% save the count should be at or near 1,286.
+- **A live map view is not part of v1.** Because every event has the packed map, adding one later needs no change to the recording.
+- **Cost of reading:** the region is a bit over a kilobyte, so a couple of UDP requests per tick. Negligible; the reply size limit decides how many (U1).
 
 ## Derived events
 
@@ -320,11 +336,15 @@ The tracker reads the log and emits:
 | `$079B` changes while in `play` or `door` | `room` event: entered room (see below) |
 | mode enters / leaves `menu` | `menu` open and close events; screen changes inside the menu |
 
-Every event, whatever its kind, also carries the current `map` counter (see [Map progress counter](#map-progress-counter)).
+Every event, whatever its kind, also carries the current `map` record: the count and the packed bitmap (see [Map progress](#map-progress)).
 
 The tracker holds the run's progress set as state; an item, pack, tank, boss or gate event fires when a value goes from unset to set **in that state**. Because progress changes only through observed diffs or an explicit `reconcile`, an event never fires twice for the same item unless a reconcile first removed it.
 
 It needs two lookup tables (below). Without them it can still report *what* was collected and *when*, but not *where*.
+
+### Several items in one map square
+
+Each item location has its **own bit**, so the item collected is identified exactly, whatever room or square it is in. The order is the order in which the bits appear in the log. At four polls a second two items would share a timestamp window only if both were collected within the same quarter second, and even then each is still named exactly. Checking against your ROM: 94 map squares hold items, only **6 squares hold two**, and none holds more. The item table also gives each item's exact position in its room, which can be compared with Samus's position on the tick it was picked up.
 
 ## In-game clock and minute events
 
@@ -351,17 +371,18 @@ Every time the in-game clock rolls over to a new minute, there is an event.
 Each derived event, whatever its kind, has this shape:
 
 ```json
-{"type":"item","name":"Spazer","t":"2026-12-27T15:03:12.4Z","igt":[0,41,12],"frames":31,"map":312,"window":{"t":["2026-12-27T15:03:12.15Z","2026-12-27T15:03:12.40Z"],"igt":[[0,41,12],[0,41,12]]}}
+{"type":"item","name":"Spazer","t":"2026-12-27T15:03:12.4Z","igt":[0,41,12],"frames":31,"at":{"room":"Spazer Room","ptr":"A4A1","x":412,"y":96},"map":{"n":312,"b":"<packed bitmap>"},"window":{"t":["2026-12-27T15:03:12.15Z","2026-12-27T15:03:12.40Z"],"igt":[[0,41,12],[0,41,12]]}}
 ```
 
 - `t` and `igt` (with `frames`) are from the first poll that saw the change.
 - `window` gives the previous poll as well, so the true moment is bracketed to within 250 ms on both clocks. At 60 frames a second that is about 15 frames.
 - The clock is read in the same tick as the value that changed, so the two always belong together. This holds for items, packs, tanks, beams, suits, bosses, rooms, menu events, gates and clock events alike.
+- **`at`** is where Samus was on that tick: the room (name from the table, and the raw pointer) and her exact pixel position in the room (`$0AF6`, `$0AFA`). The map square she is on follows from it (room map origin plus pixel position divided by 256). **`map`** is the explored-map record (see [Map progress](#map-progress)).
 
 ### Entering a room
 
 - A `room` event is emitted when the room pointer `$079B` changes. It carries: the new room pointer (name and map position once the table is built), the previous room, the area, and both clocks.
-- Optional extras, each marked for verification: the door used (`$078D`, L confidence), and Samus's X and Y on the first poll in the room.
+- The `at` field already gives Samus's exact position on every event, including the first poll in the room. The door used (`$078D`, L confidence) is an optional extra for verification.
 - **Entry, not exit.** Leaving a room is the next entry. Time spent in a room, in game time and wall time, is computed from consecutive events.
 - **Timing:** the pointer changes during the door transition, and the transition takes about a second or two, so a `room` event is stamped at the first poll that sees the new pointer, within a quarter second of it changing. Rooms cannot be entered and left between two polls through doors. Elevators and other transitions need checking (U17).
 - **Also emitted:** the first room read in a session and after loading a game, marked `"initial":true` so it is not counted as an entry.
@@ -408,15 +429,45 @@ This is the same snapshot-diff method used for finding the boss bits and item bi
 - **The full list is built during the build, not decided now.** `flags.json` starts empty (or with only the confirmed boss bits) and is filled in by the marker workflow above as each gate is found while playing. Unnamed bits are still captured meanwhile.
 - **Starting points to check** (from general game knowledge, **not** verified and not a list from the ROM): Maridia tube broken, Wrecked Ship power on, the four Tourian statues, Mother Brain's glass broken, escape timer started, animals saved. Your own list wins.
 
-## Lookup tables (offline, from your own ROM)
+## Lookup tables (built once from your ROM)
 
-The ROM is needed once, offline, never at runtime.
+V1 shows room names, item names and item locations, so it needs these tables. They are **built once** from your ROM and a community names file, into a local `tables.json`. The ROM is read at build time only, never while tracking.
 
-1. **Room table**: room header pointer to area, map X and Y, width and height. The room header stores the map position, so the same table is the coordinates database for a map view.
-2. **Room names**: the ROM has no room names. They come from a community list keyed by header address.
-3. **Item-location table**: item bit index to room and item type, built by scanning the ROM's item data or from a community list. It also gives the tool its own **100-item checklist**: the progress display is "which of the 100 item locations are collected, and when", plus the 10 bosses and the named gates.
+### ROM check: what was verified on your dumps
 
-Generated tables and any dump of ROM bytes stay out of this repo. The RAM addresses and the code that reads them are fine to commit.
+Both of your cartridge dumps are byte-for-byte identical: 3,145,728 bytes, no copier header, CRC32 `d63ed5f8`, MD5 `21f3e98df4780ee1c667b84e57d88675`, the standard Super Metroid (Japan, USA) NTSC release, LoROM. That settles U10. Checked against that ROM:
+
+| Check | Result |
+|---|---|
+| Room headers (map position and size) are where the design expects them | Yes. 261 rooms. 260 match the community list by ROM address; the one difference each way is a debug room my scan found and Mother Brain's room, which it missed, so the community list is the authority for the room list. |
+| The room pointer in RAM (`$079B`) gives the ROM address | Yes. Room ROM address = pointer + `0x70000`. The tool can name a room from `$079B` alone. |
+| Item locations are in the ROM's room data, one entry per item | Yes. Exactly 100, with the right counts: 14 energy tanks, 46 missiles, 10 supers, 10 power bombs, 4 reserve tanks, and the 16 unique items once each. |
+| Each item's type and style (visible, chozo statue, hidden) agree with the community data | 100 of 100 |
+| Item bit numbers | **Sparse: 0 to 154**, not 0 to 99. 26 numbers in 0 to 99 are unused; some items have numbers above 99. The item bit region must cover 155 bits (20 bytes) at least, and the table is required to say which bit is which. |
+| Map grid | Rooms fit inside 64 by 32 per area (largest extent 58 by 22). Only **1,286 squares exist** in total. |
+| Items sharing a map square | 94 squares hold items; 6 hold two; none more. |
+
+The scan script and its output live in the working notes, not in the repo.
+
+### Sources
+
+- **From your ROM, at build time:** each room's map position and size, and for each item location its bit number, its type, and its exact position in the room.
+- **From the community data:** the room names and the list of map squares that exist. The source is [`sm-json-data`](https://github.com/vg-json-data/sm-json-data), the Super Metroid data set from the speedrunning and randomizer communities. It is keyed by **ROM address** (`roomAddress`, and a `nodeAddress` for each item), which is what makes joining it to the ROM exact. **License: CC BY 4.0**, so it may be used and redistributed with attribution (see Credits). It is pinned to a specific commit; the data checked here is `90a10e7` (2026-12-26). Updating is a deliberate step.
+
+### The tables
+
+1. **Rooms**: pointer to name, area, subarea, map X and Y, size in screens, and the set of map squares that exist.
+2. **Items**: bit number to type, style, room, exact position in the room, and name. This is also the tool's own **100-item checklist**: the progress display is "which of the 100 item locations are collected, and when", plus the 10 bosses and the named gates.
+3. **Map squares**: the ordered list of the 1,286 squares, used to pack the explored map.
+
+### Building them
+
+`ram-tap tables build --rom <your .sfc> --names <names file>` reads the ROM, checks its CRC32 (`d63ed5f8`; any other ROM is refused or warned), joins it with the names file, and writes `tables.json` to the data directory. A check at the end confirms: 261 rooms, 100 items with the counts above, 1,286 squares.
+
+### What goes in the repo and what does not
+
+- **Committed:** the names file (room name and ROM address, the existing map squares), with its attribution and the pinned commit; the code that reads the ROM.
+- **Not committed:** the ROM, and `tables.json` (which contains values extracted from the ROM). Everything generated stays in your data directory.
 
 ## Display
 
@@ -443,9 +494,10 @@ There is **no web portal and no HTTP server.** The display is one terminal repor
 - **Status line:** run, emulator status (playing or paused), mode, and `OK` or `MISMATCH`.
 - **Mismatch:** the whole report turns into the alert: a banner at the top with the diff (each value, the tracker's and the game's), the direction (game behind, game ahead, different), and the exact command to resolve it. The terminal bell rings once. The emulator is paused. The event feed below keeps scrolling.
 - **Plain mode:** when output is not a terminal (a pipe or a file), the tool prints one line per event instead of redrawing, so it can be tee'd or logged.
-- **Commands from another terminal.** The running tool is controlled by `ram-tap mark`, `status`, `reconcile` and `new-run` in a second terminal, through a small control directory (below). The report does not take typed input in v1.
+- **Read-only, no input.** The report takes no keypresses. **Ctrl-C ends it** (the session ends with reason `stop`).
+- **Actions are separate commands.** Anything that changes the tracker is a separate invocation in a second terminal, not input to the report: `ram-tap reconcile` and `new-run` (to act on a mismatch) and `mark` (to name a gate), through a small control directory (below). Whether v1 keeps these is U26.
 
-**Control directory.** The running tool watches `data/control/` once per tick. `mark`, `reconcile` and `new-run` each drop a small JSON file there, which the tool consumes and logs. `status` reads a `status.json` the tool rewrites atomically whenever the report changes. This is plain files, so it needs no sockets, ports or extra dependencies and behaves the same on Linux, macOS and Windows. Keypresses inside the report (a Mark key, say) would need a raw terminal mode and are left for later (U26).
+**Control directory.** The running tool watches `data/control/` once per tick. `mark`, `reconcile` and `new-run` each drop a small JSON file there, which the tool consumes and logs. `status` reads a `status.json` the tool rewrites atomically whenever the report changes. This is plain files, so it needs no sockets, ports or extra dependencies and behaves the same on Linux, macOS and Windows. Keypresses inside the report would need a raw terminal mode and are not planned.
 
 **Terminal support.** Standard ANSI escape codes only. Windows needs virtual-terminal mode switched on at start (a small build-tagged file). The terminal size comes from `COLUMNS` and `LINES` or falls back to 80 by 24; the report is laid out to fit 80 columns and uses more rows if they are available.
 
@@ -462,7 +514,9 @@ metroid-3-ram-tap/
   cmd/ram-tap/main.go        subcommands: run, status, mark, reconcile, new-run, research, events, verify, version
   internal/config/           environment variables with defaults
   internal/retroarch/        UDP client: READ_CORE_RAM, GET_STATUS, PAUSE_TOGGLE, timeouts, retry once
-  internal/ramstate/         decode the whitelist blocks into named fields; map counter
+  internal/ramstate/         decode the whitelist blocks into named fields; pack the explored map
+  internal/tables/           build and load tables.json: read the ROM, join the community names
+  names/rooms.json           community room names and existing map squares, by ROM address (CC BY 4.0, committed)
   internal/tap/              diff, debounce, snapshots, status records; writes the log
   internal/tracker/          derive events, hold run state, the resume check and reconcile
   internal/report/           the terminal report: layout, redraw on change, plain mode, alert banner
@@ -478,12 +532,13 @@ metroid-3-ram-tap/
 - `mark "label"`: record a labelled marker at the current time, both clocks included. Used to name gates.
 - `reconcile --accept-game --reason "..."`: resolve a mismatch by adopting the game's progress (see above).
 - `new-run`: archive the current run and start a new one.
+- `tables build --rom <file> --names <file>`: read your ROM and the names file, write `tables.json` (see Lookup tables).
 - `research`: full-RAM diff with the noise mask, for finding addresses; `--suggest` proposes gate names from markers.
 - `events`: read a run's logs and print the derived events as JSON or CSV, for your own use.
 - `verify`: read the current state and compare it with the 100% save expectations (see Verification).
 - `version`: print the release version, commit and Go version baked into the binary.
 
-**Configuration** is environment variables with defaults, as in the repo's other Go apps: `RAMTAP_RETROARCH_ADDR` (default `127.0.0.1:55355`), `RAMTAP_POLL_MS` (default `250`), `RAMTAP_DATA_DIR` (default `./data`, relative to where it is run), `RAMTAP_WHITELIST`, `RAMTAP_PAUSE_ON_MISMATCH` (default `true`), `RAMTAP_ON_MISMATCH_CMD` (optional command to run on a mismatch), `RAMTAP_PLAIN` (force plain line output). Logs are structured JSON via `slog` and go to a file in the data directory, not the terminal, because the terminal belongs to the report. The key settings are logged at startup.
+**Configuration** is environment variables with defaults, as in the repo's other Go apps: `RAMTAP_RETROARCH_ADDR` (default `127.0.0.1:55355`), `RAMTAP_POLL_MS` (default `250`), `RAMTAP_DATA_DIR` (default `./data`, relative to where it is run), `RAMTAP_WHITELIST`, `RAMTAP_TABLES` (default `$RAMTAP_DATA_DIR/tables.json`), `RAMTAP_ROM` (used by `tables build`), `RAMTAP_PAUSE_ON_MISMATCH` (default `true`), `RAMTAP_ON_MISMATCH_CMD` (optional command to run on a mismatch), `RAMTAP_PLAIN` (force plain line output). Logs are structured JSON via `slog` and go to a file in the data directory, not the terminal, because the terminal belongs to the report. The key settings are logged at startup.
 
 **State is JSONL files, not SQLite.** The repo's server-app conventions default to SQLite, but the raw log is append-only and wants to be readable with `grep` and `jq`. SQLite in Go means cgo or a large pure-Go driver, which works against the single static binary. The run state is always rebuildable from the logs, with `state.json` as a cache. A different store can be added later if querying the log gets awkward.
 
@@ -525,7 +580,8 @@ The helper uses only the standard library and no cgo, so Go cross-compiles it fr
    - fix the game, then separately `reconcile`: expect `mismatch_cleared` and `reconcile` records respectively
    - first attach with a game already well along: expect refusal
 6. **The terminal report**: golden-output tests that render the report from a scripted event stream (no emulator), including the mismatch banner and plain mode.
-7. **The map counter**: confirm the explored-map region and that the count rises as squares are explored, and that nothing is written for it except as a field on other events.
+7. **The map**: confirm the explored-map region and its bit order; the count rises as squares are explored; every set bit falls inside the 1,286 existing squares; the 100% save gives a count at or near 1,286; and nothing is written for exploring except the field on other events.
+8. **The tables**: `tables build` on your ROM gives 261 rooms, 100 items with the counts above, 1,286 squares, and refuses a ROM with a different CRC32. A room name resolves from a live `$079B`, and an item bit set in the game resolves to the right room and item.
 
 ## Failure modes
 
@@ -545,17 +601,17 @@ What has to be settled before this design can be called complete. "Needs your ma
 |---|---|---|---|
 | U1 | RetroArch command semantics on your build: `READ_CORE_RAM` vs `READ_CORE_MEMORY`, how Snes9x maps `$7E0000`, max bytes per UDP reply, whether reads and `GET_STATUS` still answer while the game is paused, and differences in Flatpak/AppImage/distro builds. | the transport, everything | 10-minute experiment (Verification step 1). Needs your machine. |
 | U2 | Correctness of the M-confidence addresses: clock, boss flag layout and which bit is which boss, item-bit region layout. Also which `$0998` values occur during door transitions, pause and save screens. | event decoding | Snapshot-diff method and the 100% save (Verification 2 and 3). Needs your machine. |
-| U3 | Item-location table: the order of the 100 item bits and whether tanks, items and chozo/hidden items share one array. Source: ROM scan or community list. | the 100-item checklist, "where was it collected" | Write the ROM scan, or learn the table by playing. Needs your ROM. |
-| U4 | Room names keyed by header address: which community source, its license, and rooms with several states. | room names | Choose a source, then script a cross-check. |
-| U5 | Map coordinates: whether the room header's map X/Y are enough for a map view, and how Ceres and Tourian are drawn. | map view | Extract headers from the ROM and plot them. Needs your ROM. |
+| U3 | ~~Item-location table.~~ **Resolved (verified on your ROM):** exactly 100 item locations, the right counts and types, bit numbers sparse from 0 to 154. The table is built from the ROM plus the community data. Still to confirm in the game itself: that bit *n* in `$7ED870` is item *n*. | | Verification 3, in game. |
+| U4 | ~~Room names.~~ **Resolved:** `sm-json-data` (speedrunning and randomizer communities), keyed by ROM address, 261 rooms, CC BY 4.0, pinned to commit `90a10e7`. | | Done. |
+| U5 | ~~Map coordinates.~~ **Resolved:** the room headers carry the map position and size, rooms fit 64 by 32 per area, 1,286 squares exist. How Ceres and Tourian are drawn only matters for a future map view. | | Done for v1. |
 | U6 | When each boss flag is set: at death animation start or end. | boss timestamps | Observe during step 3 of Verification. |
 | U7 | ~~What happens to progress lost in a death.~~ **Resolved:** it is a mismatch, the emulator pauses, and you either fix the game or `reconcile`. No silent rule. | | Done. |
 | U8 | ~~Delivery path into Metroid 3.~~ **Resolved:** no Metroid 3 integration. The tool has its own terminal report. | | Done. |
 | U9 | ~~Language and home of the helper.~~ **Resolved: Go, in this top-level folder.** See [Implementation](#implementation-go). | | Done. |
-| U10 | Which ROM you have: region (NTSC-US, PAL, JP), header or headerless, hash. Affects ROM table extraction, not RAM reads. | tables | `sha1sum` the file and compare with known-good dumps. Needs your ROM. |
+| U10 | ~~Which ROM.~~ **Resolved:** your two dumps are identical; 3 MiB, headerless, CRC32 `d63ed5f8`, NTSC Super Metroid (Japan, USA). | | Done. |
 | U11 | ~~Pauses and sessions.~~ **Resolved:** session length, paused time and game time are reported separately; no thresholds. | | Done. |
-| U12 | Scope of "location": room-level is cheap. Pixel position (`$0AF6`/`$0AFA` plus scroll) is a bigger feature. | map view | Decision (yours). |
-| U13 | Success criteria: which fields are must-have for a first version. | milestones | Decision (yours). |
+| U12 | ~~Scope of "location".~~ **Resolved:** room and exact pixel position, on every event (requirement 16). | | Done. |
+| U13 | ~~Success criteria for v1.~~ **Resolved:** v1 is the poller, the log, the tracker with the strict resume check, the terminal report, and names from the ROM table. Not v1: a map view, equipment events. | | Done. |
 | U14 | ~~Release scope.~~ **Resolved:** all five platforms (linux amd64/arm64, macOS arm64/amd64, windows amd64); unsigned macOS and Windows binaries; GitHub Releases; tag scheme `metroid-3-ram-tap/vX.Y.Z`. | | Done. |
 | U15 | The game clock: that `$09DA`..`$09E0` really are frames, seconds, minutes and hours; whether they tick through door transitions, the pause menu, item pickups and the Ceres sequence; how far the clock runs against wall time at 1x speed on your ROM; and the hours range. | minute events, the clock check | Watch the four fields for a few minutes in each situation, and compare against a stopwatch. Needs your machine. |
 | U16 | Game states and menu: the `$0998` values for each of normal play, door transitions, the Start menu (fade out, loaded, fade in), death, title and loading; which variable tells the map screen from the equipment screen; whether the game clock stops while the menu is open. | mode classification, menu events, when the resume check fires | Step through each situation while reading `$0998`, and note the values. Needs your machine. |
@@ -565,14 +621,14 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U20 | RetroArch lifecycle details: the exact reply to `GET_STATUS` (content name, core, checksum), how it reports no content, whether the UDP listener answers while paused and while content is loading, what happens to it on quit, whether `PAUSE_TOGGLE` exists and behaves as a clean toggle (needed to pause on a mismatch), and the save-slot variable (`$0952`). | start and end detection, pausing on a mismatch | Part of the U1 experiment. Needs your machine. |
 | U21 | ~~Mid-game attach baseline.~~ **Resolved:** there is no baseline. A game in progress must match the tracker exactly or it is a mismatch; the tool never starts tracking a game already in progress. | | Done. |
 | U22 | ~~The display.~~ **Resolved:** terminal only. One report that redraws on every change; no web portal. The layout is U26. | | Done. |
-| U23 | The exact definition of "matches". **Decided:** the map counter and the save slot are informational. **Still to confirm:** the progress set as listed under Resume; the clock rule (behind is fine, ahead is a mismatch); and how `reconcile --accept-game` records progress the tracker never saw (proposed: at an unknown time, no invented timestamp). | the resume check | Decision (yours), checked against real resumes. |
+| U23 | ~~The definition of "matches".~~ **Resolved (recommended defaults accepted):** the progress set as listed under Resume must match exactly; the clock may be behind but not ahead; the map and the save slot are informational; `reconcile --accept-game` records progress the tracker never saw at an unknown time, with no invented timestamp. | | Done. |
 | U24 | New-game detection: the exact RAM values at the start of a new game (energy 99, no items, which flags are set), and how the tool tells a fresh game from a continue; what the Ceres start looks like. | starting a run, refusing a mid-game attach | Start a new game and snapshot it. Needs your machine. |
 | U25 | Detecting an in-game save: which game state or variable is set during the save sequence, if any can be read reliably. If none, the `save` event is simply absent. | `save` events (nothing else) | Save at a station while watching `$0998` and the RAM diff. Needs your machine. |
-| U26 | The terminal report: the layout, which figures matter most, and whether v1 takes typed input. Proposed: no input in v1; `mark`, `status`, `reconcile` and `new-run` from a second terminal through the control directory (plain files, no dependencies). Raw keypresses would need a terminal-mode dependency (`golang.org/x/term`), proposed for later. | the display, the control commands | Decision (yours). |
-| U27 | How you resume: a RetroArch save state (loaded automatically on start, or by hand), the in-game save, or leaving the emulator running. The design assumes a RetroArch state and checks any method the same way; the details (does a state load show a mode change, does the clock land exactly where it was saved) decide how tight the checks can be. | the resume check timing | Confirm the method (yours), then observe a few state loads. Needs your machine. |
-| U28 | The explored-map region: its exact address and size, whether it is one array of six areas, and whether the counter is kept per area as well as in total. Also whether snapshots include the raw explored-map bytes (about 1.5 KB each, a few an hour), which keeps a future map view possible. | the map counter | Explore a few squares while diffing. Needs your machine. The raw-bytes question is a decision (yours); proposed: yes. |
+| U26 | The terminal report: **decided** read-only, no input, Ctrl-C to end. **Still to confirm:** whether v1 keeps the separate action commands (`reconcile` and `new-run` to act on a mismatch, `mark` to name gates, `status`), run from a second terminal. Without them the only way to resolve a mismatch is to fix the game, and gates could not be named. | the action commands | Decision (yours). |
+| U27 | ~~How you resume.~~ **Resolved:** a RetroArch save state, either way; the in-game continue screen is not used. You have not died in your last 10 playthroughs, so the death path is not a priority. Still to observe on your machine: how a state load looks in RAM (the clock landing exactly where it was saved, no mode change). | | Observe in Verification 5. |
+| U28 | The explored-map region: the exact address, and the bit order (which bit is which column and row of each area), checked against the 1,286 existing squares. **Decided:** the packed bitmap goes on every event. | the map | Explore a few squares while diffing. Needs your machine. |
 
-Items U1, U2, U3, U5, U6, U10, U15, U16, U17, U18, U20, U24, U25, U27 and U28 need a real emulator or the ROM. U4, U12, U13, U23, U26 and the raw-bytes half of U28 are decisions that cost nothing to make. Everything else (the poller, the tracker with its resume check, the fake-emulator test harness, the terminal report) can be built and tested without either.
+Items U1, U2, U3 (the in-game half), U6, U15, U16, U17, U18, U20, U24, U25, U27 and U28 need a real emulator. U26 is the one open decision. Everything else (the poller, the tracker with its resume check, the fake-emulator test harness, the terminal report) can be built and tested without either.
 
 ## Build order
 
@@ -580,7 +636,14 @@ Items U1, U2, U3, U5, U6, U10, U15, U16, U17, U18, U20, U24, U25, U27 and U28 ne
 2. Go poller (`go test`-able against an in-process fake RetroArch) with a config whitelist, debouncing, snapshots, pause and resume status records, JSONL log, and the fake RetroArch server for tests (including a paused phase and scripted resumes).
 3. Verification on the 100% save and snapshot-diffs (U2, U6).
    - Also in this step, and continuing while playing: fill in `flags.json` with the full list of game gates using the marker workflow (U18).
-4. Tracker: derived events, run state, the map counter, `run_start`, the resume check, `mismatch`, `reconcile` and `new-run`, tested with the fake server (Verification 5), then for real (U24, U27).
-5. The terminal report: layout, redraw on change, plain mode, the mismatch banner, and the control directory for `mark`, `status`, `reconcile` and `new-run` (U26).
-6. ROM-derived tables (U3, U4, U5, U10), kept outside the repo.
+4. ROM tables (V1): `tables build` against your ROM and the pinned names file, with its checks (Verification 8). Needed before names, item locations and the packed map can appear.
+5. Tracker: derived events, run state, the packed map, `run_start`, the resume check, `mismatch`, `reconcile` and `new-run`, tested with the fake server (Verification 5), then for real (U24, U27).
+6. The terminal report: layout, redraw on change, plain mode, the mismatch banner, and the control directory for `mark`, `status`, `reconcile` and `new-run` (U26).
+
 7. Release workflow: cross-compile matrix, checksums, GitHub Release on a tag (see Implementation).
+
+## Credits and licenses
+
+- **Room names and the list of existing map squares** come from [`sm-json-data`](https://github.com/vg-json-data/sm-json-data), "developed by the A Link to the Past Randomizer & Super Metroid Randomizer communities", licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The committed names file is a reduced extract of it (room name, ROM address, existing map squares), pinned to commit `90a10e7f75e00493f3a6568b2255ed4632b5e665` (2026-12-26), and changed from the original in being reduced and re-keyed. Any redistribution of the names file or the release binaries carries this notice.
+- **The ROM** is not distributed. It is read from a cartridge you own, at table-build time only.
+
