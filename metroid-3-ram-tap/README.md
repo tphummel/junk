@@ -24,6 +24,7 @@ The record feeds the [Metroid 3](../web/metroid-3/) tracker, which today is fill
 6. **Menu events when the in-game Start menu (map and equipment screens) is opened and closed**, with both clocks.
 7. **Progress is read from live RAM**, never from the save file, so nothing waits for a save room.
 8. **Game gates and story events are recorded as events**, for example breaking the glass tube that opens the way into Maridia, with both clocks (see [Game gates and story events](#game-gates-and-story-events)).
+9. **Session start and session end events** bracket every capture, with the initial state, both clocks and the reason it ended (see [Capture sessions](#capture-sessions-initial-load-and-end)).
 
 ## Non-goals
 
@@ -117,7 +118,7 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 {"t":"2026-12-27T15:03:12.4Z","igt":[0,41,12],"changes":[{"addr":"09C8","name":"maxMissiles","old":45,"new":50}]}
 ```
 
-- A full whitelist **snapshot** at start and every few minutes, so state can be rebuilt from any point.
+- A full whitelist **snapshot** inside the `session_start` record, and again every few minutes, so state can be rebuilt from any point.
 - Both clocks on every record: wall time and in-game time. If they diverge, the emulator was paused.
 - Whitelist only. Diffing all 128 KB would log tens of KB a second of frame counters, scroll, sprites and RNG.
 - **The clock is read every tick but not diffed byte for byte.** The frames and seconds fields change on every poll, so diffing them would write four records a second. They are used to fill in the `igt` field on each record, and the log gets a clock record only when the minute changes (see [In-game clock](#in-game-clock-and-minute-events)).
@@ -135,6 +136,57 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 - Reading several blocks takes a few milliseconds, so a read can straddle a game frame and see two blocks from slightly different moments. The debounce rule (a value must hold for two polls) absorbs this; at 4/s it is rare and harmless.
 - Do not use "the room at poll time" to say where an item was found. A one-second poll credits the next room if the player leaves quickly. Use the item's own bit index (see tables).
 
+## Capture sessions: initial load and end
+
+A **capture session** is one continuous stretch of the tool watching a running game. It gets a `session_start` event and a `session_end` event. They are the bounds the rest of the log hangs on, and they map directly onto Metroid 3's session start and stop events.
+
+### Session start (initial load)
+
+Emitted on the first successful read of a running game: when the poller starts while RetroArch is already running, or when RetroArch is launched later and the poller was waiting. It is the first line of the session's log file, and carries:
+
+```json
+{"type":"session_start","sessionId":"20261227T150000Z","t":"2026-12-27T15:00:00.1Z","igt":[0,41,12],"frames":31,"reason":"attach","mode":"play","initial":true,
+ "tool":{"version":"0.1.0","whitelist":"sha256:..."},
+ "retroarch":{"status":"PLAYING","core":"...","content":"...","crc":"..."},
+ "snapshot":{"...":"every whitelisted value, decoded and raw"}}
+```
+
+- **Both clocks** (requirement 1), and the first room, marked `initial`.
+- **What it is watching:** whatever `GET_STATUS` returns (core and content name, and a checksum if it provides one). The checksum can confirm it is the expected ROM without storing the ROM (U10, U20).
+- **Tool identity:** the version and a hash of the whitelist, so a log can be tied to the code and address table that wrote it.
+- **The snapshot is the baseline.** If the tool attaches mid-game, everything already collected is already set. The deriver must **not** turn that into a burst of item events stamped "now". Items, tanks and bosses present in the start snapshot are reported once as "already had at start" with no timestamp, and only changes after it become timed events. This is the main reason the start event exists (U21).
+
+### Loading a game inside a session
+
+Starting a game in RetroArch is not the same as a capture session starting. When the mode goes from `title` (title screen, file select, loading) into `play`, a `load` event is emitted with the save slot and the clock the game restarted from (slot variable: M-L confidence). It is also how a death or reset shows up: the clock jumps back and a `load` follows. This keeps the once-only rule honest without any rollback code, and tells you where the "unsaved progress lost" case happened (U7).
+
+### Session end
+
+Emitted once, when any of these happens:
+
+| Reason | How it is detected | Timestamp used |
+|---|---|---|
+| `stop` | the poller is stopped (Ctrl-C, SIGTERM, service stop) | now |
+| `content_unloaded` | `GET_STATUS` reports no content | now |
+| `emulator_unreachable` | no reply for 5 seconds (configurable) | the **last successful poll**, with the detection time as `detectedAt` |
+| `crash_recovered` | at the next start, the previous log has a `session_start` and no `session_end` | the last record's time in that log |
+
+A `session_end` carries both clocks as of the last good read, the reason, and a short summary: polls made, polls missed, events by type, and the in-game minutes played. It is the last line of the file.
+
+- RetroArch closing mid-game leaves no warning, so `emulator_unreachable` is stamped with the last time it was actually seen, not the moment the timeout fired.
+- Crash recovery means the start-up scan reads only the tail of the most recent log file. If a `session_start` has no matching end, a repair `session_end` is appended to that file before the new session opens.
+- Pausing the emulator does **not** end a session. A paused game answers reads normally (U1, U20) and only adds `status` records.
+
+### Layout
+
+One JSONL file per capture session, named by its start time (`ramtap-20261227T150000Z.jsonl`), so an import is "give me this file" and a session can be deleted or archived whole.
+
+### How this maps into Metroid 3
+
+- `session_start` and `session_end` become a Metroid 3 session start and stop, at their `t`.
+- `status` `PAUSED` and `PLAYING` inside a capture session can become a stop and a start as well (the open decision U11), so paused time is not counted as played.
+- `load` events mark where an in-game restart happened, for the death case.
+
 ## Derived events
 
 The deriver reads the log and emits:
@@ -148,6 +200,8 @@ The deriver reads the log and emits:
 | bit set in boss flags | boss defeated |
 | `$079B` / `$079F` change | room / area change |
 | `status` record (`PAUSED` / `PLAYING`) | pause and resume markers, used for play-time and sessions |
+| `session_start` / `session_end` records | capture bounds, with the initial state and the reason for ending |
+| mode enters `play` from `title` | `load` event: a game was loaded or continued, with the save slot and the clock it started from |
 | bit set in the event, door or map regions | `gate` event, named from `flags.json`; unnamed bits still emit an `unnamed` gate event (see Game gates) |
 | minute change in the game clock | `clock` event, one per in-game minute (see below) |
 | `$079B` changes while in `play` or `door` | `room` event: entered room (see below) |
@@ -330,7 +384,8 @@ The list is a proposal (U14).
 ## Failure modes
 
 - UDP replies lost or duplicated: retry once, then skip the tick; never block.
-- RetroArch closed: log a gap marker, resume on its own when it comes back. Paused is not a failure (see Reading rules).
+- RetroArch closed or content unloaded: the session ends (see Capture sessions) and the poller waits; a new session starts when RetroArch answers again. Paused is not a failure (see Reading rules).
+- The poller itself crashes or the machine loses power: there is no `session_end`; the next start repairs it (see Capture sessions).
 - Rewind, save-state loading and fast-forward: unsupported. If they happen, the log still holds raw diffs, but timestamps and ordering may mislead.
 - Death: RAM goes back to the last save. Harmless to the log; see the once-only rule and U7.
 - Region or ROM revision differences: RAM addresses are the same; ROM table offsets may not be (U10).
@@ -356,12 +411,14 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U17 | Room entry: that `$079B` changes at a sensible moment in the door transition, how elevators and the Ceres and Zebes transitions behave, whether the door pointer `$078D` identifies the entry door, and whether the clock ticks during transitions. | room events | Walk through a few doors, an elevator and a boss room while logging. Needs your machine. |
 | U18 | Which gates set a persistent bit, and where: the exact flag, door and map regions and their sizes, the glass tube in particular, and whether any gate you care about is room state only. | gate events | The marker-and-diff workflow (above). Needs your machine. |
 | U19 | Whether gate events become route checkpoints in Metroid 3 or only annotations in the Log. Which gates you want on your list. | the tracker integration | Decision (yours). |
+| U20 | RetroArch lifecycle details: the exact reply to `GET_STATUS` (content name, core, checksum), how it reports no content, whether the UDP listener answers while paused and while content is loading, what happens to it on quit, and the save-slot variable used by `load` events. | start and end detection | Part of the U1 experiment. Needs your machine. |
+| U21 | How a mid-game attach appears in Metroid 3: items already collected at the start have no timestamp. Leave their route steps unmarked and list them in the import report, or mark them done with an unknown time? | the import | Decision (yours). |
 | U10 | Which ROM you have: region (NTSC-US, PAL, JP), header or headerless, hash. Affects ROM table extraction, not RAM reads. | tables | `sha1sum` the file and compare with known-good dumps. Needs your ROM. |
 | U11 | Pause handling: should `PAUSED` and `PLAYING` automatically stop and start Metroid 3 sessions, and should play time come from session events or from the in-game clock? | timestamps, sessions | Decision (yours), then a short test. |
 | U12 | Scope of "location": room-level is cheap. Pixel position (`$0AF6`/`$0AFA` plus scroll) is a bigger feature. | map view | Decision (yours). |
 | U13 | Success criteria: how fresh "near real time" has to be, and which fields are must-have for a first version. | milestones | Decision (yours). |
 
-Items U1, U2, U3, U5, U6, U10, U15, U16, U17 and U18 need a real emulator or the ROM. U4, U7, U8, U11, U12, U13 and U19 are decisions that cost nothing to make. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
+Items U1, U2, U3, U5, U6, U10, U15, U16, U17, U18 and U20 need a real emulator or the ROM. U4, U7, U8, U11, U12, U13, U19 and U21 are decisions that cost nothing to make. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
 
 ## Build order
 
