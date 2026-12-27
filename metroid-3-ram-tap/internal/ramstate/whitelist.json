@@ -1,0 +1,38 @@
+{
+  "fields": [
+    {"name": "gameState",       "addr": "0998", "size": 2, "kind": "gameState"},
+    {"name": "pauseScreen",     "addr": "0727", "size": 2, "kind": "pauseScreen"},
+    {"name": "clockFrames",     "addr": "09DA", "size": 2, "kind": "clockFrames"},
+    {"name": "clockSeconds",    "addr": "09DC", "size": 2, "kind": "clockSeconds"},
+    {"name": "clockMinutes",    "addr": "09DE", "size": 2, "kind": "clockMinutes"},
+    {"name": "clockHours",      "addr": "09E0", "size": 2, "kind": "clockHours"},
+    {"name": "x",               "addr": "0AF6", "size": 2, "kind": "live"},
+    {"name": "y",               "addr": "0AFA", "size": 2, "kind": "live"},
+
+    {"name": "room",            "addr": "079B", "size": 2},
+    {"name": "area",            "addr": "079F", "size": 2},
+    {"name": "door",            "addr": "078D", "size": 2},
+    {"name": "saveSlot",        "addr": "0952", "size": 2},
+    {"name": "itemsEquipped",   "addr": "09A2", "size": 2},
+    {"name": "itemsCollected",  "addr": "09A4", "size": 2},
+    {"name": "beamsEquipped",   "addr": "09A6", "size": 2},
+    {"name": "beamsCollected",  "addr": "09A8", "size": 2},
+    {"name": "energy",          "addr": "09C2", "size": 2},
+    {"name": "maxEnergy",       "addr": "09C4", "size": 2},
+    {"name": "missiles",        "addr": "09C6", "size": 2},
+    {"name": "maxMissiles",     "addr": "09C8", "size": 2},
+    {"name": "supers",          "addr": "09CA", "size": 2},
+    {"name": "maxSupers",       "addr": "09CC", "size": 2},
+    {"name": "powerBombs",      "addr": "09CE", "size": 2},
+    {"name": "maxPowerBombs",   "addr": "09D0", "size": 2},
+    {"name": "maxReserve",      "addr": "09D4", "size": 2},
+    {"name": "reserve",         "addr": "09D6", "size": 2},
+    {"name": "eventBits",       "addr": "D820", "size": 8,  "kind": "bytes"},
+    {"name": "bossBits",        "addr": "D828", "size": 8,  "kind": "bytes"},
+    {"name": "itemBits",        "addr": "D870", "size": 64, "kind": "bytes"},
+    {"name": "doorBits",        "addr": "D8B0", "size": 64, "kind": "bytes"},
+
+    {"name": "mapHere",         "addr": "07F7", "size": 256,  "kind": "map"},
+    {"name": "mapAreas",        "addr": "CD52", "size": 1792, "kind": "map"}
+  ]
+}

@@ -1,6 +1,6 @@
 # Metroid 3 RAM Tap: design
 
-Status: **draft, not built.** Nothing here has been run against a live emulator. Every RAM address is from memory of the community RAM map and must be verified (see [Verification](#verification)). The ROM-side assumptions (room headers, item locations, the map grid) have been checked against your two cartridge dumps; see [ROM check](#rom-check-what-was-verified-on-your-dumps). The [Unknowns](#unknowns) section lists what has to be settled before this design is complete.
+Status: **build started.** The transport, the main RAM addresses, the menu states and the explored map have been checked against a running game (RetroArch 1.22.2, Snes9x core, 2026-12-27); see [notes.md](notes.md). `run` polls and logs raw diffs. The tracker, tables and report are not built. Addresses not marked verified are still from memory of the community RAM map (see [Verification](#verification)). The ROM-side assumptions (room headers, item locations, the map grid) have been checked against your two cartridge dumps; see [ROM check](#rom-check-what-was-verified-on-your-dumps). The [Unknowns](#unknowns) section lists what has to be settled before this design is complete.
 
 ## Goal
 
@@ -90,8 +90,8 @@ Resuming is done with a **RetroArch save state** (confirmed; the in-game continu
 
 ## RetroArch side
 
-- Enable Settings > Network > Network Commands (config key `network_cmd_enable`, port `network_cmd_port`, default 55355). It listens on localhost.
-- Commands used: `READ_CORE_RAM <hex offset> <byte count>` (reply is the same prefix plus hex bytes), `GET_STATUS` (playing or paused, content, core), and `PAUSE_TOGGLE` (only to pause on a mismatch, and only after `GET_STATUS` says `PLAYING`, since it is a toggle). `READ_CORE_MEMORY` is the alternative if the offsets don't line up. Exact semantics must be confirmed on the target build (U1, U20).
+- Enable Settings > Network > Network Commands (config key `network_cmd_enable`, port `network_cmd_port`, default 55355). It listens on **all interfaces** (`0.0.0.0`), not only localhost, so anyone on the same network can send it commands.
+- Commands used: `READ_CORE_RAM <hex offset> <byte count>` (reply is the same prefix, with the address's leading zeros dropped, plus hex bytes), `GET_STATUS` (playing or paused, content, core), and `PAUSE_TOGGLE` (only to pause on a mismatch, and only after `GET_STATUS` says `PLAYING`, since it is a toggle). `READ_CORE_MEMORY` does not work with Snes9x (`no memory map defined`).
 - Use the current Snes9x libretro core. The old 2002/2005/2010 ports may not expose RAM the same way.
 - Mesen2 with Lua is a useful second tool for address discovery, even if you play in RetroArch.
 
@@ -104,8 +104,8 @@ Work RAM offset equals the `$7Exxxx` address minus `$7E0000`. Confidence: **H** 
 | `$7E0998` | Game state (`08` = normal gameplay) | H |
 | `$7E079B` | Current room: 16-bit pointer to the room header in ROM bank `$8F` | H |
 | `$7E078D` | Door pointer for the door being used in a transition: which door the room was entered by | L |
-| `$7E0727` | Which pause screen is showing (map or equipment) | L |
-| `$7E0952` | Save slot in use | L |
+| `$7E0727` | Pause screen: `0` map, `1` equipment, other values during the switch | verified |
+| `$7E0952` | Save slot in use (0 to 2) | verified |
 | `$7E079F` | Area: 0 Crateria, 1 Brinstar, 2 Norfair, 3 Wrecked Ship, 4 Maridia, 5 Tourian, 6 Ceres | H |
 | `$7E09C2` / `$09C4` | Energy / max energy | H |
 | `$7E09D6` / `$09D4` | Reserve energy / max reserve | H |
@@ -115,11 +115,11 @@ Work RAM offset equals the `$7Exxxx` address minus `$7E0000`. Confidence: **H** 
 | `$7E09A2` / `$09A4` | Items equipped / collected (bitmask) | H |
 | `$7E09A6` / `$09A8` | Beams equipped / collected (bitmask) | H |
 | `$7E0AF6` / `$0AFA` | Samus X / Y position in the room | H |
-| `$7E09DA`..`$09E0` | Game clock: frames, seconds, minutes, hours | M |
-| `$7ED820`..`$D82F` | Event and boss flags (one byte per area from `$D828`) | M |
-| `$7ED8B0`.. (22 bytes, bit numbers 0 to 169) | Opened-door bits: doors that stay open once opened. Bit numbers are sparse; 83 are used (see ROM check). Read every tick, counted and packed, never diffed (see [Door status](#door-status)). | L |
-| `$7ED908`.. (about `0x600` bytes, 6 areas of `0x100`) | Explored map squares, one bit each. Read every tick, counted and packed, never diffed (see [Map progress](#map-progress)). The exact range is U28. | L |
-| `$7ED870`..`$D8AF` | Item-collected bits, one per pickup location. Bit numbers are sparse, 0 to 154 for the 100 items (see ROM check), so the table is needed to say which is which. | M |
+| `$7E09DA`..`$09E0` | Game clock: frames, seconds, minutes, hours. Matches the save to the frame; 60 frames a second | verified |
+| `$7ED820`..`$D82F` | Event flags from `$D820`, boss flags one byte per area from `$D828` | verified |
+| `$7ED8B0`.. | Opened-door bits, as the save holds them. The 100% file has **84** set, one (bit 27) not a door cap in the table built for the save report | verified address |
+| `$7ECD52`.. (`0x700` bytes, 7 areas of `0x100`) | Explored map squares, one bit each. The current area's live copy is at `$7E07F7` (`0x100`). `$7ED908` holds the map station flags, not the map | verified |
+| `$7ED870`..`$D8AF` | Item-collected bits, one per pickup location (the 100% file has exactly 100 set) | verified |
 
 Item mask bits (`$09A4`): Varia `0001`, Spring Ball `0002`, Morph Ball `0004`, Screw Attack `0008`, Gravity `0020`, Hi-Jump `0100`, Space Jump `0200`, Bombs `1000`, Speed Booster `2000`, Grapple `4000`, X-Ray `8000`.
 Beam mask bits (`$09A8`): Wave `0001`, Ice `0002`, Spazer `0004`, Plasma `0008`, Charge `1000`.
@@ -643,7 +643,7 @@ What has to be settled before this design can be called complete. "Needs your ma
 
 | # | Unknown | Blocks | How to resolve |
 |---|---|---|---|
-| U1 | RetroArch command semantics on your build: `READ_CORE_RAM` vs `READ_CORE_MEMORY`, how Snes9x maps `$7E0000`, max bytes per UDP reply, whether reads and `GET_STATUS` still answer while the game is paused, and differences in Flatpak/AppImage/distro builds. | the transport, everything | 10-minute experiment (Verification step 1). Needs your machine. |
+| U1 | ~~RetroArch command semantics.~~ **Resolved** (1.22.2 Flatpak): `READ_CORE_RAM` offset is the `$7Exxxx` address minus `$7E0000`; 8 KB fits in one reply; reads and `GET_STATUS` answer while paused. | | Done. |
 | U2 | Correctness of the M-confidence addresses: clock, boss flag layout, item-bit region layout. (The boss layout is now confirmed from the ROM, see Game gates.) Also which `$0998` values occur during door transitions, pause and save screens. | event decoding | Build-time verification with a debugger on your machine (Verification 2 and 3). |
 | U3 | ~~Item-location table.~~ **Resolved (verified on your ROM):** exactly 100 item locations, the right counts and types, bit numbers sparse from 0 to 154. The table is built from the ROM plus the community data. Still to confirm in the game itself: that bit *n* in `$7ED870` is item *n*. | | Verification 3, in game. |
 | U4 | ~~Room names.~~ **Resolved:** `sm-json-data` (speedrunning and randomizer communities), keyed by ROM address, 261 rooms, CC BY 4.0, pinned to commit `90a10e7`. | | Done. |
@@ -658,7 +658,7 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U13 | ~~Success criteria for v1.~~ **Resolved:** v1 is the poller, the log, the tracker with the strict resume check, the terminal report, and names from the ROM table. Not v1: a map view, equipment events. | | Done. |
 | U14 | ~~Release scope.~~ **Resolved:** all five platforms (linux amd64/arm64, macOS arm64/amd64, windows amd64); unsigned macOS and Windows binaries; GitHub Releases; tag scheme `metroid-3-ram-tap/vX.Y.Z`. | | Done. |
 | U15 | The game clock: that `$09DA`..`$09E0` really are frames, seconds, minutes and hours; whether they tick through door transitions, the pause menu, item pickups and the Ceres sequence; how far the clock runs against wall time at 1x speed on your ROM; and the hours range. | minute events, the clock check | Watch the four fields for a few minutes in each situation, and compare against a stopwatch. Needs your machine. |
-| U16 | Game states and menu: the `$0998` values for each of normal play, door transitions, the Start menu (fade out, loaded, fade in), death, title and loading; which variable tells the map screen from the equipment screen; whether the game clock stops while the menu is open. | mode classification, menu events, when the resume check fires | Step through each situation while reading `$0998`, and note the values. Needs your machine. |
+| U16 | Game states. **Seen:** `01` title, `04` file menu, `05` file map, `06`/`07` loading, `08` play, `0C`-`0F` menu opening and open, `10`-`12` menu closing, `1F` new game setup, `28`/`2A` attract demo. `$0727` tells map from equipment. The game clock stops while the menu is open. **Open:** door transition and death values. | mode classification | Walk through doors and die while logging. |
 | U17 | Room entry: that `$079B` changes at a sensible moment in the door transition, how elevators and the Ceres and Zebes transitions behave, whether the door pointer `$078D` identifies the entry door, and whether the clock ticks during transitions. | room events | Walk through a few doors, an elevator and a boss room while logging. Needs your machine. |
 | U18 | The gate table: finishing it. The event list is enumerable from the ROM (see Game gates); what remains is tracing the three data-driven set sites, naming each event by joining with the community flag list, verifying each in a debugger, and resolving Mother Brain's bit. (**Decided:** doors are not gate events; they are a mask, see U29.) | gate events | Build step 4 (tooling and verification). |
 | U19 | ~~Gates as route checkpoints or annotations.~~ **Resolved:** the tool has no route; gates are events in the feed and a count in the report. The list itself is filled in during the build. | | Done. |
@@ -670,7 +670,7 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U25 | Detecting an in-game save: which game state or variable is set during the save sequence, if any can be read reliably. If none, the `save` event is simply absent. | `save` events (nothing else) | Save at a station while watching `$0998` and the RAM diff. Needs your machine. |
 | U26 | ~~The terminal report.~~ **Resolved:** read-only, no input, Ctrl-C to end; the action commands are `reconcile` and `new-run` (plus a read-only `status`). No `mark`, no research. | | Done. |
 | U27 | ~~How you resume.~~ **Resolved:** a RetroArch save state, either way; the in-game continue screen is not used. You have not died in your last 10 playthroughs, so the death path is not a priority. Still to observe on your machine: how a state load looks in RAM (the clock landing exactly where it was saved, no mode change). | | Observe in Verification 5. |
-| U28 | The explored-map region: the exact address, and the bit order (which bit is which column and row of each area), checked against the 1,286 existing squares. **Decided:** the packed bitmap goes on every event. | the map | Explore a few squares while diffing. Needs your machine. |
+| U28 | ~~The explored-map region.~~ **Resolved:** `$7ECD52` + area x `0x100`, live current area at `$7E07F7`; the layout matches the save for all 7 areas. | | Done. |
 | U29 | The door mask: that the opened-door bits start at `$7ED8B0` and that bit *n* is the door cap whose object parameter is *n*; the color and facing of each of the 12 door-cap object families (inferred from counts, verified in game); the one or two extra green caps; and that no persistent door lies outside the 83. **Decided:** informational, a count and packed mask on every event. | the door mask | Build-time verification in a debugger: fresh game all clear, 100% save with a plausible set, a door opened in between. |
 
 Items U1, U2, U3 (the in-game half), U6, U15, U16, U17, U18, U20, U24, U25, U27, U28 and U29 need a real emulator, done by the developer during the build. There are no open decisions. Everything else (the poller, the tracker with its resume check, the fake-emulator test harness, the terminal report) can be built and tested without either.

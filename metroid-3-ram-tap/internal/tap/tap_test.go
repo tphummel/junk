@@ -1,0 +1,161 @@
+package tap_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/tphummel/junk/metroid-3-ram-tap/internal/ramstate"
+	"github.com/tphummel/junk/metroid-3-ram-tap/internal/retroarch"
+	"github.com/tphummel/junk/metroid-3-ram-tap/internal/retroarch/fake"
+	"github.com/tphummel/junk/metroid-3-ram-tap/internal/tap"
+)
+
+type log struct{ bytes.Buffer }
+
+func (*log) Close() error { return nil }
+
+type rig struct {
+	t   *testing.T
+	emu *fake.Server
+	tap *tap.Tap
+	out log
+	got []tap.Record
+	now time.Time
+}
+
+func newRig(t *testing.T) *rig {
+	emu, err := fake.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { emu.Close() })
+	client, err := retroarch.Dial(emu.Addr(), 100*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	list, err := ramstate.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &rig{t: t, emu: emu, now: time.Date(2026, 12, 27, 15, 0, 0, 0, time.UTC)}
+	r.tap = tap.New(client, list, tap.Options{
+		Unreachable: time.Second,
+		Open:        func(string) (io.WriteCloser, error) { return &r.out, nil },
+		Notify:      func(rec tap.Record) { r.got = append(r.got, rec) },
+	})
+	return r
+}
+
+// tick polls once and returns the types of the records it wrote.
+func (r *rig) tick() []string {
+	r.t.Helper()
+	before := len(r.got)
+	r.now = r.now.Add(250 * time.Millisecond)
+	if err := r.tap.Tick(r.now); err != nil {
+		r.t.Fatal(err)
+	}
+	var types []string
+	for _, rec := range r.got[before:] {
+		types = append(types, rec.Type)
+	}
+	return types
+}
+
+func (r *rig) want(types ...string) {
+	r.t.Helper()
+	if got := r.tick(); !slices.Equal(got, types) {
+		r.t.Fatalf("records = %v, want %v", got, types)
+	}
+}
+
+func TestSession(t *testing.T) {
+	r := newRig(t)
+	r.emu.Set16(0x0998, 0x08)
+	r.want("session_start")
+	r.want()
+
+	// A change is logged once it has held for two polls, stamped when first seen.
+	r.emu.Set16(0x09C8, 5)
+	first := r.now.Add(250 * time.Millisecond)
+	r.want()
+	r.want("change")
+	c := r.got[len(r.got)-1]
+	if !c.T.Equal(first) || len(c.Changes) != 1 || c.Changes[0].Name != "maxMissiles" || c.Changes[0].New != 5 {
+		t.Fatalf("change = %+v", c)
+	}
+	r.want()
+
+	// A value that does not hold is dropped.
+	r.emu.Set16(0x09C8, 10)
+	r.want()
+	r.emu.Set16(0x09C8, 5)
+	r.want()
+
+	// Position, the clock's seconds and the map are never diffed.
+	r.emu.Set16(0x0AF6, 300)
+	r.emu.Set16(0x09DC, 30)
+	r.emu.Set(0x07F7, 0xFF)
+	r.want()
+	r.want()
+
+	r.emu.Set16(0x09DC, 0)
+	r.emu.Set16(0x09DE, 1)
+	r.want("clock")
+
+	r.emu.SetStatus(retroarch.Paused)
+	r.want("status")
+	if s := r.got[len(r.got)-1]; s.IGT == nil {
+		t.Fatal("status record has no game clock")
+	}
+	r.emu.SetStatus(retroarch.Playing)
+	r.want("status")
+
+	// The menu does not end the session, and its values are trusted.
+	r.emu.Set16(0x0998, 0x0F)
+	r.want("mode")
+
+	// Title screen values are junk and are not logged.
+	r.emu.Set16(0x0998, 0x04)
+	r.emu.Set16(0x09C4, 999)
+	r.want("mode")
+	r.want()
+
+	// Coming back is a load: the difference is logged, but no minutes are filled in.
+	r.emu.Set16(0x0998, 0x08)
+	r.emu.Set16(0x09DE, 4)
+	r.want("mode")
+	r.want("change")
+
+	r.emu.SetSilent(true)
+	seen := r.now
+	for range 3 {
+		r.want()
+	}
+	r.want("session_end")
+	end := r.got[len(r.got)-1]
+	if end.Reason != "emulator_unreachable" || !end.T.Equal(seen) {
+		t.Fatalf("session_end = %+v, want it stamped %s", end, seen)
+	}
+
+	for _, line := range bytes.Split(bytes.TrimSpace(r.out.Bytes()), []byte("\n")) {
+		if !json.Valid(line) {
+			t.Fatalf("not JSON: %s", line)
+		}
+	}
+}
+
+func TestContentUnloadedEndsTheSession(t *testing.T) {
+	r := newRig(t)
+	r.want("session_start") // attached on the title screen
+	r.want()
+	r.emu.Set16(0x0998, 0x08)
+	r.want("mode", "snapshot")
+	r.emu.SetStatus(retroarch.Contentless)
+	r.want("session_end")
+	r.want()
+}

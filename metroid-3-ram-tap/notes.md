@@ -5,3 +5,27 @@
   package placeholders under `internal/`, `build.sh`, and the CI workflow. **No tool functionality yet.**
 - The build starts on the author's workstation, where the emulator runs. Start with README.md "Build order"
   step 1 (the RetroArch spike) and step 2 (the poller against a fake RetroArch).
+
+## 2026-12-27: spike and poller
+
+Spike against RetroArch 1.22.2 (Flatpak), Snes9x core, ROM CRC32 `d63ed5f8`, on Linux.
+
+- Headless works: `video_driver`, `input_driver` and `menu_driver` set to `null`, in a throwaway config with
+  `config_save_on_exit` off. Keep an audio driver (muted, `audio_sync` on): with none the game runs about 37x fast.
+- The game can be driven from a script with `network_remote_enable` (the network gamepad, UDP port 55400):
+  `struct { int port, device, index, id; uint16 state; }`. Useful for repeatable live tests.
+- Progress values read from a loaded 100% file match the save decode exactly (clock, energy, ammo, items, beams,
+  100 item bits, 84 door bits, events, bosses).
+- `GET_STATUS` replies `GET_STATUS PLAYING super_nes,<content>,crc32=d63ed5f8`.
+- Title and attract demo RAM holds plausible but false values, as the reading rules assume.
+- Input is ignored for a few seconds while Samus appears after a load.
+- The selected file is stored in SRAM, so restore the `.srm` copy before each scripted run.
+- `QUIT` and `RESET` over the command port did not take effect; restart the process instead.
+
+Built (build order step 2): `internal/retroarch` (and a fake server for tests), `internal/ramstate` with
+`whitelist.json`, `internal/tap`, `internal/config`, and `ram-tap run`. Logs go to `data/runs/unassigned/` until
+the tracker assigns run ids. Checked live: session start and end, mode changes, pause and resume, menu screens,
+missile changes, clock minute.
+
+Not yet: crash recovery of an unfinished log, the content-CRC check, faster polling on the title screen.
+Not seen live: room changes, door transition states, death, loading a RetroArch state with different progress.

@@ -1,8 +1,8 @@
 // Command ram-tap tracks a running Super Metroid game by reading its live RAM
 // from RetroArch, and keeps an exact record of progress.
 //
-// This is the skeleton only. Every subcommand except version is a stub that
-// says so. The design is in ../../README.md.
+// So far run polls and logs, and version works. The other subcommands are stubs
+// that say so. The design is in ../../README.md.
 package main
 
 import (
@@ -26,7 +26,7 @@ type command struct {
 
 // commands lists the subcommands in the design (README.md, "Subcommands").
 var commands = []command{
-	{"run", "poll RetroArch, track the run, and show the terminal report"},
+	{"run", "poll RetroArch and log what changes (tracking and the report are not built yet)"},
 	{"status", "print the current report once, from the running instance"},
 	{"reconcile", "resolve a mismatch by adopting the game's state (--accept-game --reason ...)"},
 	{"new-run", "archive the current run and start a new one"},
@@ -54,6 +54,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version", "-version", "--version":
 		fmt.Fprintln(stdout, versionLine())
 		return 0
+	case "run":
+		return runTap(args[1:], stdout, stderr)
 	default:
 		for _, c := range commands {
 			if c.name == name {

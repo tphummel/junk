@@ -1,0 +1,296 @@
+// Package tap turns successive reads into the append-only JSONL log: session
+// bounds, debounced diffs, mode and pause changes, clock minutes and snapshots.
+package tap
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"time"
+
+	"github.com/tphummel/junk/metroid-3-ram-tap/internal/ramstate"
+	"github.com/tphummel/junk/metroid-3-ram-tap/internal/retroarch"
+)
+
+// Emulator is what the tap needs from RetroArch.
+type Emulator interface {
+	ramstate.Reader
+	Status() (retroarch.Status, error)
+}
+
+// Options tune the tap.
+type Options struct {
+	Version       string
+	Unreachable   time.Duration // silence that ends a session
+	SnapshotEvery time.Duration
+	// Open starts the log for a new session.
+	Open func(sessionID string) (io.WriteCloser, error)
+	// Notify, if set, sees every record after it is written.
+	Notify func(Record)
+}
+
+// Record is one line of the log.
+type Record struct {
+	Type       string            `json:"type"`
+	T          time.Time         `json:"t"`
+	IGT        *[3]int           `json:"igt,omitempty"` // hours, minutes, seconds
+	Frames     int               `json:"frames,omitempty"`
+	Mode       ramstate.Mode     `json:"mode,omitempty"`
+	GameState  *int              `json:"gameState,omitempty"`
+	Status     string            `json:"status,omitempty"`
+	SessionID  string            `json:"sessionId,omitempty"`
+	Reason     string            `json:"reason,omitempty"`
+	DetectedAt *time.Time        `json:"detectedAt,omitempty"`
+	Tool       *Tool             `json:"tool,omitempty"`
+	RetroArch  *retroarch.Status `json:"retroarch,omitempty"`
+	Changes    []Change          `json:"changes,omitempty"`
+	Snapshot   map[string]any    `json:"snapshot,omitempty"`
+	Polls      int               `json:"polls,omitempty"`
+	Missed     int               `json:"missed,omitempty"`
+}
+
+// Tool identifies the code and address table that wrote a log.
+type Tool struct {
+	Version   string `json:"version"`
+	Whitelist string `json:"whitelist"`
+}
+
+// Change is one field that held a new value for two polls.
+type Change struct {
+	Addr int    `json:"addr"`
+	Name string `json:"name"`
+	Old  any    `json:"old"`
+	New  any    `json:"new"`
+}
+
+type pending struct {
+	value []byte
+	at    time.Time
+	clock ramstate.Clock
+}
+
+// Tap holds the state of the current session.
+type Tap struct {
+	emu  Emulator
+	list *ramstate.Whitelist
+	opts Options
+
+	log          io.WriteCloser
+	status       string
+	mode         ramstate.Mode
+	base         ramstate.Sample // accepted values; nil until the first trusted read
+	pending      map[string]pending
+	clock        ramstate.Clock
+	haveClock    bool
+	minuteSeen   int
+	lastSeen     time.Time
+	lastSnapshot time.Time
+	polls        int
+	missed       int
+}
+
+// New makes a tap. No session starts until the game first answers.
+func New(emu Emulator, list *ramstate.Whitelist, opts Options) *Tap {
+	return &Tap{emu: emu, list: list, opts: opts}
+}
+
+// Tick polls once. Silence from the emulator is not an error; a failed log write is.
+func (t *Tap) Tick(now time.Time) error {
+	status, err := t.emu.Status()
+	if err != nil {
+		return t.miss(now)
+	}
+	if status.State == retroarch.Contentless {
+		return t.End(now, "content_unloaded")
+	}
+	sample, err := t.list.Read(t.emu)
+	if err != nil {
+		return t.miss(now)
+	}
+	state := sample.Number("gameState")
+	mode := ramstate.ModeOf(state)
+
+	if t.log == nil {
+		return t.start(now, status, sample, state, mode)
+	}
+	t.polls++
+	t.lastSeen = now
+
+	if status.State != t.status {
+		t.status = status.State
+		if err := t.write(t.stamp(Record{Type: "status", T: now, Status: status.State})); err != nil {
+			return err
+		}
+	}
+	if mode.Trusted() {
+		t.clock, t.haveClock = sample.Clock(), true
+	}
+	if mode != t.mode {
+		previous := t.mode
+		t.mode = mode
+		if err := t.write(t.stamp(Record{Type: "mode", T: now, Mode: mode, GameState: &state})); err != nil {
+			return err
+		}
+		if !mode.Trusted() {
+			t.pending = nil
+		} else if !previous.Trusted() {
+			t.haveMinute(sample.Clock()) // a load: do not fill in minutes across it
+		}
+	}
+	if !mode.Trusted() {
+		return nil
+	}
+	if t.base == nil {
+		return t.snapshot(now, sample)
+	}
+	if err := t.minutes(now, sample.Clock()); err != nil {
+		return err
+	}
+	if err := t.diff(now, sample); err != nil {
+		return err
+	}
+	if t.opts.SnapshotEvery > 0 && now.Sub(t.lastSnapshot) >= t.opts.SnapshotEvery {
+		return t.snapshot(now, sample)
+	}
+	return nil
+}
+
+// End closes the current session, if there is one.
+func (t *Tap) End(now time.Time, reason string) error {
+	if t.log == nil {
+		return nil
+	}
+	r := t.stamp(Record{Type: "session_end", T: now, Reason: reason, Polls: t.polls, Missed: t.missed})
+	if reason == "emulator_unreachable" {
+		detected := now
+		r.T, r.DetectedAt = t.lastSeen, &detected
+	}
+	if t.base != nil {
+		r.Snapshot = t.values(t.base)
+	}
+	err := t.write(r)
+	if closeErr := t.log.Close(); err == nil {
+		err = closeErr
+	}
+	t.log, t.base, t.pending, t.haveClock = nil, nil, nil, false
+	return err
+}
+
+func (t *Tap) miss(now time.Time) error {
+	if t.log == nil {
+		return nil
+	}
+	t.missed++
+	if now.Sub(t.lastSeen) >= t.opts.Unreachable {
+		return t.End(now, "emulator_unreachable")
+	}
+	return nil
+}
+
+func (t *Tap) start(now time.Time, status retroarch.Status, sample ramstate.Sample, state int, mode ramstate.Mode) error {
+	id := now.UTC().Format("20060102T150405Z")
+	log, err := t.opts.Open(id)
+	if err != nil {
+		return err
+	}
+	t.log, t.status, t.mode, t.lastSeen = log, status.State, mode, now
+	t.polls, t.missed, t.base, t.pending, t.haveClock = 1, 0, nil, nil, false
+	r := Record{Type: "session_start", T: now, SessionID: id, Reason: "attach", Mode: mode, GameState: &state,
+		Tool: &Tool{t.opts.Version, t.list.Hash}, RetroArch: &status}
+	if mode.Trusted() {
+		t.clock, t.haveClock = sample.Clock(), true
+		t.base, t.lastSnapshot = sample, now
+		t.haveMinute(t.clock)
+		r.Snapshot = t.values(sample)
+	}
+	return t.write(t.stamp(r))
+}
+
+func (t *Tap) snapshot(now time.Time, sample ramstate.Sample) error {
+	// A periodic snapshot records accepted values, so a change still being debounced is logged later.
+	if t.base == nil {
+		t.base = sample
+		t.haveMinute(sample.Clock())
+	}
+	t.lastSnapshot = now
+	return t.write(t.stamp(Record{Type: "snapshot", T: now, Snapshot: t.values(t.base)}))
+}
+
+// haveMinute restarts minute counting from c.
+func (t *Tap) haveMinute(c ramstate.Clock) { t.minuteSeen = c.TotalMinutes() }
+
+// minutes writes one clock record for each in-game minute reached.
+func (t *Tap) minutes(now time.Time, c ramstate.Clock) error {
+	from, to := t.minuteSeen, c.TotalMinutes()
+	t.minuteSeen = to
+	// A jump of more than a few minutes is a load, not missed polls.
+	if to <= from || to-from > 5 {
+		return nil
+	}
+	for m := from + 1; m <= to; m++ {
+		if err := t.write(Record{Type: "clock", T: now, IGT: &[3]int{m / 60, m % 60, 0}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// diff logs each value that has now held for two polls, stamped when first seen.
+func (t *Tap) diff(now time.Time, sample ramstate.Sample) error {
+	next := map[string]pending{}
+	var changes []Change
+	var first pending
+	for _, f := range t.list.Fields {
+		v := sample[f.Name]
+		if !f.Diffed() || bytes.Equal(v, t.base[f.Name]) {
+			continue
+		}
+		p, ok := t.pending[f.Name]
+		if !ok || !bytes.Equal(p.value, v) {
+			next[f.Name] = pending{v, now, sample.Clock()}
+			continue
+		}
+		changes = append(changes, Change{f.Offset, f.Name, t.base.Value(f), sample.Value(f)})
+		t.base[f.Name] = v
+		if first.at.IsZero() || p.at.Before(first.at) {
+			first = p
+		}
+	}
+	t.pending = next
+	if len(changes) == 0 {
+		return nil
+	}
+	c := first.clock
+	return t.write(Record{Type: "change", T: first.at, IGT: &[3]int{c.Hours, c.Minutes, c.Seconds}, Frames: c.Frames, Changes: changes})
+}
+
+// stamp adds the game clock as of the last trusted read.
+func (t *Tap) stamp(r Record) Record {
+	if t.haveClock {
+		r.IGT, r.Frames = &[3]int{t.clock.Hours, t.clock.Minutes, t.clock.Seconds}, t.clock.Frames
+	}
+	return r
+}
+
+func (t *Tap) values(s ramstate.Sample) map[string]any {
+	out := map[string]any{}
+	for _, f := range t.list.Fields {
+		out[f.Name] = s.Value(f)
+	}
+	return out
+}
+
+// write appends one line. The log is not buffered, so a crash loses nothing.
+func (t *Tap) write(r Record) error {
+	line, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if _, err := t.log.Write(append(line, '\n')); err != nil {
+		return err
+	}
+	if t.opts.Notify != nil {
+		t.opts.Notify(r)
+	}
+	return nil
+}

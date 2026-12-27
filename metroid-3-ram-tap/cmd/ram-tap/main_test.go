@@ -57,7 +57,7 @@ func TestUnknownCommandIsAUsageError(t *testing.T) {
 
 func TestStubbedCommandsSayTheyAreNotImplemented(t *testing.T) {
 	for _, c := range commands {
-		if c.name == "version" {
+		if c.name == "version" || c.name == "run" {
 			continue
 		}
 		code, _, errOut := runArgs(c.name)
