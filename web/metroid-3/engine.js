@@ -745,6 +745,34 @@ export function notesReport(game, now = Date.now()) {
   };
 }
 
+/**
+ * Repair a stored game in place so one bad value can never stop the app from loading: drop
+ * timestamps that are not real times, make sure the collections exist, and apply one-time
+ * migrations (schema `v`). Safe to run on every load.
+ * @param {any} g
+ */
+export function migrateGame(g) {
+  if (!g || !Array.isArray(g.steps)) return;
+  /** @param {unknown} v @returns {number | null} */
+  const time = (v) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 8.64e15 ? v : null);
+  g.steps = g.steps.filter((s) => s && typeof s === "object" && typeof s.checkpoint === "string");
+  g.events = (Array.isArray(g.events) ? g.events : []).filter(
+    (e) => e && time(e.ts) != null && (e.kind === "start" || e.kind === "stop"),
+  );
+  g.entries = (Array.isArray(g.entries) ? g.entries : []).filter((e) => e && time(e.ts) != null);
+  if (!g.meta || typeof g.meta !== "object") g.meta = defaultMeta();
+  const legacy = !(g.v >= 2);
+  for (const st of g.steps) {
+    st.ts = time(st.ts);
+    st.igt = parseIgt(st.igt);
+    // Ceres Escape has no game time (its countdown reading goes in the log). One-time clean-up of
+    // values saved before that rule; never again, so nothing typed later is thrown away.
+    if (legacy && classify(st.checkpoint).cat === "milestone") st.igt = null;
+  }
+  g.v = 2;
+  renumber(g);
+}
+
 /** Active play time from session events. @param {State} state */
 export function fmtPlay(state) {
   return state.sessions.length ? fmtDuration(state.playMs) : "—";

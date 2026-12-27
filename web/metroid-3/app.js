@@ -26,12 +26,12 @@ import {
   fmtIgt,
   parseIgt,
   isDone,
+  migrateGame,
   moveStep,
   newGame,
   pace,
   parseImport,
   removeStep,
-  renumber,
   setDone,
   slug,
   toInputValue,
@@ -89,15 +89,28 @@ async function save(game) {
 }
 
 /**
- * Apply an edit with undo, save, and re-render.
+* Apply an edit with undo, save, and re-render. Resolves to false (after telling the user) if the save failed.
  * @param {Game} game @param {(g: Game) => void} fn
+ * @returns {Promise<boolean>}
  */
 async function mutate(game, fn) {
-  undoStack.push({ id: game.id, snapshot: cloneGame(game) });
+  const entry = { id: game.id, snapshot: cloneGame(game) };
+  undoStack.push(entry);
   if (undoStack.length > 30) undoStack.shift();
-  fn(game);
-  await save(game);
+  try {
+    fn(game);
+    await save(game);
+  } catch (err) {
+    // The edit did not save: put the game back as it was and say so, rather than leaving the
+    // screen and the stored data out of step.
+    games.set(game.id, entry.snapshot);
+    undoStack = undoStack.filter((u) => u !== entry);
+    toast(`Could not save: ${/** @type {Error} */ (err)?.message ?? err}. Nothing was changed.`);
+    render();
+    return false;
+  }
   render();
+  return true;
 }
 
 async function undo() {
@@ -149,6 +162,33 @@ const gameUrl = (id, view = "") => `#/g/${encodeURIComponent(id)}${view ? "/" + 
 // Rendering
 
 function render() {
+  try {
+    renderView();
+  } catch (err) {
+    console.error(err);
+    showFailure("This screen could not be drawn", err);
+  }
+}
+
+/**
+ * A recoverable failure screen: says what went wrong, keeps the stored games out of harm's way,
+ * and offers a raw export that does not depend on any drawing code.
+ * @param {string} title @param {unknown} err
+ */
+function showFailure(title, err) {
+  window.__m3booted = true;
+  const n = games.size;
+  app.innerHTML = `<div class="notice"><b>${esc(title)}.</b>
+    <p>${esc(/** @type {any} */ (err)?.message ?? err)}</p>
+    <p>Your ${n ? `${n} game${n === 1 ? " is" : "s are"}` : "games are"} stored in this browser and have <b>not</b> been deleted or changed.</p>
+    <div class="toolbar">
+      <button type="button" class="primary" data-action="reload">Reload</button>
+      ${n ? '<button type="button" data-action="export-raw">Download my data (raw)</button>' : ""}
+      <button type="button" data-action="clear-cache">Clear app cache and reload</button>
+    </div></div>`;
+}
+
+function renderView() {
   const { view } = parseHash();
   const game = current();
   document.body.classList.toggle("is-publish", view === "share" && Boolean(game));
@@ -305,7 +345,7 @@ function renderDash(game, state) {
         }
         <div class="actions">
           <button type="button" class="primary" data-action="done" data-id="${esc(cur.id)}">✔ Done</button>
-          <button type="button" data-action="edit-step" data-id="${esc(cur.id)}">✎ Done with note</button>
+          <button type="button" data-action="edit-step" data-complete="1" data-id="${esc(cur.id)}">✎ Done with note</button>
           <button type="button" data-action="feedback" data-id="${esc(cur.id)}">⚑ Feedback${cur.feedback ? " ✓" : ""}</button>
           ${undoBtn}
         </div>
@@ -516,12 +556,16 @@ function openDialog(html) {
 const val = (fd, k) => String(fd.get(k) ?? "").trim();
 
 /** @param {Game} game @param {string | null} id step id, or null to add */
-async function stepDialog(game, id) {
+async function stepDialog(game, id, opts = {}) {
   const existing = id ? game.steps.find((s) => s.id === id) : null;
+  // "Done with note" on a step that is not done yet: the timestamp starts at now, so saving completes it.
+  const completing = Boolean(opts.complete && existing && existing.ts == null);
+  // Ceres Escape has no game time: its countdown reading is a note in the log.
+  const showIgt = classify(existing?.checkpoint ?? "").cat !== "milestone";
   const s = existing ?? { checkpoint: "", area: null, seq: null, room: null, note: null, ts: Date.now(), igt: null, log: null, feedback: null };
   const areaOpts = ["", ...ALL_AREAS].map((a) => `<option value="${esc(a)}"${(s.area ?? "") === a ? " selected" : ""}>${a || "—"}</option>`).join("");
   const fd = await openDialog(`<form method="dialog">
-    <h2>${existing ? `Step ${existing.step}` : "Log an unplanned pickup"}</h2>
+    <h2>${existing ? (completing ? `Done with note: step ${existing.step}` : `Step ${existing.step}`) : "Log an unplanned pickup"}</h2>
     <label class="field">Checkpoint
       <input name="checkpoint" list="cp-list" required value="${esc(s.checkpoint)}" placeholder="Missile, Item: Spazer, Boss Clear: Kraid, Save: …" autocomplete="off">
       <datalist id="cp-list">${CHECKPOINT_CHOICES.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
@@ -531,12 +575,17 @@ async function stepDialog(game, id) {
     </div>
     <label class="field">Room<input name="room" value="${esc(s.room ?? "")}"></label>
     <div class="field-row">
-      <label class="field">Timestamp<input name="ts" type="datetime-local" step="1" value="${toInputValue(s.ts)}"></label>
-      <label class="field">IGT (total minutes)<input name="igt" type="number" min="0" step="1" inputmode="numeric" value="${s.igt ?? ""}" placeholder="52"></label>
+      <label class="field">Timestamp<input name="ts" type="datetime-local" step="1" value="${toInputValue(completing ? Date.now() : s.ts)}"></label>
+      ${
+        showIgt
+          ? `<label class="field">IGT (total minutes)<input name="igt" type="number" min="0" step="1" inputmode="numeric" value="${s.igt ?? opts.igt ?? ""}" placeholder="52"></label>`
+          : ""
+      }
     </div>
     <div class="toolbar"><button type="button" class="small" data-now>Set to now</button><button type="button" class="small" data-clear-ts>Not done yet</button></div>
+    ${existing && existing.ts == null && !completing ? `<p class="hint">This step is not done yet. Leave the timestamp blank to keep it that way, or press “Set to now” to mark it done.</p>` : ""}
     <label class="field">Route note (where it is, how to get it)<textarea name="note">${esc(s.note ?? "")}</textarea></label>
-    <label class="field">My log (what happened; Ceres Escape: countdown timer reading)<textarea name="log">${esc(s.log ?? "")}</textarea></label>
+    <label class="field">My log (what happened; Ceres Escape: countdown timer reading)<textarea name="log">${esc(s.log ?? opts.log ?? "")}</textarea></label>
     <label class="field">⚑ Route feedback (what should change in the checklist)<textarea name="feedback">${esc(s.feedback ?? "")}</textarea></label>
     ${
       existing
@@ -559,15 +608,22 @@ async function stepDialog(game, id) {
   const fields = {
     checkpoint: val(fd, "checkpoint"),
     area: val(fd, "area") || null,
-    seq: val(fd, "seq") ? Number(val(fd, "seq")) : null,
+    seq: Number.isFinite(Number(val(fd, "seq"))) && val(fd, "seq") ? Number(val(fd, "seq")) : null,
     room: val(fd, "room") || null,
     ts: fromInputValue(val(fd, "ts")),
-    igt: parseIgt(val(fd, "igt")),
+    igt: showIgt ? parseIgt(val(fd, "igt")) : (existing?.igt ?? null),
     note: val(fd, "note") || null,
     log: val(fd, "log") || null,
     feedback: val(fd, "feedback") || null,
   };
-  if (existing) return mutate(game, (g) => Object.assign(/** @type {any} */ (g.steps.find((x) => x.id === existing.id)), fields));
+  if (existing) {
+    // Completing a step with no session running starts one, like the Done button does.
+    const autoStart = completing && fields.ts != null && !deriveState(game).playing;
+    return mutate(game, (g) => {
+      Object.assign(/** @type {any} */ (g.steps.find((x) => x.id === existing.id)), fields);
+      if (autoStart) g.events = [...(g.events ?? []), { id: uid(), ts: /** @type {number} */ (fields.ts), kind: "start" }];
+    });
+  }
   return mutate(game, (g) => void addStep(g, fields, /** @type {any} */ (val(fd, "where") || "afterLast")));
 }
 
@@ -585,8 +641,9 @@ async function feedbackDialog(game, id) {
     </div></form>`);
   if (!fd) return;
   const text = val(fd, "feedback") || null;
-  await mutate(game, (g) => void (/** @type {any} */ (g.steps.find((x) => x.id === id)).feedback = text));
-  toast(text ? "Feedback saved" : "Feedback cleared");
+  if (await mutate(game, (g) => void (/** @type {any} */ (g.steps.find((x) => x.id === id)).feedback = text))) {
+    toast(text ? "Feedback saved" : "Feedback cleared");
+  }
 }
 
 /** @param {Game} game @param {string | null} id */
@@ -826,7 +883,7 @@ document.addEventListener("click", async (ev) => {
         const timer = /** @type {HTMLInputElement | null} */ (document.getElementById("nav-log"))?.value.trim();
         const now = Date.now();
         const autoStart = !deriveState(game).playing;
-        await mutate(game, (g) => {
+        const saved = await mutate(game, (g) => {
           // Logging a step with no session running means you are playing: start one.
           if (autoStart) g.events = [...(g.events ?? []), { id: uid(), ts: now, kind: "start" }];
           setDone(g, id, now);
@@ -834,11 +891,29 @@ document.addEventListener("click", async (ev) => {
           if (igt != null) st.igt = igt;
           if (timer) st.log = `Countdown timer: ${timer}`;
         });
-        toast(autoStart ? "Logged. Session started." : "Logged");
+        if (saved) toast(autoStart ? "Logged. Session started." : "Logged");
       }
       break;
     case "edit-step":
-      if (game && id) await stepDialog(game, id);
+      if (game && id) {
+        const complete = el.dataset.complete === "1";
+        // Whatever was typed in the Nav boxes (the Ceres countdown, an in-game time) carries into the dialog.
+        const navLog = complete ? /** @type {HTMLInputElement | null} */ (document.getElementById("nav-log"))?.value.trim() : "";
+        const navIgt = complete ? parseIgt(/** @type {HTMLInputElement | null} */ (document.getElementById("nav-igt"))?.value) : null;
+        await stepDialog(game, id, { complete, log: navLog ? `Countdown timer: ${navLog}` : null, igt: navIgt });
+      }
+      break;
+    case "reload":
+      location.reload();
+      break;
+    case "export-raw":
+      // Raw and unformatted on purpose: this works even if the drawing code is what failed.
+      download("metroid-3-raw-backup.json", JSON.stringify({ format: "metroid-3-raw", exportedAt: new Date().toISOString(), games: [...games.values()] }, null, 2));
+      break;
+    case "clear-cache":
+      // App files only (service worker and its cache). Your games are in IndexedDB and are not touched.
+      await clearAppCache();
+      location.reload();
       break;
     case "add-step":
       if (game) await stepDialog(game, null);
@@ -855,8 +930,9 @@ document.addEventListener("click", async (ev) => {
     case "session-toggle":
       if (game) {
         const playing = Boolean(deriveState(game).playing);
-        await mutate(game, (g) => void (g.events = [...(g.events ?? []), { id: uid(), ts: Date.now(), kind: playing ? "stop" : "start" }]));
-        toast(playing ? "Session stopped" : "Session started");
+        if (await mutate(game, (g) => void (g.events = [...(g.events ?? []), { id: uid(), ts: Date.now(), kind: playing ? "stop" : "start" }]))) {
+          toast(playing ? "Session stopped" : "Session started");
+        }
       }
       break;
     case "feedback":
@@ -881,8 +957,9 @@ document.addEventListener("click", async (ev) => {
         if (!gapText || !(gap > 0)) break;
         if ((game.events ?? []).length && !confirm("This replaces your existing start/stop events. Continue?")) break;
         const evs = inferSessions(game, gap * 60000);
-        await mutate(game, (g) => void (g.events = evs));
-        toast(`Created ${evs.length / 2} session${evs.length === 2 ? "" : "s"}`);
+        if (await mutate(game, (g) => void (g.events = evs))) {
+          toast(`Created ${evs.length / 2} session${evs.length === 2 ? "" : "s"}`);
+        }
       }
       break;
     case "print":
@@ -977,25 +1054,46 @@ setInterval(() => {
 // ---------------------------------------------------------------------------------------------
 // Boot
 
+/** Remove the service worker and its cached app files. Never touches IndexedDB. */
+async function clearAppCache() {
+  try {
+    const regs = (await navigator.serviceWorker?.getRegistrations?.()) ?? [];
+    await Promise.all(regs.map((r) => r.unregister()));
+    const keys = (await globalThis.caches?.keys?.()) ?? [];
+    await Promise.all(keys.map((k) => caches.delete(k)));
+  } catch {
+    /* nothing to clear, or not allowed: carry on and reload */
+  }
+}
+
+/** Fail with a clear message instead of waiting forever on a storage call that never answers. */
+function withTimeout(promise, ms, what) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${what} did not respond within ${ms / 1000} seconds`)), ms);
+    promise.then(
+      (v) => (clearTimeout(t), resolve(v)),
+      (e) => (clearTimeout(t), reject(e)),
+    );
+  });
+}
+
 async function boot() {
-  store = await openStore();
-  for (const g of await store.all()) {
-    // Repair anything odd (older exports, hand edits) without losing data.
+  store = await withTimeout(openStore(), 8000, "Browser storage");
+  for (const g of await withTimeout(store.all(), 8000, "Reading your games")) {
+    // Repair anything odd (older versions, hand edits) so one bad value can never stop the app loading.
     if (!Array.isArray(g.steps)) continue;
-    renumber(g);
-    g.events ??= [];
-    for (const st of g.steps) {
-      st.igt = classify(st.checkpoint).cat === "milestone" ? null : parseIgt(st.igt);
-    }
+    migrateGame(g);
     games.set(g.id, g);
   }
   lastBackup = (await store.getMeta("lastBackup")) ?? null;
   changesSinceBackup = (await store.getMeta("changesSinceBackup")) ?? 0;
   render();
+  window.__m3booted = true;
   persistence = await requestPersistence();
   if (!parseHash().game) render();
 }
 
 boot().catch((err) => {
-  app.innerHTML = `<div class="notice"><b>Metroid 3 could not start.</b> ${esc(err?.message ?? err)}</div>`;
+  console.error(err);
+  showFailure("Metroid 3 could not start", err);
 });

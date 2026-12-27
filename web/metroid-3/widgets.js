@@ -22,6 +22,12 @@ import {
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+/** An ISO timestamp, or "" for a value that is not a real time (toISOString would throw). @param {number} ts */
+const isoOrEmpty = (ts) => {
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+};
+
 /** @param {number} n @param {number} total */
 const pct = (n, total) => (total ? Math.min(100, Math.round((n / total) * 100)) : 0);
 
@@ -181,7 +187,7 @@ export function historyHtml(items, now) {
       const { cat } = classify(s.checkpoint);
       return `<li class="c-${cat}"><span class="m3-n">${s.step}</span>
         <div><b>${esc(s.checkpoint)}</b>${where(s) ? `<small>${esc(where(s))}</small>` : ""}</div>
-        <time datetime="${new Date(/** @type {number} */ (s.ts)).toISOString()}">${esc(fmtAgo(/** @type {number} */ (s.ts), now))}${gapMs != null ? `<small>+${esc(fmtDuration(gapMs))}</small>` : fresh ? `<small>new session</small>` : ""}</time></li>`;
+        <time datetime="${isoOrEmpty(/** @type {number} */ (s.ts))}">${esc(fmtAgo(/** @type {number} */ (s.ts), now))}${gapMs != null ? `<small>+${esc(fmtDuration(gapMs))}</small>` : fresh ? `<small>new session</small>` : ""}</time></li>`;
     })
     .join("")}</ol>`;
 }
