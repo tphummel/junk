@@ -3,6 +3,7 @@ package tap_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"slices"
 	"testing"
@@ -19,12 +20,13 @@ type log struct{ bytes.Buffer }
 func (*log) Close() error { return nil }
 
 type rig struct {
-	t   *testing.T
-	emu *fake.Server
-	tap *tap.Tap
-	out log
-	got []tap.Record
-	now time.Time
+	t     *testing.T
+	emu   *fake.Server
+	tap   *tap.Tap
+	out   log
+	got   []tap.Record
+	now   time.Time
+	dumps int
 }
 
 func newRig(t *testing.T) *rig {
@@ -47,6 +49,10 @@ func newRig(t *testing.T) *rig {
 		Unreachable: time.Second,
 		Open:        func(string) (io.WriteCloser, error) { return &r.out, nil },
 		Notify:      func(rec tap.Record) { r.got = append(r.got, rec) },
+		FullRAM: func(_ string, n int) (string, error) {
+			r.dumps = n
+			return fmt.Sprint(n), nil
+		},
 	})
 	return r
 }
@@ -187,12 +193,37 @@ func TestStateRoomAndClockJumps(t *testing.T) {
 	r.want()
 }
 
+func TestEscapeAndSignedPosition(t *testing.T) {
+	r := newRig(t)
+	r.emu.Set16(0x0998, 0x08)
+	r.emu.Set16(0x0AF6, 65521)
+	r.want("session_start")
+	if at := r.got[0].At; at.X != -15 {
+		t.Fatalf("x = %d, want -15", at.X)
+	}
+	r.emu.Set16(0x0943, 0x8006)
+	r.emu.Set(0x0945, 0x33, 0x35, 0x00) // binary-coded decimal: 0:35.33
+	r.want()
+	r.emu.Set16(0x0998, 0x20)
+	r.want("mode", "escape")
+	got := r.got[len(r.got)-1]
+	if got.Outcome != "escaped" || got.Timer != "0:35.33" {
+		t.Fatalf("escape = %+v", got)
+	}
+	r.emu.Set16(0x0998, 0x21)
+	r.want("state")
+}
+
 func TestContentUnloadedEndsTheSession(t *testing.T) {
 	r := newRig(t)
 	r.want("session_start") // attached on the title screen
 	r.want()
 	r.emu.Set16(0x0998, 0x08)
 	r.want("mode", "snapshot")
+	// One full read serves every record of a tick.
+	if a, b := r.got[len(r.got)-2], r.got[len(r.got)-1]; a.RAM == "" || a.RAM != b.RAM || r.dumps != 2 {
+		t.Fatalf("ram refs %q and %q after %d reads", a.RAM, b.RAM, r.dumps)
+	}
 	r.emu.SetStatus(retroarch.Contentless)
 	r.want("session_end")
 	r.want()

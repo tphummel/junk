@@ -37,6 +37,11 @@ func TestClient(t *testing.T) {
 	if st, err = c.Status(); err != nil || st.State != retroarch.Paused {
 		t.Fatalf("after toggle: %+v, %v", st, err)
 	}
+	s.Set(0x1FFFF, 0xAB)
+	all, err := c.ReadAll()
+	if err != nil || len(all) != retroarch.RAMSize || all[0x1FFFF] != 0xAB || all[0x0998] != 8 {
+		t.Fatalf("ReadAll: %d bytes, %v", len(all), err)
+	}
 	s.SetSilent(true)
 	if _, err := c.ReadRAM(0, 1); err == nil {
 		t.Fatal("want an error when nothing answers")

@@ -150,6 +150,18 @@ func (s Sample) Value(f Field) any {
 	return s.Number(f.Name)
 }
 
+// Signed is a two-byte field as a signed number. Positions go negative at screen edges.
+func (s Sample) Signed(name string) int { return int(int16(s.Number(name))) }
+
+// Countdown is the escape timer, "M:SS.CC", or "" when none has been started. The
+// game keeps it in binary-coded decimal and freezes it when Samus gets out.
+func (s Sample) Countdown() string {
+	if s.Number("timerStatus") == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%x:%02x.%02x", s.Number("timerMinutes"), s.Number("timerSeconds"), s.Number("timerCentis"))
+}
+
 // Clock is the in-game time.
 type Clock struct{ Hours, Minutes, Seconds, Frames int }
 

@@ -40,6 +40,10 @@ func Dial(addr string, timeout time.Duration) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Room for the replies to a full read, which arrive together. Best effort.
+	if udp, ok := conn.(*net.UDPConn); ok {
+		_ = udp.SetReadBuffer(4 << 20)
+	}
 	return &Client{conn: conn, timeout: timeout, buf: make([]byte, 65536)}, nil
 }
 
@@ -72,6 +76,52 @@ func (c *Client) ReadRAM(offset, n int) ([]byte, error) {
 		return true, nil
 	})
 	return data, err
+}
+
+// RAMSize is the size of the console's work RAM.
+const RAMSize = 0x20000
+
+// ReadAll reads the whole of work RAM. The requests are sent together, so that
+// RetroArch answers them within a frame or so instead of one per frame.
+func (c *Client) ReadAll() ([]byte, error) {
+	const chunk = 8192
+	out := make([]byte, RAMSize)
+	missing := map[int]bool{}
+	for at := 0; at < RAMSize; at += chunk {
+		missing[at] = true
+	}
+	for attempt := 0; attempt < 2 && len(missing) > 0; attempt++ {
+		for at := range missing {
+			if _, err := fmt.Fprintf(c.conn, "READ_CORE_RAM %x %d", at, chunk); err != nil {
+				return nil, err
+			}
+		}
+		if err := c.conn.SetReadDeadline(time.Now().Add(c.timeout)); err != nil {
+			return nil, err
+		}
+		for len(missing) > 0 {
+			n, err := c.conn.Read(c.buf)
+			if err != nil {
+				break
+			}
+			f := strings.Fields(string(c.buf[:n]))
+			if len(f) != chunk+2 || f[0] != "READ_CORE_RAM" {
+				continue
+			}
+			at, err := strconv.ParseUint(f[1], 16, 32)
+			if err != nil || !missing[int(at)] {
+				continue
+			}
+			if _, err := hex.Decode(out[at:], []byte(strings.Join(f[2:], ""))); err != nil {
+				continue
+			}
+			delete(missing, int(at))
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("no reply from RetroArch for %d blocks of work RAM", len(missing))
+	}
+	return out, nil
 }
 
 // Status asks whether content is running.

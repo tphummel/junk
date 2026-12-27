@@ -115,6 +115,7 @@ Work RAM offset equals the `$7Exxxx` address minus `$7E0000`. Confidence: **H** 
 | `$7E09A2` / `$09A4` | Items equipped / collected (bitmask) | H |
 | `$7E09A6` / `$09A8` | Beams equipped / collected (bitmask) | H |
 | `$7E0AF6` / `$0AFA` | Samus X / Y position in the room | H |
+| `$7E0943`, `$0945`..`$0947` | Escape countdown: status (`0` when none), then hundredths, seconds, minutes in binary-coded decimal. Freezes when Samus gets out | verified |
 | `$7E09DA`..`$09E0` | Game clock: frames, seconds, minutes, hours. Matches the save to the frame; 60 frames a second | verified |
 | `$7ED820`..`$D82F` | Event flags from `$D820`, boss flags one byte per area from `$D828` | verified |
 | `$7ED8B0`.. | Opened-door bits, as the save holds them. The 100% file has **84** set, one (bit 27) not a door cap in the table built for the save report | verified address |
@@ -152,6 +153,20 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 - **Poll four times a second** (every 250 ms). A tick is a handful of small block reads over localhost, well under a few milliseconds. A pickup is timestamped to within a quarter second and reaches the display within a quarter second. Only changes are written. The interval is configurable. While the mode is `title` (the moment a game is being loaded) the poller can speed up, since that is when the resume check must fire.
 - Reading several blocks takes a few milliseconds, so a read can straddle a game frame and see two blocks from slightly different moments. The debounce rule absorbs this; at 4/s it is rare and harmless.
 - Do not use "the room at poll time" to say where an item was found. A one-second poll credits the next room if the player leaves quickly. Use the item's own bit index (see tables).
+
+## Escape countdowns
+
+Ceres gives one minute, Zebes three. The countdown is only in work RAM, not the save file. When it ends, an `escape`
+record carries the time left and whether Samus got out: state `20` (Ceres blowing up) or `26` (leaving Zebes, not yet
+verified) is `escaped`, and state `23` is `expired`. Every state change while a countdown is set also carries `timer`.
+
+## Full RAM capture
+
+Off by default. `run --full-ram` or `RAMTAP_FULL_RAM=true` saves all 128 KB of work RAM, gzipped (about 14 KB early
+in the game), for every record written, clock minutes included. Each record names its file in `ram`, under
+`ramtap-<sessionId>.ram/` beside the log. The read is made as the record is written, so for a `change` it is a poll
+later than `t`. It is work RAM only: not save RAM or video memory. A read takes about a frame and is not frozen to
+one frame.
 
 ## Capture sessions
 

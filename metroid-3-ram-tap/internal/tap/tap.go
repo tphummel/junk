@@ -27,6 +27,10 @@ type Options struct {
 	SnapshotEvery time.Duration
 	// Open starts the log for a new session.
 	Open func(sessionID string) (io.WriteCloser, error)
+	// FullRAM, if set, saves the whole of work RAM and returns where. It is called at
+	// most once a tick, for the records that tick writes. It returns "" and no error
+	// when the emulator does not answer.
+	FullRAM func(sessionID string, n int) (string, error)
 	// Notify, if set, sees every record after it is written.
 	Notify func(Record)
 }
@@ -48,6 +52,9 @@ type Record struct {
 	Tool       *Tool             `json:"tool,omitempty"`
 	RetroArch  *retroarch.Status `json:"retroarch,omitempty"`
 	Changes    []Change          `json:"changes,omitempty"`
+	Timer      string            `json:"timer,omitempty"`   // the escape countdown, on state changes
+	Outcome    string            `json:"outcome,omitempty"` // of an escape: escaped or expired
+	RAM        string            `json:"ram,omitempty"`     // the full RAM file read as this was written
 	Snapshot   map[string]any    `json:"snapshot,omitempty"`
 	Polls      int               `json:"polls,omitempty"`
 	Missed     int               `json:"missed,omitempty"`
@@ -62,7 +69,7 @@ type Position struct {
 }
 
 func position(s ramstate.Sample) Position {
-	return Position{fmt.Sprintf("%04x", s.Number("room")), s.Number("area"), s.Number("x"), s.Number("y")}
+	return Position{fmt.Sprintf("%04x", s.Number("room")), s.Number("area"), s.Signed("x"), s.Signed("y")}
 }
 
 // Tool identifies the code and address table that wrote a log.
@@ -107,6 +114,10 @@ type Tap struct {
 	lastSnapshot time.Time
 	polls        int
 	missed       int
+	id           string
+	dumps        int
+	ramRef       string
+	ramDone      bool // this tick's full read has been made
 }
 
 // New makes a tap. No session starts until the game first answers.
@@ -116,6 +127,7 @@ func New(emu Emulator, list *ramstate.Whitelist, opts Options) *Tap {
 
 // Tick polls once. Silence from the emulator is not an error; a failed log write is.
 func (t *Tap) Tick(now time.Time) error {
+	t.ramRef, t.ramDone = "", false
 	status, err := t.emu.Status()
 	if err != nil {
 		return t.miss(now)
@@ -156,7 +168,10 @@ func (t *Tap) Tick(now time.Time) error {
 			kind = "mode"
 		}
 		t.mode, t.state = mode, state
-		if err := t.write(t.stamp(Record{Type: kind, T: now, Mode: mode, GameState: &state})); err != nil {
+		if err := t.write(t.stamp(Record{Type: kind, T: now, Mode: mode, GameState: &state, Timer: sample.Countdown()})); err != nil {
+			return err
+		}
+		if err := t.escape(now, state, sample); err != nil {
 			return err
 		}
 		if !mode.Trusted() {
@@ -188,6 +203,9 @@ func (t *Tap) End(now time.Time, reason string) error {
 	if t.log == nil {
 		return nil
 	}
+	if reason == "stop" {
+		t.ramRef, t.ramDone = "", false // read afresh
+	}
 	r := t.stamp(Record{Type: "session_end", T: now, Reason: reason, Polls: t.polls, Missed: t.missed})
 	if reason == "emulator_unreachable" {
 		detected := now
@@ -202,6 +220,19 @@ func (t *Tap) End(now time.Time, reason string) error {
 	}
 	t.log, t.base, t.pending, t.haveClock = nil, nil, nil, false
 	return err
+}
+
+// escapeOutcomes are the game states that end a countdown: 20 is Ceres blowing up
+// and 23 is time running out, both seen. 26, leaving Zebes, is not yet verified.
+var escapeOutcomes = map[int]string{0x20: "escaped", 0x23: "expired", 0x26: "escaped"}
+
+// escape records the time left when a countdown ends.
+func (t *Tap) escape(now time.Time, state int, sample ramstate.Sample) error {
+	outcome, left := escapeOutcomes[state], sample.Countdown()
+	if outcome == "" || left == "" {
+		return nil
+	}
+	return t.write(t.stamp(Record{Type: "escape", T: now, Outcome: outcome, Timer: left}))
 }
 
 // observe takes the clock and position from a trusted read, and records a clock that
@@ -231,6 +262,7 @@ func (t *Tap) miss(now time.Time) error {
 
 func (t *Tap) start(now time.Time, status retroarch.Status, sample ramstate.Sample, state int, mode ramstate.Mode) error {
 	id := now.UTC().Format("20060102T150405Z")
+	t.ramRef, t.ramDone, t.id, t.dumps = "", false, id, 0
 	log, err := t.opts.Open(id)
 	if err != nil {
 		return err
@@ -325,6 +357,19 @@ func (t *Tap) values(s ramstate.Sample) map[string]any {
 
 // write appends one line. The log is not buffered, so a crash loses nothing.
 func (t *Tap) write(r Record) error {
+	// A session that ended because the emulator went away has nothing to read.
+	if t.opts.FullRAM != nil && r.Reason != "emulator_unreachable" && r.Reason != "content_unloaded" {
+		if !t.ramDone {
+			t.ramDone = true
+			t.dumps++
+			ref, err := t.opts.FullRAM(t.id, t.dumps)
+			if err != nil {
+				return err
+			}
+			t.ramRef = ref
+		}
+		r.RAM = t.ramRef
+	}
 	line, err := json.Marshal(r)
 	if err != nil {
 		return err

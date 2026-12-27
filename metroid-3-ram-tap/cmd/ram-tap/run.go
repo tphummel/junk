@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"flag"
@@ -22,19 +24,20 @@ import (
 func runTap(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	fullRAM := flags.Bool("full-ram", false, "also save all 128 KB of work RAM with every record (or RAMTAP_FULL_RAM=true)")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := poll(ctx, stdout); err != nil {
+	if err := poll(ctx, stdout, *fullRAM); err != nil {
 		fmt.Fprintln(stderr, "ram-tap run:", err)
 		return 1
 	}
 	return 0
 }
 
-func poll(ctx context.Context, stdout io.Writer) error {
+func poll(ctx context.Context, stdout io.Writer, fullRAM bool) error {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return err
@@ -51,7 +54,7 @@ func poll(ctx context.Context, stdout io.Writer) error {
 
 	// Run ids come from the tracker, which is not built yet.
 	dir := filepath.Join(cfg.DataDir, "runs", "unassigned")
-	t := tap.New(emu, list, tap.Options{
+	opts := tap.Options{
 		Version:       version,
 		Unreachable:   5 * time.Second,
 		SnapshotEvery: 5 * time.Minute,
@@ -62,7 +65,12 @@ func poll(ctx context.Context, stdout io.Writer) error {
 			return os.OpenFile(filepath.Join(dir, "ramtap-"+id+".jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 		},
 		Notify: func(r tap.Record) { fmt.Fprintln(stdout, line(r)) },
-	})
+	}
+	if fullRAM || cfg.FullRAM {
+		opts.FullRAM = func(id string, n int) (string, error) { return saveRAM(emu, dir, id, n) }
+		fmt.Fprintln(stdout, "saving full work RAM with every record")
+	}
+	t := tap.New(emu, list, opts)
 	fmt.Fprintf(stdout, "polling %s every %s, logging to %s\n", cfg.RetroArchAddr, cfg.PollInterval, dir)
 
 	ticker := time.NewTicker(cfg.PollInterval)
@@ -77,6 +85,29 @@ func poll(ctx context.Context, stdout io.Writer) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// saveRAM writes one compressed copy of work RAM beside the session's log and
+// returns its path relative to the log.
+func saveRAM(emu *retroarch.Client, dir, id string, n int) (string, error) {
+	ram, err := emu.ReadAll()
+	if err != nil {
+		return "", nil // the record is still written; the gap shows as a missing "ram"
+	}
+	folder := "ramtap-" + id + ".ram"
+	if err := os.MkdirAll(filepath.Join(dir, folder), 0o755); err != nil {
+		return "", err
+	}
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	if _, err := z.Write(ram); err != nil {
+		return "", err
+	}
+	if err := z.Close(); err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("%s/%06d.bin.gz", folder, n)
+	return name, os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), b.Bytes(), 0o644)
 }
 
 // line is the plain one-line form of a record.
@@ -102,6 +133,12 @@ func line(r tap.Record) string {
 	}
 	if r.Status != "" {
 		s += " " + r.Status
+	}
+	if r.Outcome != "" {
+		s += " " + r.Outcome
+	}
+	if r.Timer != "" {
+		s += " timer " + r.Timer
 	}
 	if r.Type == "session_end" {
 		s += " " + r.Reason

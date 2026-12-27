@@ -6,6 +6,10 @@
     {"name": "clockSeconds",    "addr": "09DC", "size": 2, "kind": "clockSeconds"},
     {"name": "clockMinutes",    "addr": "09DE", "size": 2, "kind": "clockMinutes"},
     {"name": "clockHours",      "addr": "09E0", "size": 2, "kind": "clockHours"},
+    {"name": "timerStatus",     "addr": "0943", "size": 2, "kind": "live"},
+    {"name": "timerCentis",     "addr": "0945", "size": 1, "kind": "live"},
+    {"name": "timerSeconds",    "addr": "0946", "size": 1, "kind": "live"},
+    {"name": "timerMinutes",    "addr": "0947", "size": 1, "kind": "live"},
     {"name": "x",               "addr": "0AF6", "size": 2, "kind": "live"},
     {"name": "y",               "addr": "0AFA", "size": 2, "kind": "live"},
 

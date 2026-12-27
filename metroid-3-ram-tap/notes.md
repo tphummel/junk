@@ -35,5 +35,20 @@ Seen live: `SAVE_STATE` then `LOAD_STATE` in play puts the clock back to where t
 change; only the `clock_jump` record shows it. A state made on the file map reloads as a mode change to title.
 The project now uses Go 1.27 (`.tool-versions` pins 1.27.5).
 
+### First manual session, and a scripted Ceres escape
+
+- A new game to the first super missiles: all 8 pickups matched the ROM item table, event 0 is "Zebes awake",
+  door transitions are states `09` to `0B`, and rooms and elevators all logged.
+- **Leaving Ceres passes through loading states** (`20`, `21`, `22`, then `06`, `07`, `08`). The tracker must not
+  treat this as loading a game, or it would run the resume check in the middle of a new run.
+- A countdown that runs out goes through states `23`, `24`, `25`.
+- Positions are signed; `65521` meant -15.
+- Ceres escape, driven by script: the timer reads `01:00.00` as it starts and freezes at the exit (`00:39.08`),
+  still readable after landing on Zebes. Jump is `A` on a new file, but this cartridge's new game kept `B`.
+- `READ_CORE_RAM` sent one at a time is answered about once a frame (128 KB took 340 ms); sent together, 16 ms.
+
+The `escape` record and `--full-ram` are covered by tests against the fake. A live escape has not been recorded by the
+tool; the first full playthrough will do that.
+
 Not yet: crash recovery of an unfinished log, the content-CRC check, faster polling on the title screen.
 Not seen live: room changes, door transition states, death, loading a RetroArch state with different progress.
