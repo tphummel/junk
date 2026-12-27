@@ -14,6 +14,16 @@ Track a running Super Metroid game (Snes9x core in RetroArch, on Linux) in near 
 
 The record feeds the [Metroid 3](../web/metroid-3/) tracker, which today is filled in by hand.
 
+## Requirements
+
+1. **Every item, tank, pack, beam, suit and boss event carries both clocks**: the wall-clock time and the in-game time (hours, minutes, seconds, plus frames for precision). No pickup or boss event may be recorded without them.
+2. **Poll four times a second.**
+3. **Pausing and resuming the emulator is supported.** Fast-forward, rewind, save-state loading and special death handling are not.
+4. **A `clock` event for every in-game minute** (see [In-game clock](#in-game-clock-and-minute-events)).
+5. **A `room` event every time Samus enters a room**, with both clocks (see [Room and menu events](#room-and-menu-events)).
+6. **Menu events when the in-game Start menu (map and equipment screens) is opened and closed**, with both clocks.
+7. **Progress is read from live RAM**, never from the save file, so nothing waits for a save room.
+
 ## Non-goals
 
 - Writing to the emulator's memory, cheating, or changing the game.
@@ -70,12 +80,14 @@ One consequence, shared with the death case: after a death the game reloads the 
 
 ## What to read
 
-Work RAM offset equals the `$7Exxxx` address minus `$7E0000`. Confidence: **H** = confident, **M** = verify first.
+Work RAM offset equals the `$7Exxxx` address minus `$7E0000`. Confidence: **H** = confident, **M** = verify first, **L** = low, find it empirically (U16, U17).
 
 | Address | Meaning | Conf. |
 |---|---|---|
 | `$7E0998` | Game state (`08` = normal gameplay) | H |
 | `$7E079B` | Current room: 16-bit pointer to the room header in ROM bank `$8F` | H |
+| `$7E078D` | Door pointer for the door being used in a transition: which door the room was entered by | L |
+| `$7E0727` | Which pause screen is showing (map or equipment) | L |
 | `$7E079F` | Area: 0 Crateria, 1 Brinstar, 2 Norfair, 3 Wrecked Ship, 4 Maridia, 5 Tourian, 6 Ceres | H |
 | `$7E09C2` / `$09C4` | Energy / max energy | H |
 | `$7E09D6` / `$09D4` | Reserve energy / max reserve | H |
@@ -110,10 +122,11 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 
 ## Reading rules
 
-- Only log while `$0998` says gameplay. Menus, room loads and the title screen hold junk.
+- Classify the game state (`$0998`) on every tick into a **mode**: `play` (normal gameplay), `door` (room transition), `menu` (the in-game Start menu, including its fade in and out), `title` (title, file select, loading) and `other` (death, cutscenes). The exact state values for each mode are an open item (U16). Mode changes are logged as `mode` records; they are the source of the room and menu events below.
+- Item, ammo, boss and clock values are only trusted in `play`, `door` and `menu`. In `title` and `other` the work RAM is mid-load and holds junk, so those ticks are skipped.
 - Debounce: a new value must hold for two consecutive polls before it is logged.
 - **Pause and resume are expected.** `GET_STATUS` is polled on every tick; a change between playing and paused writes a `status` record (`{"t":...,"status":"PAUSED"}` and `PLAYING`). While paused, RAM does not change and the in-game clock stops, so no game diffs appear. If RetroArch stops answering reads while paused, a timeout during a paused status is a normal gap, not an error (U1).
-- The in-game pause menu (the Start-button screen) is a different game state from `08`. It is not logged as gameplay but it is not junk either; the poller keeps its last good values through it.
+- The in-game Start menu is a different game state from normal gameplay (`08`), and its values are not junk: RAM is stable and valid while it is open. Only the player-equipment toggles on the equipment screen change anything (the "equipped" masks), and those are ordinary diffs.
 - **Death and reloads get no special handling.** RAM returning to an older save shows up as ordinary diffs (values going down). The log stores them raw. The deriver only reacts to increases and newly set bits, and records each item, tank, boss flag or location once (see [Derived events](#derived-events)), so nothing is un-collected and nothing is double-counted.
 - **Poll four times a second** (every 250 ms). A tick is a handful of small block reads over localhost, well under a few milliseconds. A pickup is timestamped to within a quarter second and reaches the tracker within a quarter second. Only changes are written. The interval is configurable.
 - Reading several blocks takes a few milliseconds, so a read can straddle a game frame and see two blocks from slightly different moments. The debounce rule (a value must hold for two polls) absorbs this; at 4/s it is rare and harmless.
@@ -133,6 +146,8 @@ The deriver reads the log and emits:
 | `$079B` / `$079F` change | room / area change |
 | `status` record (`PAUSED` / `PLAYING`) | pause and resume markers, used for play-time and sessions |
 | minute change in the game clock | `clock` event, one per in-game minute (see below) |
+| `$079B` changes while in `play` or `door` | `room` event: entered room (see below) |
+| mode enters / leaves `menu` | `menu` open and close events; screen changes inside the menu |
 
 Rule: each item bit, pack, tank, boss flag and location index produces **one** event, the first time it is seen set. Decreases in the log are ignored. That makes death and reloading harmless without any rollback logic, but it also means that an item picked up and then lost to a death before saving stays recorded as collected, at its first timestamp (U7).
 
@@ -156,6 +171,39 @@ Yes: every time the in-game clock rolls over to a new minute, there is an event.
 - **Volume:** about 60 events an hour. Negligible.
 - **Delivery:** the SSE stream sends `clock` events, and the log import carries them. In Metroid 3 each completed step can then be given its in-game time (total minutes, the field already used for saves and the finish) automatically instead of by hand, and the clock heartbeat can start and stop sessions (U11).
 - **Region:** the game counts frames, 60 to a "second" regardless of region. On a 50 Hz PAL ROM a game minute is longer than a real minute (U10, U15). NTSC at normal speed: game time and wall time advance together.
+
+## Room and menu events
+
+### Every event carries both clocks (requirement 1)
+
+Each derived event, whatever its kind, has this shape:
+
+```json
+{"type":"item","name":"Spazer","t":"2026-12-27T15:03:12.4Z","igt":[0,41,12],"frames":31,"window":{"t":["2026-12-27T15:03:12.15Z","2026-12-27T15:03:12.40Z"],"igt":[[0,41,12],[0,41,12]]}}
+```
+
+- `t` and `igt` (with `frames`) are from the first poll that saw the change.
+- `window` gives the previous poll as well, so the true moment is bracketed to within 250 ms on both clocks. At 60 frames a second that is about 15 frames.
+- The clock is read in the same tick as the value that changed, so the two always belong together. This holds for items, packs, tanks, beams, suits, bosses, rooms, menu events and clock events alike.
+
+### Entering a room
+
+- A `room` event is emitted when the room pointer `$079B` changes. It carries: the new room pointer (name and map position once the table is built), the previous room, the area, and both clocks.
+- Optional extras, each marked for verification: the door used (`$078D`, L confidence), and Samus's X and Y on the first poll in the room.
+- **Entry, not exit.** Leaving a room is the next entry. Time spent in a room, in game time and wall time, is computed from consecutive events.
+- **Timing:** the pointer changes during the door transition, and the transition takes about a second or two, so a `room` event is stamped at the first poll that sees the new pointer, within a quarter second of it changing. Rooms cannot be entered and left between two polls through doors. Elevators and other transitions need checking (U17).
+- **Also emitted:** the first room read when the poller starts, and after loading a game, marked `"initial":true` so it is not counted as an entry.
+- **Volume:** a few hundred room events per hour of play.
+- **In the tracker:** Metroid 3 has no concept of room events yet. They are in the log and the stream. The natural consumers are a room trail on the map view and per-room time spent, not the checklist.
+
+### Opening and closing the Start menu
+
+- The Start menu is a game state, not an emulator pause, and it is separate from the RetroArch `PAUSED` status. Both are recorded, as different event types: `status` (emulator paused or playing) and `menu` (in-game Start menu opened or closed).
+- A `menu` open is emitted at the first poll where the mode becomes `menu` (the fade-out into the pause screen counts as the start of opening). A `menu` close is emitted at the first poll back in `play` after the fade-in.
+- A `screen` event records the map screen and the equipment screen being shown (`$0727`, L confidence), for opening the map versus checking equipment. Switching between the screens inside the menu is recorded the same way.
+- **Both clocks matter here.** If the game clock stops while the menu is open (to confirm, U15), the in-game time at open and at close is the same, while the wall time is not. The difference is the time spent in the menu. That is a clean measure of menu time that the emulator pause alone could not give.
+- **Equipment toggles** made in the equipment screen change the equipped masks and show up as ordinary raw diffs, which the deriver can turn into `equipment` events if wanted. Not required.
+- **Four-per-second caveat:** the menu fade states last a few frames each, so a very short open and close (under about a quarter second) can be missed. A deliberate open takes longer than that.
 
 ## Lookup tables (offline, from your own ROM)
 
@@ -263,14 +311,16 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U7 | After a death, an item picked up since the last save is lost in the game but stays recorded (once-only rule, first timestamp wins). Is that what you want, or should the re-collection time replace it? | timestamps after a death | Decision (yours). |
 | U8 | Delivery path into Metroid 3: file import first, or live; if live, bridge (B, SSE) vs QUSB2SNES (C). Whether QUSB2SNES or SNI work with your RetroArch version. Browser support for a localhost event stream from an https page. | the bridge | Decision, then a small spike. |
 | U9 | ~~Language and home of the helper.~~ **Resolved: Go, in this top-level folder.** See [Implementation](#implementation-go). | | Done. |
-| U14 | Release scope. **Decided:** all five platforms (linux amd64/arm64, macOS arm64/amd64, windows amd64); unsigned macOS and Windows binaries are acceptable. **Still open:** where binaries are published (GitHub Releases vs workflow artifacts) and the tag scheme (`metroid-3-ram-tap/vX.Y.Z`); both default to the proposal in Implementation. | the CI workflow | Confirm the two defaults (yours). |
+| U14 | ~~Release scope.~~ **Resolved:** all five platforms (linux amd64/arm64, macOS arm64/amd64, windows amd64); unsigned macOS and Windows binaries; GitHub Releases; tag scheme `metroid-3-ram-tap/vX.Y.Z`. | | Done. |
 | U15 | The game clock: that `$09DA`..`$09E0` really are frames, seconds, minutes and hours; whether they tick through door transitions, the pause menu, item pickups and the Ceres sequence; how far the clock runs against wall time at 1x speed on your ROM; and the hours range. | minute events, IGT on steps | Watch the four fields for a few minutes in each situation, and compare against a stopwatch. Needs your machine. |
+| U16 | Game states and menu: the `$0998` values for each of normal play, door transitions, the Start menu (fade out, loaded, fade in), death, title and loading; which variable tells the map screen from the equipment screen; whether the game clock stops while the menu is open. | mode classification, menu events | Step through each situation while reading `$0998`, and note the values. Needs your machine. |
+| U17 | Room entry: that `$079B` changes at a sensible moment in the door transition, how elevators and the Ceres and Zebes transitions behave, whether the door pointer `$078D` identifies the entry door, and whether the clock ticks during transitions. | room events | Walk through a few doors, an elevator and a boss room while logging. Needs your machine. |
 | U10 | Which ROM you have: region (NTSC-US, PAL, JP), header or headerless, hash. Affects ROM table extraction, not RAM reads. | tables | `sha1sum` the file and compare with known-good dumps. Needs your ROM. |
 | U11 | Pause handling: should `PAUSED` and `PLAYING` automatically stop and start Metroid 3 sessions, and should play time come from session events or from the in-game clock? | timestamps, sessions | Decision (yours), then a short test. |
 | U12 | Scope of "location": room-level is cheap. Pixel position (`$0AF6`/`$0AFA` plus scroll) is a bigger feature. | map view | Decision (yours). |
 | U13 | Success criteria: how fresh "near real time" has to be, and which fields are must-have for a first version. | milestones | Decision (yours). |
 
-Items U1, U2, U3, U5, U6, U10 and U15 need a real emulator or the ROM. U4, U7, U8, U11, U12, U13 and U14 are decisions that cost nothing to make. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
+Items U1, U2, U3, U5, U6, U10, U15, U16 and U17 need a real emulator or the ROM. U4, U7, U8, U11, U12 and U13 are decisions that cost nothing to make. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
 
 ## Build order
 
