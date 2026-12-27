@@ -105,6 +105,7 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 - A full whitelist **snapshot** at start and every few minutes, so state can be rebuilt from any point.
 - Both clocks on every record: wall time and in-game time. If they diverge, the emulator was paused.
 - Whitelist only. Diffing all 128 KB would log tens of KB a second of frame counters, scroll, sprites and RNG.
+- **The clock is read every tick but not diffed byte for byte.** The frames and seconds fields change on every poll, so diffing them would write four records a second. They are used to fill in the `igt` field on each record, and the log gets a clock record only when the minute changes (see [In-game clock](#in-game-clock-and-minute-events)).
 - **Research mode** is separate: diff all of RAM with a noise mask (bytes that change during a minute of idle play are masked out). Used only to find addresses, never in normal play.
 
 ## Reading rules
@@ -131,10 +132,30 @@ The deriver reads the log and emits:
 | bit set in boss flags | boss defeated |
 | `$079B` / `$079F` change | room / area change |
 | `status` record (`PAUSED` / `PLAYING`) | pause and resume markers, used for play-time and sessions |
+| minute change in the game clock | `clock` event, one per in-game minute (see below) |
 
 Rule: each item bit, pack, tank, boss flag and location index produces **one** event, the first time it is seen set. Decreases in the log are ignored. That makes death and reloading harmless without any rollback logic, but it also means that an item picked up and then lost to a death before saving stays recorded as collected, at its first timestamp (U7).
 
 It needs two lookup tables (below). Without them it can still report *what* was collected and *when*, but not *where*.
+
+## In-game clock and minute events
+
+Yes: every time the in-game clock rolls over to a new minute, there is an event.
+
+- **Source:** the game clock at `$7E09DA` (frames), `$09DC` (seconds), `$09DE` (minutes), `$09E0` (hours). M confidence (U2, U15).
+- **Detection:** the poller reads the clock on every tick (4 a second). A minute is 60 in-game seconds, so a rollover is seen within 250 ms of it happening. No tick is needed more often.
+- **The event** carries both clocks:
+  ```json
+  {"type":"clock","t":"2026-12-27T15:04:12.5Z","igt":[0,42,0],"wallOffsetMs":-300}
+  ```
+  `igt` is hours, minutes, seconds. `t` is when the poller saw it. `wallOffsetMs` is the optional refinement: the seconds and frames fields say how far past the exact rollover the poll landed, so the true rollover time is `t` plus that offset (when no pause happened in between).
+- **It is the game's clock, not wall time.** It stops when the game is paused, so minute events stop too. While RetroArch reports `PLAYING`, a gap with no minute events means the game is not in gameplay (menus, a long transition). That makes the minute event a heartbeat as well as a counter.
+- **If polls are missed** (a lost UDP reply), the next poll may see the minute jump by two. The deriver emits one event per skipped minute, marked `"filled":true`, so the series has no holes.
+- **After a death** the game reloads an earlier clock value (the game time is part of the saved data). The deriver keeps a high-water mark and emits only minutes above it, the same once-only rule as for items. Minutes replayed after the death add no new events.
+- **The gameplay gate:** clock records follow the same rule as everything else (only logged while `$0998` says gameplay). A minute that rolls over during a door transition is therefore reported on the first poll after it, a second or two late, with the correct `igt`.
+- **Volume:** about 60 events an hour. Negligible.
+- **Delivery:** the SSE stream sends `clock` events, and the log import carries them. In Metroid 3 each completed step can then be given its in-game time (total minutes, the field already used for saves and the finish) automatically instead of by hand, and the clock heartbeat can start and stop sessions (U11).
+- **Region:** the game counts frames, 60 to a "second" regardless of region. On a 50 Hz PAL ROM a game minute is longer than a real minute (U10, U15). NTSC at normal speed: game time and wall time advance together.
 
 ## Lookup tables (offline, from your own ROM)
 
@@ -242,13 +263,14 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U7 | After a death, an item picked up since the last save is lost in the game but stays recorded (once-only rule, first timestamp wins). Is that what you want, or should the re-collection time replace it? | timestamps after a death | Decision (yours). |
 | U8 | Delivery path into Metroid 3: file import first, or live; if live, bridge (B, SSE) vs QUSB2SNES (C). Whether QUSB2SNES or SNI work with your RetroArch version. Browser support for a localhost event stream from an https page. | the bridge | Decision, then a small spike. |
 | U9 | ~~Language and home of the helper.~~ **Resolved: Go, in this top-level folder.** See [Implementation](#implementation-go). | | Done. |
-| U14 | Release scope: which platforms to build (the proposed five), where the binaries are published (GitHub Releases vs workflow artifacts), the tag scheme (`metroid-3-ram-tap/vX.Y.Z`), and whether unsigned macOS and Windows binaries are acceptable. | the CI workflow | Decision (yours). |
+| U14 | Release scope. **Decided:** all five platforms (linux amd64/arm64, macOS arm64/amd64, windows amd64); unsigned macOS and Windows binaries are acceptable. **Still open:** where binaries are published (GitHub Releases vs workflow artifacts) and the tag scheme (`metroid-3-ram-tap/vX.Y.Z`); both default to the proposal in Implementation. | the CI workflow | Confirm the two defaults (yours). |
+| U15 | The game clock: that `$09DA`..`$09E0` really are frames, seconds, minutes and hours; whether they tick through door transitions, the pause menu, item pickups and the Ceres sequence; how far the clock runs against wall time at 1x speed on your ROM; and the hours range. | minute events, IGT on steps | Watch the four fields for a few minutes in each situation, and compare against a stopwatch. Needs your machine. |
 | U10 | Which ROM you have: region (NTSC-US, PAL, JP), header or headerless, hash. Affects ROM table extraction, not RAM reads. | tables | `sha1sum` the file and compare with known-good dumps. Needs your ROM. |
 | U11 | Pause handling: should `PAUSED` and `PLAYING` automatically stop and start Metroid 3 sessions, and should play time come from session events or from the in-game clock? | timestamps, sessions | Decision (yours), then a short test. |
 | U12 | Scope of "location": room-level is cheap. Pixel position (`$0AF6`/`$0AFA` plus scroll) is a bigger feature. | map view | Decision (yours). |
 | U13 | Success criteria: how fresh "near real time" has to be, and which fields are must-have for a first version. | milestones | Decision (yours). |
 
-Items U1, U2, U3, U5, U6 and U10 need a real emulator or the ROM. U4, U7, U8, U11, U12, U13 and U14 are decisions that cost nothing to make. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
+Items U1, U2, U3, U5, U6, U10 and U15 need a real emulator or the ROM. U4, U7, U8, U11, U12, U13 and U14 are decisions that cost nothing to make. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
 
 ## Build order
 
