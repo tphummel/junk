@@ -1,6 +1,6 @@
 # Metroid 3 RAM Tap: design
 
-Status: **build started.** The transport, the main RAM addresses, the menu states and the explored map have been checked against a running game (RetroArch 1.22.2, Snes9x core, 2026-12-27); see [notes.md](notes.md). `run` polls and logs raw diffs. The tracker, tables and report are not built. Addresses not marked verified are still from memory of the community RAM map (see [Verification](#verification)). The ROM-side assumptions (room headers, item locations, the map grid) have been checked against your two cartridge dumps; see [ROM check](#rom-check-what-was-verified-on-your-dumps). The [Unknowns](#unknowns) section lists what has to be settled before this design is complete.
+Status: **build started.** The transport, the main RAM addresses, the menu states and the explored map have been checked against a running game (RetroArch 1.22.2, Snes9x core, 2026-12-27); see [notes.md](notes.md). `run` polls and logs raw diffs, every game state change and clock jumps, each with the game clock and Samus's room and position. The tracker, tables and report are not built. Addresses not marked verified are still from memory of the community RAM map (see [Verification](#verification)). The ROM-side assumptions (room headers, item locations, the map grid) have been checked against your two cartridge dumps; see [ROM check](#rom-check-what-was-verified-on-your-dumps). The [Unknowns](#unknowns) section lists what has to be settled before this design is complete.
 
 ## Goal
 

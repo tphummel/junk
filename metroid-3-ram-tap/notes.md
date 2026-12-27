@@ -27,5 +27,13 @@ Built (build order step 2): `internal/retroarch` (and a fake server for tests), 
 the tracker assigns run ids. Checked live: session start and end, mode changes, pause and resume, menu screens,
 missile changes, clock minute.
 
+Added before the first manual session: a `state` record for each game state change within a mode, `at` (room,
+area, x, y) on records, and `clock_jump` when the clock goes backwards or leaps (a loaded state or save).
+Outside play, door and menu, `igt` and `at` are from the last trusted read.
+
+Seen live: `SAVE_STATE` then `LOAD_STATE` in play puts the clock back to where the state was made with no mode
+change; only the `clock_jump` record shows it. A state made on the file map reloads as a mode change to title.
+The project now uses Go 1.27 (`.tool-versions` pins 1.27.5).
+
 Not yet: crash recovery of an unfinished log, the content-CRC check, faster polling on the title screen.
 Not seen live: room changes, door transition states, death, loading a RetroArch state with different progress.

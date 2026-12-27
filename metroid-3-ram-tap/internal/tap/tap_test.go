@@ -76,6 +76,7 @@ func (r *rig) want(types ...string) {
 func TestSession(t *testing.T) {
 	r := newRig(t)
 	r.emu.Set16(0x0998, 0x08)
+	r.emu.Set16(0x09DC, 59) // just short of the first minute
 	r.want("session_start")
 	r.want()
 
@@ -96,9 +97,9 @@ func TestSession(t *testing.T) {
 	r.emu.Set16(0x09C8, 5)
 	r.want()
 
-	// Position, the clock's seconds and the map are never diffed.
+	// Position, the clock's frames and the map are never diffed.
 	r.emu.Set16(0x0AF6, 300)
-	r.emu.Set16(0x09DC, 30)
+	r.emu.Set16(0x09DA, 30)
 	r.emu.Set(0x07F7, 0xFF)
 	r.want()
 	r.want()
@@ -128,7 +129,7 @@ func TestSession(t *testing.T) {
 	// Coming back is a load: the difference is logged, but no minutes are filled in.
 	r.emu.Set16(0x0998, 0x08)
 	r.emu.Set16(0x09DE, 4)
-	r.want("mode")
+	r.want("clock_jump", "mode")
 	r.want("change")
 
 	r.emu.SetSilent(true)
@@ -147,6 +148,43 @@ func TestSession(t *testing.T) {
 			t.Fatalf("not JSON: %s", line)
 		}
 	}
+}
+
+func TestStateRoomAndClockJumps(t *testing.T) {
+	r := newRig(t)
+	r.emu.Set16(0x0998, 0x09)
+	r.emu.Set16(0x079B, 0x91F8)
+	r.emu.Set16(0x09DE, 10)
+	r.want("session_start")
+
+	// A new state in the same group is logged, with where Samus was.
+	r.emu.Set16(0x0998, 0x0B)
+	r.emu.Set16(0x0AF6, 300)
+	r.want("state")
+	got := r.got[len(r.got)-1]
+	if *got.GameState != 0x0B || got.At == nil || got.At.Room != "91f8" || got.At.X != 300 {
+		t.Fatalf("state record = %+v, at %+v", got, got.At)
+	}
+
+	// A change carries the room and position from the poll that first saw it.
+	r.emu.Set16(0x09C6, 1)
+	r.want()
+	r.emu.Set16(0x0AF6, 400)
+	r.want("change")
+	if at := r.got[len(r.got)-1].At; at == nil || at.X != 300 {
+		t.Fatalf("change at %+v, want x 300", at)
+	}
+
+	// The clock going back is a loaded state, even when nothing else differs.
+	r.emu.Set16(0x09DE, 8)
+	r.want("clock_jump")
+	if from := r.got[len(r.got)-1].From; *from != [3]int{0, 10, 0} {
+		t.Fatalf("jumped from %v", *from)
+	}
+	// So is a leap forward, which fills in no minutes.
+	r.emu.Set16(0x09DE, 30)
+	r.want("clock_jump")
+	r.want()
 }
 
 func TestContentUnloadedEndsTheSession(t *testing.T) {

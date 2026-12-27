@@ -1,10 +1,12 @@
 // Package tap turns successive reads into the append-only JSONL log: session
-// bounds, debounced diffs, mode and pause changes, clock minutes and snapshots.
+// bounds, debounced diffs, game state and pause changes, clock minutes and jumps,
+// and snapshots. Records carry the game clock and where Samus was.
 package tap
 
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"time"
 
@@ -35,6 +37,8 @@ type Record struct {
 	T          time.Time         `json:"t"`
 	IGT        *[3]int           `json:"igt,omitempty"` // hours, minutes, seconds
 	Frames     int               `json:"frames,omitempty"`
+	At         *Position         `json:"at,omitempty"`
+	From       *[3]int           `json:"from,omitempty"` // the clock before a jump
 	Mode       ramstate.Mode     `json:"mode,omitempty"`
 	GameState  *int              `json:"gameState,omitempty"`
 	Status     string            `json:"status,omitempty"`
@@ -47,6 +51,18 @@ type Record struct {
 	Snapshot   map[string]any    `json:"snapshot,omitempty"`
 	Polls      int               `json:"polls,omitempty"`
 	Missed     int               `json:"missed,omitempty"`
+}
+
+// Position is where Samus was: the room header pointer, the area and her pixel position.
+type Position struct {
+	Room string `json:"room"` // hex, as the game holds it
+	Area int    `json:"area"`
+	X    int    `json:"x"`
+	Y    int    `json:"y"`
+}
+
+func position(s ramstate.Sample) Position {
+	return Position{fmt.Sprintf("%04x", s.Number("room")), s.Number("area"), s.Number("x"), s.Number("y")}
 }
 
 // Tool identifies the code and address table that wrote a log.
@@ -67,6 +83,7 @@ type pending struct {
 	value []byte
 	at    time.Time
 	clock ramstate.Clock
+	pos   Position
 }
 
 // Tap holds the state of the current session.
@@ -78,6 +95,9 @@ type Tap struct {
 	log          io.WriteCloser
 	status       string
 	mode         ramstate.Mode
+	state        int // the value at $0998
+	pos          Position
+	clockAt      time.Time       // when clock and pos were read
 	base         ramstate.Sample // accepted values; nil until the first trusted read
 	pending      map[string]pending
 	clock        ramstate.Clock
@@ -123,17 +143,25 @@ func (t *Tap) Tick(now time.Time) error {
 		}
 	}
 	if mode.Trusted() {
-		t.clock, t.haveClock = sample.Clock(), true
+		if err := t.observe(now, sample); err != nil {
+			return err
+		}
 	}
-	if mode != t.mode {
+	// Every change of game state is logged at once: "mode" when it moves to another
+	// group, "state" within one.
+	if state != t.state {
 		previous := t.mode
-		t.mode = mode
-		if err := t.write(t.stamp(Record{Type: "mode", T: now, Mode: mode, GameState: &state})); err != nil {
+		kind := "state"
+		if mode != previous {
+			kind = "mode"
+		}
+		t.mode, t.state = mode, state
+		if err := t.write(t.stamp(Record{Type: kind, T: now, Mode: mode, GameState: &state})); err != nil {
 			return err
 		}
 		if !mode.Trusted() {
 			t.pending = nil
-		} else if !previous.Trusted() {
+		} else if !previous.Trusted() && mode != previous {
 			t.haveMinute(sample.Clock()) // a load: do not fill in minutes across it
 		}
 	}
@@ -176,6 +204,20 @@ func (t *Tap) End(now time.Time, reason string) error {
 	return err
 }
 
+// observe takes the clock and position from a trusted read, and records a clock that
+// went backwards or ran ahead of the wall clock: a loaded state or save.
+func (t *Tap) observe(now time.Time, sample ramstate.Sample) error {
+	clock, had, before, since := sample.Clock(), t.haveClock, t.clock, now.Sub(t.clockAt)
+	t.clock, t.pos, t.clockAt, t.haveClock = clock, position(sample), now, true
+	moved := clock.TotalFrames() - before.TotalFrames()
+	// Two seconds of slack covers slow reads.
+	if !had || (moved >= 0 && moved <= int(since.Seconds()*60)+120) {
+		return nil
+	}
+	t.haveMinute(clock)
+	return t.write(t.stamp(Record{Type: "clock_jump", T: now, From: &[3]int{before.Hours, before.Minutes, before.Seconds}}))
+}
+
 func (t *Tap) miss(now time.Time) error {
 	if t.log == nil {
 		return nil
@@ -193,12 +235,12 @@ func (t *Tap) start(now time.Time, status retroarch.Status, sample ramstate.Samp
 	if err != nil {
 		return err
 	}
-	t.log, t.status, t.mode, t.lastSeen = log, status.State, mode, now
+	t.log, t.status, t.mode, t.state, t.lastSeen = log, status.State, mode, state, now
 	t.polls, t.missed, t.base, t.pending, t.haveClock = 1, 0, nil, nil, false
 	r := Record{Type: "session_start", T: now, SessionID: id, Reason: "attach", Mode: mode, GameState: &state,
 		Tool: &Tool{t.opts.Version, t.list.Hash}, RetroArch: &status}
 	if mode.Trusted() {
-		t.clock, t.haveClock = sample.Clock(), true
+		t.clock, t.pos, t.clockAt, t.haveClock = sample.Clock(), position(sample), now, true
 		t.base, t.lastSnapshot = sample, now
 		t.haveMinute(t.clock)
 		r.Snapshot = t.values(sample)
@@ -228,7 +270,7 @@ func (t *Tap) minutes(now time.Time, c ramstate.Clock) error {
 		return nil
 	}
 	for m := from + 1; m <= to; m++ {
-		if err := t.write(Record{Type: "clock", T: now, IGT: &[3]int{m / 60, m % 60, 0}}); err != nil {
+		if err := t.write(Record{Type: "clock", T: now, IGT: &[3]int{m / 60, m % 60, 0}, At: &Position{t.pos.Room, t.pos.Area, t.pos.X, t.pos.Y}}); err != nil {
 			return err
 		}
 	}
@@ -247,7 +289,7 @@ func (t *Tap) diff(now time.Time, sample ramstate.Sample) error {
 		}
 		p, ok := t.pending[f.Name]
 		if !ok || !bytes.Equal(p.value, v) {
-			next[f.Name] = pending{v, now, sample.Clock()}
+			next[f.Name] = pending{v, now, sample.Clock(), position(sample)}
 			continue
 		}
 		changes = append(changes, Change{f.Offset, f.Name, t.base.Value(f), sample.Value(f)})
@@ -261,13 +303,14 @@ func (t *Tap) diff(now time.Time, sample ramstate.Sample) error {
 		return nil
 	}
 	c := first.clock
-	return t.write(Record{Type: "change", T: first.at, IGT: &[3]int{c.Hours, c.Minutes, c.Seconds}, Frames: c.Frames, Changes: changes})
+	return t.write(Record{Type: "change", T: first.at, IGT: &[3]int{c.Hours, c.Minutes, c.Seconds}, Frames: c.Frames, At: &first.pos, Changes: changes})
 }
 
-// stamp adds the game clock as of the last trusted read.
+// stamp adds the game clock and position as of the last trusted read.
 func (t *Tap) stamp(r Record) Record {
 	if t.haveClock {
-		r.IGT, r.Frames = &[3]int{t.clock.Hours, t.clock.Minutes, t.clock.Seconds}, t.clock.Frames
+		pos := t.pos
+		r.IGT, r.Frames, r.At = &[3]int{t.clock.Hours, t.clock.Minutes, t.clock.Seconds}, t.clock.Frames, &pos
 	}
 	return r
 }

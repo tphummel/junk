@@ -88,8 +88,17 @@ func line(r tap.Record) string {
 		s += "  -:--:--"
 	}
 	s += fmt.Sprintf("  %-13s", r.Type)
+	if r.At != nil {
+		s += fmt.Sprintf(" %s %4d,%-4d", r.At.Room, r.At.X, r.At.Y)
+	}
 	if r.Mode != "" {
 		s += " " + string(r.Mode)
+	}
+	if r.GameState != nil {
+		s += fmt.Sprintf(" %02x", *r.GameState)
+	}
+	if r.From != nil {
+		s += fmt.Sprintf(" from %d:%02d:%02d", r.From[0], r.From[1], r.From[2])
 	}
 	if r.Status != "" {
 		s += " " + r.Status

@@ -158,6 +158,9 @@ func (s Sample) Clock() Clock {
 	return Clock{s.Number("clockHours"), s.Number("clockMinutes"), s.Number("clockSeconds"), s.Number("clockFrames")}
 }
 
+// TotalFrames is the clock as a frame count, 60 to a second.
+func (c Clock) TotalFrames() int { return (c.TotalMinutes()*60+c.Seconds)*60 + c.Frames }
+
 // TotalMinutes counts whole minutes on the game clock.
 func (c Clock) TotalMinutes() int { return c.Hours*60 + c.Minutes }
 
