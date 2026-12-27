@@ -276,3 +276,39 @@ test("route feedback round-trips and the notes report includes every note", asyn
   assert.equal(report.entries[0].body, "Notes about the day.");
   assert.equal(JSON.parse(JSON.stringify(report)).game.name, "Run");
 });
+
+test("migrateGame repairs bad stored data so loading can never fail on it", async () => {
+  const { migrateGame } = await import("../web/metroid-3/engine.js");
+  const { historyHtml } = await import("../web/metroid-3/widgets.js");
+  const game = newGame();
+  game.steps[3].ts = NaN; // not a real time
+  game.steps[4].ts = "yesterday"; // wrong type
+  game.steps[5].ts = 1e300; // out of range
+  game.steps[6].ts = T0;
+  game.events = [{ id: "a", ts: NaN, kind: "start" }, { id: "b", ts: T0, kind: "stop" }, { id: "c", ts: T0, kind: "bogus" }];
+  game.entries = [{ id: "e", ts: Infinity, title: "x", body: "y" }];
+  game.steps.push(null, { nope: true });
+  migrateGame(game);
+  assert.deepEqual([3, 4, 5].map((i) => game.steps[i].ts), [null, null, null]);
+  assert.equal(game.steps[6].ts, T0);
+  assert.equal(game.events.length, 1);
+  assert.equal(game.entries.length, 0);
+  assert.equal(game.steps.length, 114);
+  assert.equal(game.v, 2);
+  assert.doesNotThrow(() => deriveState(game));
+  assert.doesNotThrow(() => toExportJson([game]));
+  // The history list must not throw on an impossible time either.
+  assert.doesNotThrow(() => historyHtml([{ step: { ...game.steps[0], ts: NaN }, gapMs: null }], T0));
+});
+
+test("migrateGame clears a legacy Ceres IGT once and then leaves it alone", async () => {
+  const { migrateGame } = await import("../web/metroid-3/engine.js");
+  const game = newGame();
+  const ceres = game.steps.find((s) => s.checkpoint === "Ceres Escape");
+  ceres.igt = 37;
+  migrateGame(game); // first load of an older game
+  assert.equal(ceres.igt, null);
+  ceres.igt = 12; // anything saved after that is kept
+  migrateGame(game);
+  assert.equal(ceres.igt, 12);
+});
