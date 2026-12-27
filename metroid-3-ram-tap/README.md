@@ -29,7 +29,7 @@ The record feeds the [Metroid 3](../web/metroid-3/) tracker, which today is fill
 RetroArch + Snes9x core
         │  UDP localhost:55355  (READ_CORE_RAM / GET_STATUS)
         ▼
- poller (Linux, small script)  ──►  append-only diff log  (JSONL, raw source of truth)
+ poller (Go, one binary)  ──►  append-only diff log  (JSONL, raw source of truth)
         │                                   │
         │                                   ▼
         │                           event deriver (separate pass)
@@ -133,10 +133,54 @@ Generated tables and any dump of ROM bytes stay out of this repo. The RAM addres
 Metroid 3 is a browser-only app (no backend), so three options:
 
 - **A. File import.** The deriver writes events as a Metroid 3 import. Simplest, no live updates. First milestone.
-- **B. Local bridge.** The poller runs a small websocket server on localhost and the page connects to it. Works in Chromium and Firefox on an https page; Safari blocks it, and newer Chromium may show a local-network permission prompt (U8).
+- **B. Local bridge.** The Go helper serves the events over **Server-Sent Events** (plain `net/http`, no extra dependency) on localhost and the page reads them with `EventSource`. The helper sends CORS headers for the Metroid 3 origin. Works in Chromium and Firefox from an https page; Safari blocks it, and newer Chromium may show a local-network permission prompt (U8). SSE is one-way, which is all the page needs; a websocket would add a third-party dependency for nothing.
 - **C. The page speaks QUSB2SNES itself.** No helper of mine to run, if that bridge works with RetroArch.
 
 Matching a derived event to a route step: same category and same room or location index completes that planned step with the event's timestamp. Anything off-route becomes an unplanned step, using the existing "add step" path. Sessions could start and stop from `GET_STATUS` (playing or paused), using the existing session events.
+
+## Implementation (Go)
+
+Decision: the helper is a **Go** program that builds to one static binary. A lean container is optional.
+
+Why Go here: standard library covers everything needed (UDP client, JSON, HTTP and SSE, signals), no runtime to install, easy cross-compilation, and `go test` can run an in-process fake RetroArch UDP server, so the poller is tested without an emulator.
+
+**Layout** (follows the repo's `artifact-cache` pattern in [`skill/new-docker-app`](../skill/new-docker-app/SKILL.md)):
+
+```
+metroid-3-ram-tap/
+  cmd/ram-tap/main.go        subcommands: run, research, derive, verify, health
+  internal/config/           environment variables with defaults
+  internal/retroarch/        UDP client: READ_CORE_RAM, GET_STATUS, timeouts, retry once
+  internal/ramstate/         decode the whitelist blocks into named fields
+  internal/tap/              diff, debounce, snapshots, status records; writes the log
+  internal/derive/           log to events (once-only rule), using the lookup tables
+  internal/server/           /health, /state, /events (SSE), CORS for the Metroid 3 origin
+  whitelist.json             addresses and names, loaded at start (not compiled in)
+  Dockerfile
+```
+
+**Subcommands**
+- `run`: poll, write the JSONL log, serve `/health`, `/state` and `/events`.
+- `research`: full-RAM diff with the noise mask, for finding addresses.
+- `derive`: read a log, write events and a Metroid 3 import file (option A).
+- `verify`: read the current state and compare it with the 100% save expectations (see Verification).
+- `health`: exit 0 if the running instance answers; used by the container health check, since a minimal image has no `curl`.
+
+**Configuration** is environment variables with defaults, as in the repo's other Go apps: `RAMTAP_RETROARCH_ADDR` (default `127.0.0.1:55355`), `RAMTAP_POLL_MS` (default `1000`), `RAMTAP_DATA_DIR` (default `./data`, `/data` in the container), `RAMTAP_WHITELIST`, `RAMTAP_HTTP_ADDR` (default `127.0.0.1:8080`), `RAMTAP_ALLOW_ORIGIN` (the Metroid 3 origin). Logs are structured JSON via `slog`; the key settings are logged at startup.
+
+**State is a JSONL file, not SQLite.** The repo's Docker skill defaults to SQLite, but the raw log is append-only and wants to be readable with `grep` and `jq`. SQLite in Go means cgo or a large pure-Go driver, which works against the single static binary. A different store can be added later if querying the log gets awkward.
+
+**Build**
+```sh
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ram-tap ./cmd/ram-tap
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ...   # for a Pi or similar
+```
+
+**Container (optional)**
+- Multi-stage build: a `golang` builder stage, then `scratch` (or a distroless static image) with just the binary. Runs as a non-root user; `/data` is a volume; `HEALTHCHECK` calls `ram-tap health`.
+- **Networking is the catch.** RetroArch's UDP listener is on the host. On Linux the container usually needs `--network host` to reach `127.0.0.1:55355` (U14). With host networking there are no port mappings.
+- A GHCR build-and-push workflow would be copied from `.github/workflows/sworn.yml` per ADR 0009. The binary is the primary way to run it; the image is a convenience.
+- Repo conventions that apply: a `notes.md` while working and this `README.md` at the end, only this folder (and the workflow) committed, `go test ./...` and the run commands at the top of the final README.
 
 ## Verification
 
@@ -166,20 +210,22 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U5 | Map coordinates: whether the room header's map X/Y are enough for the map view, and how Ceres and Tourian are drawn. | map view | Extract headers from the ROM and plot them. Needs your ROM. |
 | U6 | When each boss flag is set: at death animation start or end, and how that compares with when you mark "Boss Clear" in the route. | boss timestamps | Observe during step 3 of Verification. |
 | U7 | After a death, an item picked up since the last save is lost in the game but stays recorded (once-only rule, first timestamp wins). Is that what you want, or should the re-collection time replace it? | timestamps after a death | Decision (yours). |
-| U8 | Delivery path into Metroid 3: file import first, or live; if live, bridge (B) vs QUSB2SNES (C). Whether QUSB2SNES or SNI work with your RetroArch version. Browser support for localhost websockets from an https page. | the bridge | Decision, then a small spike. |
-| U9 | Where the helper lives and what it is written in (Python, Node or Go). The repo's web rules do not cover a local helper, so it would be a top-level project folder like this one. | implementation | Decision (yours). |
+| U8 | Delivery path into Metroid 3: file import first, or live; if live, bridge (B, SSE) vs QUSB2SNES (C). Whether QUSB2SNES or SNI work with your RetroArch version. Browser support for a localhost event stream from an https page. | the bridge | Decision, then a small spike. |
+| U9 | ~~Language and home of the helper.~~ **Resolved: Go, in this top-level folder.** See [Implementation](#implementation-go). | | Done. |
+| U14 | Container networking, only if you run it in Docker: whether RetroArch's UDP command listener accepts connections from outside loopback. If it is loopback-only, the container needs `--network host` (Linux). | the container option, not the binary | Part of the U1 experiment. Needs your machine. |
 | U10 | Which ROM you have: region (NTSC-US, PAL, JP), header or headerless, hash. Affects ROM table extraction, not RAM reads. | tables | `sha1sum` the file and compare with known-good dumps. Needs your ROM. |
 | U11 | Pause handling: should `PAUSED` and `PLAYING` automatically stop and start Metroid 3 sessions, and should play time come from session events or from the in-game clock? | timestamps, sessions | Decision (yours), then a short test. |
 | U12 | Scope of "location": room-level is cheap. Pixel position (`$0AF6`/`$0AFA` plus scroll) is a bigger feature. | map view | Decision (yours). |
 | U13 | Success criteria: how fresh "near real time" has to be, and which fields are must-have for a first version. | milestones | Decision (yours). |
 
-Items U1, U2, U3, U5, U6 and U10 need a real emulator or the ROM. U4, U7, U8, U9, U11, U12 and U13 are decisions that cost nothing to make. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
+Items U1, U2, U3, U5, U6, U10 and U14 need a real emulator or the ROM. U4, U7, U8, U11, U12 and U13 are decisions that cost nothing to make. U14 only matters for the container. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
 
 ## Build order
 
 1. Spike (U1): enable network commands and read one value.
-2. Poller with a config whitelist, debouncing, snapshots, pause and resume status records, JSONL log, and the fake RetroArch server for tests (including a paused phase).
+2. Go poller (`go test`-able against an in-process fake RetroArch) with a config whitelist, debouncing, snapshots, pause and resume status records, JSONL log, and the fake RetroArch server for tests (including a paused phase).
 3. Verification on the 100% save and snapshot-diffs (U2, U6).
 4. Deriver, with file import into Metroid 3 (option A).
 5. ROM-derived tables (U3, U4, U5, U10), kept outside the repo.
-6. Live bridge (option B or C), after the decision in U8.
+6. Live bridge (option B, SSE, or C), after the decision in U8.
+7. Optional: container image and CI workflow (see Implementation).
