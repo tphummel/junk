@@ -15,6 +15,56 @@
   <style>
     html { touch-action: manipulation; }
   </style>
+  <script>
+    // Erase-everything page: open /metroid-3/?reset=1. It runs before the app starts and stops the app from
+    // starting, so it works even when the app itself cannot load. It asks first, then removes this app's stored
+    // games (IndexedDB and the localStorage fallback), the service worker and its cached files.
+    (function () {
+      if (!/(^|[?&])reset=1(&|$)/.test(location.search)) return;
+      window.stop();
+      var home = location.pathname;
+      document.documentElement.innerHTML =
+        '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<meta name="color-scheme" content="light dark"><title>Erase Metroid 3 data</title></head>' +
+        '<body style="font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:0 auto;padding:1.25rem">' +
+        '<h1 style="font-size:1.3rem">Erase all Metroid 3 data?</h1>' +
+        '<p>This permanently deletes <b>every game and journal entry</b> stored in this browser for Metroid 3, and the app\'s cached files. ' +
+        'It cannot be undone. Nothing else on this site, and no other site, is touched.</p>' +
+        '<p id="m3r-status" role="status"></p>' +
+        '<p><button id="m3r-go" style="font:inherit;padding:.6rem 1rem;color:#b00020">Erase everything and start from zero</button> ' +
+        '<button id="m3r-cancel" style="font:inherit;padding:.6rem 1rem">Cancel</button></p></body>';
+      var status = document.getElementById('m3r-status');
+      function say(t) { status.textContent = t; }
+      document.getElementById('m3r-cancel').onclick = function () { location.replace(home); };
+      document.getElementById('m3r-go').onclick = function () {
+        var go = document.getElementById('m3r-go');
+        go.disabled = true; say('Erasing…');
+        var jobs = [];
+        jobs.push(new Promise(function (resolve) {
+          var settled = false, timer;
+          function done(v) { if (settled) return; settled = true; clearTimeout(timer); resolve(v); }
+          try {
+            var req = indexedDB.deleteDatabase('metroid-3');
+            timer = setTimeout(function () { done('timeout'); }, 15000);
+            req.onsuccess = function () { done('ok'); };
+            req.onerror = function () { done('error'); };
+            req.onblocked = function () { say('Another tab or window of this site is still open and is holding the data. Close it; this will continue by itself.'); };
+          } catch (e) { done('error'); }
+        }));
+        try {
+          Object.keys(localStorage).forEach(function (k) { if (k.indexOf('metroid-3:') === 0) localStorage.removeItem(k); });
+        } catch (e) { /* no localStorage */ }
+        jobs.push((navigator.serviceWorker && navigator.serviceWorker.getRegistrations
+          ? navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })
+          : Promise.resolve()).catch(function () {}));
+        jobs.push((window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }) : Promise.resolve()).catch(function () {}));
+        Promise.all(jobs).then(function (r) {
+          if (r[0] === 'ok') { say('Erased. Starting from zero…'); setTimeout(function () { location.replace(home); }, 700); }
+          else { go.disabled = false; say('The browser did not finish erasing (' + r[0] + '). Close every tab and window of this site, then press the button again.'); }
+        });
+      };
+    })();
+  </script>
 </head>
 <body class="m3">
   <header class="app-header no-print">
@@ -25,7 +75,7 @@
     </div>
   </header>
   <main id="app"><p class="muted">Loading…</p></main>
-  <footer class="app-version no-print"><small id="version">2026-12-27T17:57:06Z</small> <!-- ADR 0002: refresh on every change to the page --></footer>
+  <footer class="app-version no-print"><small id="version">2026-12-27T18:36:04Z</small> <!-- ADR 0002: refresh on every change to the page --></footer>
   <dialog id="dlg"></dialog>
   <input type="file" id="file-input" class="visually-hidden" multiple tabindex="-1" aria-hidden="true" accept=".json,.csv,.html,.htm,.txt,application/json,text/csv,text/html,text/plain">
   <noscript><p style="padding:1rem">Metroid 3 needs JavaScript. Everything is stored in your browser; nothing is sent anywhere.</p></noscript>
@@ -39,7 +89,7 @@
         var app = document.getElementById('app');
         app.innerHTML = '<div class="notice"><b>Metroid 3 has not started.</b> ' + why +
           '<p>Your games are stored in this browser and have <b>not</b> been deleted.</p>' +
-          '<p>Close other tabs or windows of this site, then reload. If that does not help, clear the app cache (this does not touch your games).</p>' +
+          '<p>Close other tabs or windows of this site, then reload. If that does not help, clear the app cache (this does not touch your games). If your saved data is damaged beyond use, you can <a href="?reset=1">erase it and start from zero</a>.</p>' +
           '<div class="toolbar"><button type="button" class="primary" id="m3-reload">Reload</button>' +
           '<button type="button" id="m3-clear">Clear app cache and reload</button></div></div>';
         document.getElementById('m3-reload').onclick = function () { location.reload(); };
