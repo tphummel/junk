@@ -20,6 +20,8 @@ The record feeds the [Metroid 3](../web/metroid-3/) tracker, which today is fill
 - Netplay, randomizer support, or ROM hacks. Vanilla only for now.
 - Shipping the ROM, or anything extracted directly from it, in this repo.
 - Real-time rendering at game frame rate. A few polls per second is enough.
+- Special handling for fast-forward, rewind, save-state loading or run-ahead. The player does not use them, so the design does not support them. Pausing and resuming the game is expected and supported.
+- Special handling for dying. The design only keeps it harmless (see [Reading rules](#reading-rules)); it does not try to model it.
 
 ## Overview
 
@@ -84,7 +86,7 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 ```
 
 - A full whitelist **snapshot** at start and every few minutes, so state can be rebuilt from any point.
-- Both clocks on every record: wall time and in-game time. If they diverge, the emulator was paused, fast-forwarded or loaded a state.
+- Both clocks on every record: wall time and in-game time. If they diverge, the emulator was paused.
 - Whitelist only. Diffing all 128 KB would log tens of KB a second of frame counters, scroll, sprites and RNG.
 - **Research mode** is separate: diff all of RAM with a noise mask (bytes that change during a minute of idle play are masked out). Used only to find addresses, never in normal play.
 
@@ -92,7 +94,9 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 
 - Only log while `$0998` says gameplay. Menus, room loads and the title screen hold junk.
 - Debounce: a new value must hold for two consecutive polls before it is logged.
-- Rollback: if the in-game clock or a counter goes backwards (death, reset, save-state load, rewind), write a `rollback` marker and carry on. Never undo anything automatically.
+- **Pause and resume are expected.** `GET_STATUS` is polled on every tick; a change between playing and paused writes a `status` record (`{"t":...,"status":"PAUSED"}` and `PLAYING`). While paused, RAM does not change and the in-game clock stops, so no game diffs appear. If RetroArch stops answering reads while paused, a timeout during a paused status is a normal gap, not an error (U1).
+- The in-game pause menu (the Start-button screen) is a different game state from `08`. It is not logged as gameplay but it is not junk either; the poller keeps its last good values through it.
+- **Death and reloads get no special handling.** RAM returning to an older save shows up as ordinary diffs (values going down). The log stores them raw. The deriver only reacts to increases and newly set bits, and records each item, tank, boss flag or location once (see [Derived events](#derived-events)), so nothing is un-collected and nothing is double-counted.
 - Poll interval is configurable. One second is enough for flags that stay set (items, bosses, tanks). Four a second gives tighter timestamps and costs nothing locally. Only changes are written either way.
 - Do not use "the room at poll time" to say where an item was found. A one-second poll credits the next room if the player leaves quickly. Use the item's own bit index (see tables).
 
@@ -108,7 +112,9 @@ The deriver reads the log and emits:
 | bit set in `$D8xx` item region | pickup at a specific location index |
 | bit set in boss flags | boss defeated |
 | `$079B` / `$079F` change | room / area change |
-| `rollback` marker | branch point, flagged |
+| `status` record (`PAUSED` / `PLAYING`) | pause and resume markers, used for play-time and sessions |
+
+Rule: each item bit, pack, tank, boss flag and location index produces **one** event, the first time it is seen set. Decreases in the log are ignored. That makes death and reloading harmless without any rollback logic, but it also means that an item picked up and then lost to a death before saving stays recorded as collected, at its first timestamp (U7).
 
 It needs two lookup tables (below). Without them it can still report *what* was collected and *when*, but not *where*.
 
@@ -142,9 +148,9 @@ Matching a derived event to a route step: same category and same room or locatio
 ## Failure modes
 
 - UDP replies lost or duplicated: retry once, then skip the tick; never block.
-- RetroArch closed or paused: log a gap marker, resume on its own.
-- Save-state load or rewind: handled by rollback markers.
-- Unsaved progress lost on death: RAM goes back to the last save. Logged as a rollback; what counts as "progress" is a decision (U7).
+- RetroArch closed: log a gap marker, resume on its own when it comes back. Paused is not a failure (see Reading rules).
+- Rewind, save-state loading and fast-forward: unsupported. If they happen, the log still holds raw diffs, but timestamps and ordering may mislead.
+- Death: RAM goes back to the last save. Harmless to the log; see the once-only rule and U7.
 - Region or ROM revision differences: RAM addresses are the same; ROM table offsets may not be (U10).
 
 ## Unknowns
@@ -153,17 +159,17 @@ What has to be settled before this design can be called complete. "Needs your ma
 
 | # | Unknown | Blocks | How to resolve |
 |---|---|---|---|
-| U1 | RetroArch command semantics on your build: `READ_CORE_RAM` vs `READ_CORE_MEMORY`, how Snes9x maps `$7E0000`, max bytes per UDP reply, behaviour while paused, differences in Flatpak/AppImage/distro builds, and whether rewind or run-ahead affect reads. | the transport, everything | 10-minute experiment (Verification step 1). Needs your machine. |
+| U1 | RetroArch command semantics on your build: `READ_CORE_RAM` vs `READ_CORE_MEMORY`, how Snes9x maps `$7E0000`, max bytes per UDP reply, whether reads and `GET_STATUS` still answer while the game is paused, and differences in Flatpak/AppImage/distro builds. | the transport, everything | 10-minute experiment (Verification step 1). Needs your machine. |
 | U2 | Correctness of the M-confidence addresses: clock, boss flag layout and which bit is which boss, item-bit region layout. Also which `$0998` values occur during door transitions, pause and save screens. | event decoding | Snapshot-diff method and the 100% save (Verification 2 and 3). Needs your machine. |
 | U3 | Item-location table: the order of the 100 item bits and whether tanks, items and chozo/hidden items share one array. Source: ROM scan or community list. | "where was it collected" | Write the ROM scan, or learn the table by playing. Needs your ROM. |
 | U4 | Room names keyed by header address: which source, its license, and whether it matches the route's names; rooms with several states. | room names, step matching | Choose a source, then script a cross-check against the 80 room names in the route. |
 | U5 | Map coordinates: whether the room header's map X/Y are enough for the map view, and how Ceres and Tourian are drawn. | map view | Extract headers from the ROM and plot them. Needs your ROM. |
 | U6 | When each boss flag is set: at death animation start or end, and how that compares with when you mark "Boss Clear" in the route. | boss timestamps | Observe during step 3 of Verification. |
-| U7 | What counts as progress when state is lost: items taken, then death before saving. Log everything and mark rollbacks, or track only what survives a save? | the tracker's source of truth | Decision (yours). |
+| U7 | After a death, an item picked up since the last save is lost in the game but stays recorded (once-only rule, first timestamp wins). Is that what you want, or should the re-collection time replace it? | timestamps after a death | Decision (yours). |
 | U8 | Delivery path into Metroid 3: file import first, or live; if live, bridge (B) vs QUSB2SNES (C). Whether QUSB2SNES or SNI work with your RetroArch version. Browser support for localhost websockets from an https page. | the bridge | Decision, then a small spike. |
 | U9 | Where the helper lives and what it is written in (Python, Node or Go). The repo's web rules do not cover a local helper, so it would be a top-level project folder like this one. | implementation | Decision (yours). |
 | U10 | Which ROM you have: region (NTSC-US, PAL, JP), header or headerless, hash. Affects ROM table extraction, not RAM reads. | tables | `sha1sum` the file and compare with known-good dumps. Needs your ROM. |
-| U11 | Timing semantics: how to treat fast-forward, pause and slowdown against wall time, and whether to start and stop Metroid 3 sessions automatically from `GET_STATUS`. | timestamps, sessions | Decision plus a short test. |
+| U11 | Pause handling: should `PAUSED` and `PLAYING` automatically stop and start Metroid 3 sessions, and should play time come from session events or from the in-game clock? | timestamps, sessions | Decision (yours), then a short test. |
 | U12 | Scope of "location": room-level is cheap. Pixel position (`$0AF6`/`$0AFA` plus scroll) is a bigger feature. | map view | Decision (yours). |
 | U13 | Success criteria: how fresh "near real time" has to be, and which fields are must-have for a first version. | milestones | Decision (yours). |
 
@@ -172,7 +178,7 @@ Items U1, U2, U3, U5, U6 and U10 need a real emulator or the ROM. U4, U7, U8, U9
 ## Build order
 
 1. Spike (U1): enable network commands and read one value.
-2. Poller with a config whitelist, debouncing, snapshots, rollback markers, JSONL log, and the fake RetroArch server for tests.
+2. Poller with a config whitelist, debouncing, snapshots, pause and resume status records, JSONL log, and the fake RetroArch server for tests (including a paused phase).
 3. Verification on the 100% save and snapshot-diffs (U2, U6).
 4. Deriver, with file import into Metroid 3 (option A).
 5. ROM-derived tables (U3, U4, U5, U10), kept outside the repo.
