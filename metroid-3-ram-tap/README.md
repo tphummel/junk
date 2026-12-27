@@ -27,6 +27,9 @@ Track a running Super Metroid game (Snes9x core in RetroArch) in near real time 
 9. **Session start and session end events** bracket every capture, with both clocks and the reason it ended (see [Capture sessions](#capture-sessions)). **Pausing the emulator and opening the in-game Start menu or map never start or end a session.** They are events inside it (`status` and `menu`).
 10. **Strict resume.** A game in progress is resumed in RetroArch and the tool is re-attached. The tracker must match the game exactly. If it does not, that is raised **immediately**, before the game continues, for you to resolve (see [Resume and reconciliation](#resume-and-reconciliation)). The tool never starts tracking a game that is already in progress and never adjusts the tracker silently.
 11. **Standalone.** No import or export with Metroid 3 or the spreadsheet.
+12. **In-game save stations are not supported.** If one is used, it is logged as a `save` event, and nothing relies on it (see [Save stations](#save-stations)). The expected way to resume is a RetroArch save state.
+13. **No web portal. The display is a terminal report that updates itself whenever something changes** (see [Display](#display)).
+14. **Map progress is a counter**: the number of explored map squares, attached to every event. Exploring a new square is not an event of its own (see [Map progress counter](#map-progress-counter)).
 
 ## Non-goals
 
@@ -34,7 +37,10 @@ Track a running Super Metroid game (Snes9x core in RetroArch) in near real time 
 - Netplay, randomizer support, or ROM hacks. Vanilla only for now.
 - Shipping the ROM, or anything extracted directly from it, in this repo.
 - Real-time rendering at game frame rate. A few polls per second is enough.
-- Reading the `.srm` save file or RetroArch save states. Progress comes from live RAM, so nothing waits for a save room.
+- Reading the `.srm` save file or RetroArch state files from disk. Progress comes from live RAM. (Loading a state *in* RetroArch is fine and is the expected way to resume.)
+- Relying on in-game save stations for anything. Using one is logged; that is all.
+- A web dashboard, an HTTP server, or any browser interface.
+- A live map view. The map counter is stored so one can be built later; it is not part of v1.
 - Tracking a game that is already in progress when the tool has no record of it. The tool starts from a new game, or resumes a run it already has.
 - Supporting fast-forward, rewind or run-ahead. Anything that makes the game differ from the tracker, rewinds included, simply shows as a mismatch.
 - Any integration with the Metroid 3 web app, its route, or the spreadsheet.
@@ -51,16 +57,15 @@ RetroArch + Snes9x core
         │                       tracker: derive events, hold run state,
         │                       reconcile against the game on every attach
         ▼                                   │
- alerts (terminal, dashboard,               ▼
- optional hook, emulator pause)    display: terminal feed + local web dashboard
-                                   (served by the same binary)
+ alerts (terminal banner, bell,             ▼
+ optional hook, emulator pause)    terminal report: redraws itself on every change
 ```
 
 Three layers, kept apart so each can be fixed without redoing the others:
 
 1. **Poller**: reads a whitelist of addresses, writes only what changed.
 2. **Tracker**: turns raw diffs into events, holds the run's state, and checks that state against the game.
-3. **Display**: a terminal feed and a local web dashboard, both fed by the tracker.
+3. **Display**: one terminal report that redraws itself when anything changes.
 
 ## Where the game's state lives
 
@@ -76,7 +81,7 @@ How they relate: the game keeps the player's progress (items, tanks, boss and ev
 
 The emulator's own internals (CPU registers, the core's data structures) are not read directly. The libretro core hands RetroArch a pointer to the emulated work RAM and save RAM, and RetroArch's network commands read through that. Scanning the emulator process's memory instead would be fragile and is not needed.
 
-One consequence matters for resuming: after a death, or when you resume from the in-game save, the game loads the last *saved* data into live RAM, so progress made since that save is gone from the game while the tracker still has it. That is exactly what the [resume check](#resume-and-reconciliation) catches.
+The expected way to resume is a **RetroArch save state**, which restores live RAM to exactly what it was when you made the state. The in-game save stations are not part of the plan. If the game is ever resumed from its own save instead, or after a death, the game loads the last *saved* data into live RAM, so progress made since that save is gone from the game while the tracker still has it. That is exactly what the [resume check](#resume-and-reconciliation) catches.
 
 ## RetroArch side
 
@@ -108,7 +113,7 @@ Work RAM offset equals the `$7Exxxx` address minus `$7E0000`. Confidence: **H** 
 | `$7E09DA`..`$09E0` | Game clock: frames, seconds, minutes, hours | M |
 | `$7ED820`..`$D82F` | Event and boss flags (one byte per area from `$D828`) | M |
 | `$7ED8B0`..`$D8EF` | Opened-door bits (doors that stay open once opened) | L |
-| `$7ED908`..`$D91A` | Map-explored and map-station bits | L |
+| `$7ED908`.. (about `0x600` bytes, 6 areas of `0x100`) | Explored map squares, one bit each. Read every tick and counted, never diffed (see [Map progress counter](#map-progress-counter)). The exact range is U28. | L |
 | `$7ED870`..`$D8AF` | Item-collected bits, one per pickup location | M |
 
 Item mask bits (`$09A4`): Varia `0001`, Spring Ball `0002`, Morph Ball `0004`, Screw Attack `0008`, Gravity `0020`, Hi-Jump `0100`, Space Jump `0200`, Bombs `1000`, Speed Booster `2000`, Grapple `4000`, X-Ray `8000`.
@@ -128,15 +133,17 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 - Both clocks on every record: wall time and in-game time. If they diverge, the emulator was paused.
 - Whitelist only. Diffing all 128 KB would log tens of KB a second of frame counters, scroll, sprites and RNG.
 - **The clock is read every tick but not diffed byte for byte.** The frames and seconds fields change on every poll, so diffing them would write four records a second. They are used to fill in the `igt` field on each record, and the log gets a clock record only when the minute changes (see [In-game clock](#in-game-clock-and-minute-events)).
+- **The map region is read every tick but not diffed.** It is only counted (see [Map progress counter](#map-progress-counter)), so exploring a new square writes nothing.
 - **Research mode** is separate: diff all of RAM with a noise mask (bytes that change during a minute of idle play are masked out). Used only to find addresses, never in normal play.
 
 ## Reading rules
 
 - Classify the game state (`$0998`) on every tick into a **mode**: `play` (normal gameplay), `door` (room transition), `menu` (the in-game Start menu, including its fade in and out), `title` (title, file select, loading) and `other` (death, cutscenes). The exact state values for each mode are an open item (U16). Mode changes are logged as `mode` records; they are the source of the room and menu events below.
-- Item, ammo, boss and clock values are only trusted in `play`, `door` and `menu`. In `title` and `other` the work RAM is mid-load and holds junk, so those ticks are skipped. The one exception is the resume check, which runs the moment a loaded game reaches `play`.
+- Item, ammo, boss and clock values are only trusted in `play`, `door` and `menu`. In `title` and `other` the work RAM is mid-load and holds junk, so those ticks are skipped. The one exception is the resume check, which runs the moment a loaded game reaches `play`, and the discontinuity check below, which runs every tick.
 - Debounce: a new value must hold for two consecutive polls before it is logged.
 - **Pause and resume are expected.** `GET_STATUS` is polled on every tick; a change between playing and paused writes a `status` record (`{"t":...,"status":"PAUSED"}` and `PLAYING`). While paused, RAM does not change and the in-game clock stops, so no game diffs appear. If RetroArch stops answering reads while paused, a timeout during a paused status is a normal gap, not an error (U1).
 - The in-game Start menu is a different game state from normal gameplay (`08`), and its values are not junk: RAM is stable and valid while it is open. Only the player-equipment toggles on the equipment screen change anything (the "equipped" masks), and those are ordinary diffs.
+- **Loading a RetroArch state mid-run** replaces RAM instantly, with no title screen in between, so the check cannot rely on a mode change. Every tick the tracker looks for a discontinuity: a progress bit that goes from set to clear, the in-game clock going backwards or jumping forward by more than a poll interval can explain, or the room and position changing implausibly. Any of these is treated as a `load` and runs the resume check.
 - **Nothing is adjusted silently.** If the game's progress ever differs from the tracker, whether on attach, after a death and reload, or at any other moment, it is a mismatch and is raised (see [Resume and reconciliation](#resume-and-reconciliation)). The log keeps every raw diff either way.
 - **Poll four times a second** (every 250 ms). A tick is a handful of small block reads over localhost, well under a few milliseconds. A pickup is timestamped to within a quarter second and reaches the display within a quarter second. Only changes are written. The interval is configurable. While the mode is `title` (the moment a game is being loaded) the poller can speed up, since that is when the resume check must fire.
 - Reading several blocks takes a few milliseconds, so a read can straddle a game frame and see two blocks from slightly different moments. The debounce rule absorbs this; at 4/s it is rare and harmless.
@@ -165,7 +172,12 @@ Emitted on the first successful read of a running game: when the poller starts w
 
 ### Loading a game inside a session
 
-Starting a game in RetroArch is not the same as a capture session starting. When the mode goes from `title` (title screen, file select, loading) into `play`, a `load` event is emitted with the save slot and the clock the game restarted from. It triggers the resume check below. It is also how a death or reset shows up: the game goes through the title or continue screen, the clock jumps back, a `load` follows, and the check runs again.
+Loading a state or a game is not the same as a capture session starting. A `load` event is emitted with the clock the game restarted from, and triggers the resume check below, when either:
+
+- the mode goes from `title` (title screen, file select, loading) into `play`, as when a game is started or continued; or
+- a discontinuity is seen while already in `play` (see Reading rules), which is how loading a RetroArch state while running shows up.
+
+It is also how a death or reset shows up.
 
 ### Session end
 
@@ -209,18 +221,18 @@ Two sets of values are compared on every attach and every game load:
 | Set | Values | Rule |
 |---|---|---|
 | **Progress** | collected-items and beams masks, max energy and max reserve, max missiles/supers/power bombs, the item-location bits, the event, boss and gate bits, the opened-door bits | **Must match exactly.** Any difference is a mismatch. |
-| **Identity** | save slot, content checksum | Must match the run. A different slot or ROM is a mismatch. |
-| **Clock** | in-game clock | The game's clock may be *behind* the tracker's (resumed from an earlier save; it will replay those minutes). It may not be *ahead*: that means play the tracker never saw. Ahead is a mismatch. |
-| **Informational** | room, position, current energy and ammo, equipped masks, selected HUD item, map-explored bits | Shown, never a mismatch. These legitimately differ after loading a save (you resume at the save station, with full energy). |
+| **Identity** | content checksum | Must match the run. A different ROM is a mismatch. |
+| **Clock** | in-game clock | Resuming from a RetroArch state made while the tool was watching, the game's clock equals the tracker's last clock. It may be *behind* (an older state, with the same progress; shown as informational). It may not be *ahead*: that means play the tracker never saw. Ahead is a mismatch. |
+| **Informational** | save slot, room, position, current energy and ammo, equipped masks, selected HUD item, the map counter | Shown, never a mismatch. The map counter is deliberately informational (see below). |
 
-What belongs in which row is a decision for the build (U23).
+What belongs in which row is a decision for the build (U23). **Decided:** the map counter is informational, and the save slot is informational.
 
 ### When the check runs
 
-- On the first successful read of a game in `play`.
-- On every `load` event, which is the first tick in `play` after the title screen. This covers loading a save slot, loading a RetroArch state, and the continue screen after a death.
+- On the first successful read of a game in `play`. When you relaunch RetroArch and let it load your state, this is that read.
+- On every `load` event: the first tick in `play` after the title screen, and any discontinuity seen while already playing (a state loaded mid-run).
 
-During loading the progress block is already in RAM before gameplay begins, so the check fires on the first `play` tick. The poller speeds up while in `title` mode so that this is at most a tick or two after play starts. The check needs the mismatch to appear on two consecutive reads, so a half-loaded block does not raise a false alarm.
+For a state load the new RAM is complete on the first tick it appears, so the check fires on that tick. For a game started through the title screen, the progress block is already in RAM before gameplay begins and the poller speeds up while in `title` mode, so the check fires at most a tick or two after play starts. The check needs the mismatch to appear on two consecutive reads, so a half-loaded block does not raise a false alarm.
 
 ### Starting a run
 
@@ -234,8 +246,8 @@ A run begins at a **new game**. The tool recognises a new game as: the mode goes
 1. **A `mismatch` event is written**, with the full diff: each differing value by name, the tracker's value, the game's value, and both clocks. The direction is named:
    - **game behind tracker**: progress was lost. Typically unsaved progress after a death, or resuming from an older save.
    - **game ahead of tracker**: progress the tracker never saw. Play happened while the tool was not running, or in the last quarter second before the previous session ended.
-   - **different**: another save slot, another ROM, or a new game over a run in progress.
-2. **It is raised immediately**: a loud banner in the terminal (with the bell), the dashboard turns red and shows the diff, `/state` reports `MISMATCH`, and an optional command runs (`RAMTAP_ON_MISMATCH_CMD`, for example `notify-send`).
+   - **different**: another ROM, or a new game over a run in progress.
+2. **It is raised immediately**: a loud banner at the top of the terminal report (with the bell) shows the diff, `status.json` reports `MISMATCH`, and an optional command runs (`RAMTAP_ON_MISMATCH_CMD`, for example `notify-send`).
 3. **The emulator is paused**, if it was playing, with `PAUSE_TOGGLE` (`RAMTAP_PAUSE_ON_MISMATCH`, default on). This is how "before the game continues" is literally true. You unpause it yourself once you have resolved the difference; the tool never unpauses.
 4. **The tracker halts.** It keeps polling and keeps logging raw diffs (marked `mismatch`), but it derives no progress events and changes no run state until you resolve it.
 
@@ -251,18 +263,39 @@ An explicit `reconcile` is the only way the tracker's record changes other than 
 
 | Situation | Result |
 |---|---|
-| Quit RetroArch, relaunch, load the same save, nothing lost | `match`. Carries on. The clock may be behind, shown as informational. |
-| Collected an item, quit without saving, reloaded the save | Mismatch, game behind. Emulator paused. |
-| Died, continued from the last save | The same, caught at the first `play` tick after the continue screen. |
+| Quit RetroArch (its state saved), relaunch with the state loaded | `match`. Carries on. |
+| Loaded a different or older RetroArch state with the same progress | `match`, with the clock behind shown as informational |
+| Loaded an older state, with progress the tracker has already recorded | Mismatch, game behind. Emulator paused. |
+| Died, then loaded the last RetroArch state or continued | The same, caught the tick the new RAM appears |
+| Resumed from the in-game save instead of a state | Mismatch if anything was lost since that save, otherwise `match` |
 | Played with the tool not running, then attached | Mismatch, game ahead. |
-| Loaded a different save slot | Mismatch, different. |
-| Loaded a RetroArch state made while the tool was running | `match` (the state equals what the tool last saw), apart from at most the last quarter second. |
+| Started a new game over a run in progress | Mismatch, different. |
 | Tool crashed, restarted | Crash recovery closes the old session, then the normal check runs. |
 | First ever attach, game already well along | Refused: the tool only starts from a new game. |
 
 ### Why this replaces the earlier "once-only" rule
 
 An earlier draft recorded each item once, ignored decreases, and treated attaching mid-game as a baseline with unknown times. That quietly hides exactly the cases you want to see. With strict reconciliation there is no baseline and no silent rule: any difference is raised, and an explicit `reconcile` is recorded when you decide.
+
+## Save stations
+
+In-game save stations are not supported and nothing relies on them.
+
+- **Logged, not used.** If you save at a station, a `save` event is written (both clocks, the room, the save slot if readable). That is all.
+- **Never a data source.** Progress comes from live RAM. The `.srm` file and the save slots are not read, and the resume check does not depend on whether you saved.
+- **Detection** is by the game state or a variable that is set during the save sequence. Which one is unknown (U25). If it cannot be detected reliably, the `save` event is simply absent; nothing else is affected.
+- **Resuming is expected to use a RetroArch save state**, made and loaded in RetroArch. The tool does not read state files; it only sees the RAM they restore, and checks it like any other resume.
+
+## Map progress counter
+
+The game records which map squares you have explored, one bit each, for all areas. This design stores it as **one number that only goes up** and nothing else in v1.
+
+- **The counter** is the number of explored squares (the count of set bits across the whole explored-map region). It may also be kept per area (six small numbers); that is cheap and is an open detail (U28).
+- **Read every tick, never diffed.** Exploring a new square is **not an event** and writes no record. The tool just reads the region and counts the bits.
+- **Attached to every event.** Every event the tracker emits (items, rooms, menu, gates, clock, sessions, saves) carries `"map":<count>`. Because the minute `clock` event carries it too, the log has the counter at least once a minute, a time series of exploration for free.
+- **Informational only.** It takes no part in the resume check. After loading an older state the counter is simply lower.
+- **Not a live map yet.** A map view built from the explored squares is left for later (not v1). To keep that possible without a redesign, the periodic snapshots and the session start and end records may also include the raw explored-map bytes (about 1.5 KB each, a few per hour). That is a decision (U28); if it is off, a future map view could only be rebuilt from the counter's history, not the squares.
+- **Cost:** the region is a bit over a kilobyte, so reading it takes a couple of UDP requests per tick. Negligible, but the reply size limit decides how many (U1).
 
 ## Derived events
 
@@ -278,13 +311,16 @@ The tracker reads the log and emits:
 | `$079B` / `$079F` change | room / area change |
 | `status` record (`PAUSED` / `PLAYING`) | pause and resume markers |
 | `session_start` / `session_end` records | capture bounds |
-| mode enters `play` from `title` | `load` event: a game was loaded or continued, with the save slot and the clock it started from |
+| mode enters `play` from `title`, or a discontinuity while playing | `load` event: a game or state was loaded, with the clock it started from |
 | a new game | `run_start` event |
+| an in-game save is detected | `save` event (logged only; see Save stations) |
 | progress differs from the tracker | `mismatch`, then `mismatch_cleared` or `reconcile` (see above) |
 | bit set in the event, door or map regions | `gate` event, named from `flags.json`; unnamed bits still emit an `unnamed` gate event (see Game gates) |
 | minute change in the game clock | `clock` event, one per in-game minute (see below) |
 | `$079B` changes while in `play` or `door` | `room` event: entered room (see below) |
 | mode enters / leaves `menu` | `menu` open and close events; screen changes inside the menu |
+
+Every event, whatever its kind, also carries the current `map` counter (see [Map progress counter](#map-progress-counter)).
 
 The tracker holds the run's progress set as state; an item, pack, tank, boss or gate event fires when a value goes from unset to set **in that state**. Because progress changes only through observed diffs or an explicit `reconcile`, an event never fires twice for the same item unless a reconcile first removed it.
 
@@ -303,7 +339,7 @@ Every time the in-game clock rolls over to a new minute, there is an event.
   `igt` is hours, minutes, seconds. `t` is when the poller saw it. `wallOffsetMs` is the optional refinement: the seconds and frames fields say how far past the exact rollover the poll landed, so the true rollover time is `t` plus that offset (when no pause happened in between).
 - **It is the game's clock, not wall time.** It stops when the game is paused, so minute events stop too. While RetroArch reports `PLAYING`, a gap with no minute events means the game is not in gameplay (menus, a long transition). That makes the minute event a heartbeat as well as a counter.
 - **If polls are missed** (a lost UDP reply), the next poll may see the minute jump by two. The tracker emits one event per skipped minute, marked `"filled":true`, so the series has no holes.
-- **After a death or a load from an earlier save** the game's clock is behind the tracker's. That is not a mismatch by itself (clock behind is informational), but any progress lost with it is. After a `reconcile`, the tracker's clock continues from the game's value, and the replayed minutes emit their own events.
+- **After a death or a load of an older state** the game's clock is behind the tracker's. That is not a mismatch by itself (clock behind is informational), but any progress lost with it is. After a `reconcile`, the tracker's clock continues from the game's value, and the replayed minutes emit their own events.
 - **The gameplay gate:** clock records follow the same rule as everything else (only logged while `$0998` says gameplay). A minute that rolls over during a door transition is therefore reported on the first poll after it, a second or two late, with the correct `igt`.
 - **Volume:** about 60 events an hour. Negligible.
 - **Region:** the game counts frames, 60 to a "second" regardless of region. On a 50 Hz PAL ROM a game minute is longer than a real minute (U10, U15). NTSC at normal speed: game time and wall time advance together.
@@ -315,7 +351,7 @@ Every time the in-game clock rolls over to a new minute, there is an event.
 Each derived event, whatever its kind, has this shape:
 
 ```json
-{"type":"item","name":"Spazer","t":"2026-12-27T15:03:12.4Z","igt":[0,41,12],"frames":31,"window":{"t":["2026-12-27T15:03:12.15Z","2026-12-27T15:03:12.40Z"],"igt":[[0,41,12],[0,41,12]]}}
+{"type":"item","name":"Spazer","t":"2026-12-27T15:03:12.4Z","igt":[0,41,12],"frames":31,"map":312,"window":{"t":["2026-12-27T15:03:12.15Z","2026-12-27T15:03:12.40Z"],"igt":[[0,41,12],[0,41,12]]}}
 ```
 
 - `t` and `igt` (with `frames`) are from the first poll that saw the change.
@@ -330,7 +366,7 @@ Each derived event, whatever its kind, has this shape:
 - **Timing:** the pointer changes during the door transition, and the transition takes about a second or two, so a `room` event is stamped at the first poll that sees the new pointer, within a quarter second of it changing. Rooms cannot be entered and left between two polls through doors. Elevators and other transitions need checking (U17).
 - **Also emitted:** the first room read in a session and after loading a game, marked `"initial":true` so it is not counted as an entry.
 - **Volume:** a few hundred room events per hour of play.
-- **In the tool:** the dashboard shows the current room and area and the last few rooms; the log keeps all of them for per-room time spent and a future room trail.
+- **In the tool:** the report shows the current room and area and the last few rooms; the log keeps all of them for per-room time spent and a future room trail.
 
 ### Opening and closing the Start menu
 
@@ -349,7 +385,7 @@ Each derived event, whatever its kind, has this shape:
 
 The game keeps most of these as **persistent flag bits** in the same live RAM block as the boss flags, so they can be treated like any other latched bit. I do not have a trustworthy list of which bit is which gate, and getting that wrong would silently mislabel events. So the design does not hard-code names. It records *every* change in the flag regions and names the bits from a data file.
 
-- **Regions watched:** the event and boss flags (`$7ED820`..`$D82F`), the opened-door bits and the map bits. Together a few hundred bytes. The exact regions and sizes are verified in the research step (U18).
+- **Regions watched:** the event and boss flags (`$7ED820`..`$D82F`) and the opened-door bits. Together a few hundred bytes. The explored-map squares are *not* a gate region; they are a counter (see below). The exact regions and sizes are verified in the research step (U18).
 - **`flags.json`** maps a byte, a bit and a name, with a category (`gate`, `boss`, `map`, `door`) and a description. It is loaded at start, so a new name is a data edit, not a code change.
 - **The event:** when a watched bit becomes set, a `gate` event is emitted with the name and both clocks, in the same shape as every other event. A bit with no name still emits, as `unnamed` with its address and bit (for example `D82A.3`), so nothing is lost while the table is incomplete.
 - Gate bits are part of the **progress set**, so they take part in the resume check like items do.
@@ -359,7 +395,7 @@ The game keeps most of these as **persistent flag bits** in the same live RAM bl
 You find the bit by doing the thing once:
 
 1. Run the poller. Do the action in game (break the tube).
-2. Right then, run `ram-tap mark "broke maridia tube"` (or press the Mark button in the dashboard, via `POST /mark`).
+2. Right then, from a second terminal, run `ram-tap mark "broke maridia tube"` (it is picked up by the running tool; see Display).
 3. The log now has a marker and, within a second, a diff showing one or two new bits. `ram-tap research --suggest` lists the bits that changed within a few seconds of each marker and proposes `flags.json` entries with your label as the name.
 4. Review, accept, commit the data file. From then on that gate is a named event.
 
@@ -367,7 +403,7 @@ This is the same snapshot-diff method used for finding the boss bits and item bi
 
 ### What this will and will not catch
 
-- **Caught:** anything that sets a persistent bit: events, bosses, opened colored doors, map stations.
+- **Caught:** anything that sets a persistent bit: events, bosses, opened colored doors, map stations (the station's own flag, not the explored squares).
 - **Not caught:** things that are only room state and not saved. If breaking the tube changes only the room and sets no bit, it would not show in these regions; the research step shows which case it is (U18). The tube is believed to have an event bit, but that is unverified.
 - **The full list is built during the build, not decided now.** `flags.json` starts empty (or with only the confirmed boss bits) and is filled in by the marker workflow above as each gate is found while playing. Unnamed bits are still captured meanwhile.
 - **Starting points to check** (from general game knowledge, **not** verified and not a list from the ROM): Maridia tube broken, Wrecked Ship power on, the four Tourian statues, Mother Brain's glass broken, escape timer started, animals saved. Your own list wins.
@@ -384,56 +420,70 @@ Generated tables and any dump of ROM bytes stay out of this repo. The RAM addres
 
 ## Display
 
-The tool has two views, both fed by the same tracker. Neither depends on Metroid 3.
+There is **no web portal and no HTTP server.** The display is one terminal report that redraws itself whenever something changes.
 
-- **Terminal:** a status line (run, mode, room, both clocks, `OK` or `MISMATCH`) and a scrolling feed of events as they happen. Mismatch alerts print as an unmissable banner with the diff and the bell.
-- **Local web dashboard:** served by the same binary (static files embedded with `go:embed`, plain HTML, CSS and JavaScript, no build step) at `http://127.0.0.1:8080/`. It reads a Server-Sent Events stream from the same server, so there is no cross-origin or mixed-content issue.
+- **Event-driven redraw.** The report is redrawn when a tick brings a change (a new event, a mode change, a pause, a mismatch, a clock minute), not on a fixed timer. Idle gameplay produces no flicker.
+- **One screen.** The sketch below is the idea; the exact layout is open (U26).
 
-First version of the dashboard:
+```
+ Metroid 3 RAM Tap  run 20261101T164840Z  PLAYING  play            OK
+ ─────────────────────────────────────────────────────────────────────
+ Room   Crateria · Bomb Torizo Room        wall 15:03:12   game 0:41:12
+ Items  58/100   Missiles 25/46  Supers 3/10  PBs 6/10  ET 7/14  RT 2/4
+ Bosses 4/10     Gates 3         Map 312 squares
+ ─────────────────────────────────────────────────────────────────────
+ Session 0:22:10   paused 0:03:41   game time 0:19:02
+ ─────────────────────────────────────────────────────────────────────
+ 15:03:12  0:41:12  item     Spazer                    Brinstar · Spazer Room
+ 15:02:40  0:40:40  room     Spazer Room               from Red Tower
+ 15:01:55  0:40:00  clock    40 min
+ ...
+```
 
-- a run banner: `OK`, or a red `MISMATCH` with the diff and the exact command to resolve it
-- current area and room, both clocks, emulator status (playing, paused), mode
-- progress: items out of 100, the item grid, tanks and ammo, bosses, gates passed
-- the last 20 events, and the session's time figures
-- a Mark button for gates (`POST /mark`)
+- **Status line:** run, emulator status (playing or paused), mode, and `OK` or `MISMATCH`.
+- **Mismatch:** the whole report turns into the alert: a banner at the top with the diff (each value, the tracker's and the game's), the direction (game behind, game ahead, different), and the exact command to resolve it. The terminal bell rings once. The emulator is paused. The event feed below keeps scrolling.
+- **Plain mode:** when output is not a terminal (a pipe or a file), the tool prints one line per event instead of redrawing, so it can be tee'd or logged.
+- **Commands from another terminal.** The running tool is controlled by `ram-tap mark`, `status`, `reconcile` and `new-run` in a second terminal, through a small control directory (below). The report does not take typed input in v1.
 
-The look is open (U22). The same SSE and JSON endpoints (`/state`, `/events`) are available to any other consumer you write later.
+**Control directory.** The running tool watches `data/control/` once per tick. `mark`, `reconcile` and `new-run` each drop a small JSON file there, which the tool consumes and logs. `status` reads a `status.json` the tool rewrites atomically whenever the report changes. This is plain files, so it needs no sockets, ports or extra dependencies and behaves the same on Linux, macOS and Windows. Keypresses inside the report (a Mark key, say) would need a raw terminal mode and are left for later (U26).
+
+**Terminal support.** Standard ANSI escape codes only. Windows needs virtual-terminal mode switched on at start (a small build-tagged file). The terminal size comes from `COLUMNS` and `LINES` or falls back to 80 by 24; the report is laid out to fit 80 columns and uses more rows if they are available.
 
 ## Implementation (Go)
 
 Decision: the helper is a **Go** program that builds to one static binary per platform. No container: it runs directly next to RetroArch, which also avoids the networking problem of reaching the emulator from inside one.
 
-Why Go here: standard library covers everything needed (UDP client, JSON, HTTP and SSE, embedded files, signals), no runtime to install, easy cross-compilation, and `go test` can run an in-process fake RetroArch UDP server, so the poller and the resume check are tested without an emulator.
+Why Go here: standard library covers everything needed (UDP client, JSON, ANSI terminal output, signals), no runtime to install, easy cross-compilation, and `go test` can run an in-process fake RetroArch UDP server, so the poller and the resume check are tested without an emulator.
 
 **Layout** (follows the package structure of the repo's `artifact-cache` Go app, described in [`skill/new-docker-app`](../skill/new-docker-app/SKILL.md); that skill's Docker parts do not apply here, the [`misc-project`](../skill/misc-project/SKILL.md) conventions do):
 
 ```
 metroid-3-ram-tap/
-  cmd/ram-tap/main.go        subcommands: run, status, reconcile, new-run, research, mark, events, verify, version
+  cmd/ram-tap/main.go        subcommands: run, status, mark, reconcile, new-run, research, events, verify, version
   internal/config/           environment variables with defaults
   internal/retroarch/        UDP client: READ_CORE_RAM, GET_STATUS, PAUSE_TOGGLE, timeouts, retry once
-  internal/ramstate/         decode the whitelist blocks into named fields
+  internal/ramstate/         decode the whitelist blocks into named fields; map counter
   internal/tap/              diff, debounce, snapshots, status records; writes the log
   internal/tracker/          derive events, hold run state, the resume check and reconcile
-  internal/server/           /health, /state, /events (SSE), POST /mark, serves the embedded dashboard
-  internal/server/ui/        dashboard HTML, CSS and JavaScript (embedded)
+  internal/report/           the terminal report: layout, redraw on change, plain mode, alert banner
+  internal/control/          the control directory: mark, reconcile, new-run in; status.json out
   whitelist.json             addresses and names, loaded at start (not compiled in)
   flags.json                 named game gates
   build.sh                   cross-compile loop into dist/ (gitignored)
 ```
 
 **Subcommands**
-- `run`: poll, write the JSONL log, run the tracker and the resume check, serve the dashboard and the endpoints.
-- `status`: print the run, the mode and any open mismatch, from the running instance.
+- `run`: poll, write the JSONL log, run the tracker and the resume check, and show the terminal report.
+- `status`: print the current report once, from `status.json`, then exit.
+- `mark "label"`: record a labelled marker at the current time, both clocks included. Used to name gates.
 - `reconcile --accept-game --reason "..."`: resolve a mismatch by adopting the game's progress (see above).
 - `new-run`: archive the current run and start a new one.
 - `research`: full-RAM diff with the noise mask, for finding addresses; `--suggest` proposes gate names from markers.
-- `mark "label"`: record a labelled marker at the current time, both clocks included (also `POST /mark`). Used to name gates.
 - `events`: read a run's logs and print the derived events as JSON or CSV, for your own use.
 - `verify`: read the current state and compare it with the 100% save expectations (see Verification).
 - `version`: print the release version, commit and Go version baked into the binary.
 
-**Configuration** is environment variables with defaults, as in the repo's other Go apps: `RAMTAP_RETROARCH_ADDR` (default `127.0.0.1:55355`), `RAMTAP_POLL_MS` (default `250`), `RAMTAP_DATA_DIR` (default `./data`, relative to where it is run), `RAMTAP_WHITELIST`, `RAMTAP_HTTP_ADDR` (default `127.0.0.1:8080`), `RAMTAP_PAUSE_ON_MISMATCH` (default `true`), `RAMTAP_ON_MISMATCH_CMD` (optional command to run on a mismatch). Logs are structured JSON via `slog`; the key settings are logged at startup.
+**Configuration** is environment variables with defaults, as in the repo's other Go apps: `RAMTAP_RETROARCH_ADDR` (default `127.0.0.1:55355`), `RAMTAP_POLL_MS` (default `250`), `RAMTAP_DATA_DIR` (default `./data`, relative to where it is run), `RAMTAP_WHITELIST`, `RAMTAP_PAUSE_ON_MISMATCH` (default `true`), `RAMTAP_ON_MISMATCH_CMD` (optional command to run on a mismatch), `RAMTAP_PLAIN` (force plain line output). Logs are structured JSON via `slog` and go to a file in the data directory, not the terminal, because the terminal belongs to the report. The key settings are logged at startup.
 
 **State is JSONL files, not SQLite.** The repo's server-app conventions default to SQLite, but the raw log is append-only and wants to be readable with `grep` and `jq`. SQLite in Go means cgo or a large pure-Go driver, which works against the single static binary. The run state is always rebuildable from the logs, with `state.json` as a cache. A different store can be added later if querying the log gets awkward.
 
@@ -466,19 +516,23 @@ The helper uses only the standard library and no cgo, so Go cross-compiles it fr
 3. Snapshot-diff RAM before and after defeating one boss, and before and after one item. That confirms the boss bits and the item bit region, and which bit is which.
 4. Test the poller and tracker against a fake RetroArch UDP server replaying recorded RAM, so the logic is tested without an emulator.
 5. **Resume scenarios**, first on the fake server and then for real:
-   - quit and relaunch with nothing lost: expect `match`, no alert
-   - collect an item, quit without saving, reload the save: expect a game-behind mismatch, emulator paused
+   - make a RetroArch state, quit, relaunch and load it: expect `match`, no alert
+   - load an older state with progress already recorded: expect a game-behind mismatch, emulator paused
+   - load an older state mid-run (no title screen in between): expect the discontinuity to be caught on the tick the RAM changes
    - start the tool after playing without it: expect a game-ahead mismatch
-   - load a different save slot: expect a different-slot mismatch
-   - die and continue: expect the mismatch at the first `play` tick after the continue screen
+   - die and load a state or continue: expect the mismatch when the new RAM appears
+   - resume from the in-game save instead of a state, with something lost since: expect a game-behind mismatch
    - fix the game, then separately `reconcile`: expect `mismatch_cleared` and `reconcile` records respectively
    - first attach with a game already well along: expect refusal
+6. **The terminal report**: golden-output tests that render the report from a scripted event stream (no emulator), including the mismatch banner and plain mode.
+7. **The map counter**: confirm the explored-map region and that the count rises as squares are explored, and that nothing is written for it except as a field on other events.
 
 ## Failure modes
 
 - UDP replies lost or duplicated: retry once, then skip the tick; never block.
 - RetroArch closed or content unloaded: the session ends (see Capture sessions) and the poller waits; a new session starts when RetroArch answers again, and the resume check runs. Paused is not a failure (see Reading rules).
 - The poller itself crashes or the machine loses power: there is no `session_end`; the next start repairs it, then the resume check runs. A change in the last quarter second before the crash may not be in the log; if the game has it, it shows as a small game-ahead mismatch.
+- The terminal is closed or the tool receives an interrupt: the session ends with reason `stop` (see Capture sessions).
 - `PAUSE_TOGGLE` is a toggle: the tool pauses only after `GET_STATUS` says `PLAYING`, and rechecks. If the pause cannot be confirmed, the alert says so.
 - Rewind and fast-forward: unsupported. If they change progress, it is a mismatch; if they only move time, timestamps and ordering may mislead.
 - Region or ROM revision differences: RAM addresses are the same; ROM table offsets may not be (U10).
@@ -496,7 +550,7 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U5 | Map coordinates: whether the room header's map X/Y are enough for a map view, and how Ceres and Tourian are drawn. | map view | Extract headers from the ROM and plot them. Needs your ROM. |
 | U6 | When each boss flag is set: at death animation start or end. | boss timestamps | Observe during step 3 of Verification. |
 | U7 | ~~What happens to progress lost in a death.~~ **Resolved:** it is a mismatch, the emulator pauses, and you either fix the game or `reconcile`. No silent rule. | | Done. |
-| U8 | ~~Delivery path into Metroid 3.~~ **Resolved:** no Metroid 3 integration. The tool has its own terminal and dashboard. | | Done. |
+| U8 | ~~Delivery path into Metroid 3.~~ **Resolved:** no Metroid 3 integration. The tool has its own terminal report. | | Done. |
 | U9 | ~~Language and home of the helper.~~ **Resolved: Go, in this top-level folder.** See [Implementation](#implementation-go). | | Done. |
 | U10 | Which ROM you have: region (NTSC-US, PAL, JP), header or headerless, hash. Affects ROM table extraction, not RAM reads. | tables | `sha1sum` the file and compare with known-good dumps. Needs your ROM. |
 | U11 | ~~Pauses and sessions.~~ **Resolved:** session length, paused time and game time are reported separately; no thresholds. | | Done. |
@@ -507,14 +561,18 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U16 | Game states and menu: the `$0998` values for each of normal play, door transitions, the Start menu (fade out, loaded, fade in), death, title and loading; which variable tells the map screen from the equipment screen; whether the game clock stops while the menu is open. | mode classification, menu events, when the resume check fires | Step through each situation while reading `$0998`, and note the values. Needs your machine. |
 | U17 | Room entry: that `$079B` changes at a sensible moment in the door transition, how elevators and the Ceres and Zebes transitions behave, whether the door pointer `$078D` identifies the entry door, and whether the clock ticks during transitions. | room events | Walk through a few doors, an elevator and a boss room while logging. Needs your machine. |
 | U18 | Which gates set a persistent bit, and where: the exact flag, door and map regions and their sizes, the glass tube in particular, and whether any gate you care about is room state only. | gate events | The marker-and-diff workflow. Needs your machine. |
-| U19 | ~~Gates as route checkpoints or annotations.~~ **Resolved:** the tool has no route; gates are events in the feed and a list in the dashboard. The list itself is filled in during the build. | | Done. |
+| U19 | ~~Gates as route checkpoints or annotations.~~ **Resolved:** the tool has no route; gates are events in the feed and a count in the report. The list itself is filled in during the build. | | Done. |
 | U20 | RetroArch lifecycle details: the exact reply to `GET_STATUS` (content name, core, checksum), how it reports no content, whether the UDP listener answers while paused and while content is loading, what happens to it on quit, whether `PAUSE_TOGGLE` exists and behaves as a clean toggle (needed to pause on a mismatch), and the save-slot variable (`$0952`). | start and end detection, pausing on a mismatch | Part of the U1 experiment. Needs your machine. |
 | U21 | ~~Mid-game attach baseline.~~ **Resolved:** there is no baseline. A game in progress must match the tracker exactly or it is a mismatch; the tool never starts tracking a game already in progress. | | Done. |
-| U22 | The dashboard: terminal only, web dashboard only, or both (proposed: both, with the web dashboard as the main view). Its look, and whether it borrows from Metroid 3's design (visually only, no shared code). | display | Decision (yours). |
-| U23 | The exact definition of "matches": which values are in the progress set (must match exactly) and which are informational; whether the map-explored bits count as progress; the rule that the game clock may be behind but not ahead; and how `reconcile --accept-game` records progress the tracker never saw (proposed: at an unknown time, no invented timestamp). | the resume check | Decision (yours), checked against real resumes. |
+| U22 | ~~The display.~~ **Resolved:** terminal only. One report that redraws on every change; no web portal. The layout is U26. | | Done. |
+| U23 | The exact definition of "matches". **Decided:** the map counter and the save slot are informational. **Still to confirm:** the progress set as listed under Resume; the clock rule (behind is fine, ahead is a mismatch); and how `reconcile --accept-game` records progress the tracker never saw (proposed: at an unknown time, no invented timestamp). | the resume check | Decision (yours), checked against real resumes. |
 | U24 | New-game detection: the exact RAM values at the start of a new game (energy 99, no items, which flags are set), and how the tool tells a fresh game from a continue; what the Ceres start looks like. | starting a run, refusing a mid-game attach | Start a new game and snapshot it. Needs your machine. |
+| U25 | Detecting an in-game save: which game state or variable is set during the save sequence, if any can be read reliably. If none, the `save` event is simply absent. | `save` events (nothing else) | Save at a station while watching `$0998` and the RAM diff. Needs your machine. |
+| U26 | The terminal report: the layout, which figures matter most, and whether v1 takes typed input. Proposed: no input in v1; `mark`, `status`, `reconcile` and `new-run` from a second terminal through the control directory (plain files, no dependencies). Raw keypresses would need a terminal-mode dependency (`golang.org/x/term`), proposed for later. | the display, the control commands | Decision (yours). |
+| U27 | How you resume: a RetroArch save state (loaded automatically on start, or by hand), the in-game save, or leaving the emulator running. The design assumes a RetroArch state and checks any method the same way; the details (does a state load show a mode change, does the clock land exactly where it was saved) decide how tight the checks can be. | the resume check timing | Confirm the method (yours), then observe a few state loads. Needs your machine. |
+| U28 | The explored-map region: its exact address and size, whether it is one array of six areas, and whether the counter is kept per area as well as in total. Also whether snapshots include the raw explored-map bytes (about 1.5 KB each, a few an hour), which keeps a future map view possible. | the map counter | Explore a few squares while diffing. Needs your machine. The raw-bytes question is a decision (yours); proposed: yes. |
 
-Items U1, U2, U3, U5, U6, U10, U15, U16, U17, U18, U20 and U24 need a real emulator or the ROM. U4, U12, U13, U22 and U23 are decisions that cost nothing to make. Everything else (the poller, the tracker with its resume check, the fake-emulator test harness, the dashboard) can be built and tested without either.
+Items U1, U2, U3, U5, U6, U10, U15, U16, U17, U18, U20, U24, U25, U27 and U28 need a real emulator or the ROM. U4, U12, U13, U23, U26 and the raw-bytes half of U28 are decisions that cost nothing to make. Everything else (the poller, the tracker with its resume check, the fake-emulator test harness, the terminal report) can be built and tested without either.
 
 ## Build order
 
@@ -522,7 +580,7 @@ Items U1, U2, U3, U5, U6, U10, U15, U16, U17, U18, U20 and U24 need a real emula
 2. Go poller (`go test`-able against an in-process fake RetroArch) with a config whitelist, debouncing, snapshots, pause and resume status records, JSONL log, and the fake RetroArch server for tests (including a paused phase and scripted resumes).
 3. Verification on the 100% save and snapshot-diffs (U2, U6).
    - Also in this step, and continuing while playing: fill in `flags.json` with the full list of game gates using the marker workflow (U18).
-4. Tracker: derived events, run state, `run_start`, the resume check, `mismatch`, `reconcile` and `new-run`, tested with the fake server (Verification 5), then for real (U24).
-5. Terminal feed and the web dashboard, including the mismatch banner and the Mark button (U22).
+4. Tracker: derived events, run state, the map counter, `run_start`, the resume check, `mismatch`, `reconcile` and `new-run`, tested with the fake server (Verification 5), then for real (U24, U27).
+5. The terminal report: layout, redraw on change, plain mode, the mismatch banner, and the control directory for `mark`, `status`, `reconcile` and `new-run` (U26).
 6. ROM-derived tables (U3, U4, U5, U10), kept outside the repo.
 7. Release workflow: cross-compile matrix, checksums, GitHub Release on a tag (see Implementation).
