@@ -23,6 +23,7 @@ The record feeds the [Metroid 3](../web/metroid-3/) tracker, which today is fill
 5. **A `room` event every time Samus enters a room**, with both clocks (see [Room and menu events](#room-and-menu-events)).
 6. **Menu events when the in-game Start menu (map and equipment screens) is opened and closed**, with both clocks.
 7. **Progress is read from live RAM**, never from the save file, so nothing waits for a save room.
+8. **Game gates and story events are recorded as events**, for example breaking the glass tube that opens the way into Maridia, with both clocks (see [Game gates and story events](#game-gates-and-story-events)).
 
 ## Non-goals
 
@@ -99,12 +100,14 @@ Work RAM offset equals the `$7Exxxx` address minus `$7E0000`. Confidence: **H** 
 | `$7E0AF6` / `$0AFA` | Samus X / Y position in the room | H |
 | `$7E09DA`..`$09E0` | Game clock: frames, seconds, minutes, hours | M |
 | `$7ED820`..`$D82F` | Event and boss flags (one byte per area from `$D828`) | M |
+| `$7ED8B0`..`$D8EF` | Opened-door bits (doors that stay open once opened) | L |
+| `$7ED908`..`$D91A` | Map-explored and map-station bits | L |
 | `$7ED870`..`$D8AF` | Item-collected bits, one per pickup location | M |
 
 Item mask bits (`$09A4`): Varia `0001`, Spring Ball `0002`, Morph Ball `0004`, Screw Attack `0008`, Gravity `0020`, Hi-Jump `0100`, Space Jump `0200`, Bombs `1000`, Speed Booster `2000`, Grapple `4000`, X-Ray `8000`.
 Beam mask bits (`$09A8`): Wave `0001`, Ice `0002`, Spazer `0004`, Plasma `0008`, Charge `1000`.
 
-The poller reads a handful of contiguous blocks per tick (`$079B`..`$07A0`, `$0998`, `$09A2`..`$09D6`, `$09DA`..`$09E1`, `$0AF6`..`$0AFB`, `$D820`..`$D8AF`), not one request per address. The whitelist lives in a config file, not in code, so a corrected address needs no code change.
+The poller reads a handful of contiguous blocks per tick (`$079B`..`$07A0`, `$0998`, `$09A2`..`$09D6`, `$09DA`..`$09E1`, `$0AF6`..`$0AFB`, `$D820`..`$D8AF`, and the door and map bits), not one request per address. The whitelist lives in a config file, not in code, so a corrected address needs no code change.
 
 ## The diff log
 
@@ -145,6 +148,7 @@ The deriver reads the log and emits:
 | bit set in boss flags | boss defeated |
 | `$079B` / `$079F` change | room / area change |
 | `status` record (`PAUSED` / `PLAYING`) | pause and resume markers, used for play-time and sessions |
+| bit set in the event, door or map regions | `gate` event, named from `flags.json`; unnamed bits still emit an `unnamed` gate event (see Game gates) |
 | minute change in the game clock | `clock` event, one per in-game minute (see below) |
 | `$079B` changes while in `play` or `door` | `room` event: entered room (see below) |
 | mode enters / leaves `menu` | `menu` open and close events; screen changes inside the menu |
@@ -205,6 +209,40 @@ Each derived event, whatever its kind, has this shape:
 - **Equipment toggles** made in the equipment screen change the equipped masks and show up as ordinary raw diffs, which the deriver can turn into `equipment` events if wanted. Not required.
 - **Four-per-second caveat:** the menu fade states last a few frames each, so a very short open and close (under about a quarter second) can be missed. A deliberate open takes longer than that.
 
+## Game gates and story events
+
+"Gates" here means the one-off changes that open up the game or mark the story: breaking the Maridia glass tube, powering up the Wrecked Ship, the Tourian statues, Mother Brain's glass, the escape timer starting, saving the animals, and similar. Each should be an event with both clocks, like items and bosses.
+
+### Why a generic design
+
+The game keeps most of these as **persistent flag bits** in the same live RAM block as the boss flags, so they can be treated like any other latched bit. I do not have a trustworthy list of which bit is which gate, and getting that wrong would silently mislabel events. So the design does not hard-code names. It records *every* change in the flag regions and names the bits from a data file.
+
+- **Regions watched:** the event and boss flags (`$7ED820`..`$D82F`), the opened-door bits and the map bits. Together a few hundred bytes. The exact regions and sizes are verified in the research step (U18).
+- **`flags.json`** maps a byte, a bit and a name, with a category (`gate`, `boss`, `map`, `door`) and a description. It is loaded at start, so a new name is a data edit, not a code change.
+- **The event:** when a watched bit becomes set, a `gate` event is emitted with the name and both clocks, in the same shape as every other event. A bit with no name still emits, as `unnamed` with its address and bit (for example `D82A.3`), so nothing is lost while the table is incomplete.
+- **Once only**, like items: the first time a bit is seen set. A bit cleared by a reload does not un-fire it.
+
+### Naming a gate: the workflow
+
+You find the bit by doing the thing once:
+
+1. Run the poller. Do the action in game (break the tube).
+2. Right then, run `ram-tap mark "broke maridia tube"` (or press a Mark button in the Metroid 3 page, via `POST /mark`).
+3. The log now has a marker and, within a second, a diff showing one or two new bits. `ram-tap research --suggest` lists the bits that changed within a few seconds of each marker and proposes `flags.json` entries with your label as the name.
+4. Review, accept, commit the data file. From then on that gate is a named event.
+
+This is the same snapshot-diff method used for finding the boss bits and item bits, with the marker supplying the human label. It works for any gate that sets a persistent bit, including ones nobody has documented.
+
+### What this will and will not catch
+
+- **Caught:** anything that sets a persistent bit: events, bosses, opened colored doors, map stations.
+- **Not caught:** things that are only room state and not saved. If breaking the tube changes only the room and sets no bit, it would not show in these regions; the research step shows which case it is (U18). The tube is believed to have an event bit, but that is unverified.
+- **Candidates to check** (from general game knowledge, **not** verified and not a list from the ROM): Maridia tube broken, Wrecked Ship power on, the four Tourian statues, Mother Brain's glass broken, escape timer started, animals saved. Your own list wins.
+
+### In the tracker
+
+Metroid 3's route has items and bosses but no gate checkpoints. Two ways to use gate events, a decision (U19): show them in the Log tab as annotations on the timeline, or add them as new route checkpoints (a `Gate: ...` category next to the existing Ceres Escape milestone), which also means changing the built-in route and the 100% totals checks.
+
 ## Lookup tables (offline, from your own ROM)
 
 The ROM is needed once, offline, never at runtime.
@@ -235,13 +273,13 @@ Why Go here: standard library covers everything needed (UDP client, JSON, HTTP a
 
 ```
 metroid-3-ram-tap/
-  cmd/ram-tap/main.go        subcommands: run, research, derive, verify, version
+  cmd/ram-tap/main.go        subcommands: run, research, mark, derive, verify, version
   internal/config/           environment variables with defaults
   internal/retroarch/        UDP client: READ_CORE_RAM, GET_STATUS, timeouts, retry once
   internal/ramstate/         decode the whitelist blocks into named fields
   internal/tap/              diff, debounce, snapshots, status records; writes the log
   internal/derive/           log to events (once-only rule), using the lookup tables
-  internal/server/           /health, /state, /events (SSE), CORS for the Metroid 3 origin
+  internal/server/           /health, /state, /events (SSE), POST /mark, CORS for the Metroid 3 origin
   whitelist.json             addresses and names, loaded at start (not compiled in)
   build.sh                   cross-compile loop into dist/ (gitignored)
 ```
@@ -249,6 +287,7 @@ metroid-3-ram-tap/
 **Subcommands**
 - `run`: poll, write the JSONL log, serve `/health`, `/state` and `/events`.
 - `research`: full-RAM diff with the noise mask, for finding addresses.
+- `mark "label"`: record a labelled marker at the current time, both clocks included (also `POST /mark`, so the Metroid 3 page can offer a button). Used to name gates, below.
 - `derive`: read a log, write events and a Metroid 3 import file (option A).
 - `verify`: read the current state and compare it with the 100% save expectations (see Verification).
 - `version`: print the release version, commit and Go version baked into the binary.
@@ -315,12 +354,14 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U15 | The game clock: that `$09DA`..`$09E0` really are frames, seconds, minutes and hours; whether they tick through door transitions, the pause menu, item pickups and the Ceres sequence; how far the clock runs against wall time at 1x speed on your ROM; and the hours range. | minute events, IGT on steps | Watch the four fields for a few minutes in each situation, and compare against a stopwatch. Needs your machine. |
 | U16 | Game states and menu: the `$0998` values for each of normal play, door transitions, the Start menu (fade out, loaded, fade in), death, title and loading; which variable tells the map screen from the equipment screen; whether the game clock stops while the menu is open. | mode classification, menu events | Step through each situation while reading `$0998`, and note the values. Needs your machine. |
 | U17 | Room entry: that `$079B` changes at a sensible moment in the door transition, how elevators and the Ceres and Zebes transitions behave, whether the door pointer `$078D` identifies the entry door, and whether the clock ticks during transitions. | room events | Walk through a few doors, an elevator and a boss room while logging. Needs your machine. |
+| U18 | Which gates set a persistent bit, and where: the exact flag, door and map regions and their sizes, the glass tube in particular, and whether any gate you care about is room state only. | gate events | The marker-and-diff workflow (above). Needs your machine. |
+| U19 | Whether gate events become route checkpoints in Metroid 3 or only annotations in the Log. Which gates you want on your list. | the tracker integration | Decision (yours). |
 | U10 | Which ROM you have: region (NTSC-US, PAL, JP), header or headerless, hash. Affects ROM table extraction, not RAM reads. | tables | `sha1sum` the file and compare with known-good dumps. Needs your ROM. |
 | U11 | Pause handling: should `PAUSED` and `PLAYING` automatically stop and start Metroid 3 sessions, and should play time come from session events or from the in-game clock? | timestamps, sessions | Decision (yours), then a short test. |
 | U12 | Scope of "location": room-level is cheap. Pixel position (`$0AF6`/`$0AFA` plus scroll) is a bigger feature. | map view | Decision (yours). |
 | U13 | Success criteria: how fresh "near real time" has to be, and which fields are must-have for a first version. | milestones | Decision (yours). |
 
-Items U1, U2, U3, U5, U6, U10, U15, U16 and U17 need a real emulator or the ROM. U4, U7, U8, U11, U12 and U13 are decisions that cost nothing to make. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
+Items U1, U2, U3, U5, U6, U10, U15, U16, U17 and U18 need a real emulator or the ROM. U4, U7, U8, U11, U12, U13 and U19 are decisions that cost nothing to make. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
 
 ## Build order
 
