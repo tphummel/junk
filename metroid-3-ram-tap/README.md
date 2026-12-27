@@ -1,4 +1,4 @@
-# metroid-ram-tap: design
+# Metroid 3 RAM Tap: design
 
 Status: **draft, not built.** Nothing here has been run against a live emulator. Every RAM address is from memory of the community RAM map and must be verified (see [Verification](#verification)). The [Unknowns](#unknowns) section lists what has to be settled before this design is complete.
 
