@@ -47,8 +47,11 @@ The project now uses Go 1.27 (`.tool-versions` pins 1.27.5).
   still readable after landing on Zebes. Jump is `A` on a new file, but this cartridge's new game kept `B`.
 - `READ_CORE_RAM` sent one at a time is answered about once a frame (128 KB took 340 ms); sent together, 16 ms.
 
-The `escape` record and `--full-ram` are covered by tests against the fake. A live escape has not been recorded by the
-tool; the first full playthrough will do that.
+The `escape` record and `--full-ram` are covered by tests against the fake. A live Ceres escape is recorded below.
+
+First full-RAM playthrough (to Speed Booster): the Ceres `escape` record came through (`0:27.87`), and all 797
+snapshots opened and agreed with the log. It showed that `snapshot` and `session_end` records held the clock,
+position, map and countdown from the start of the session; fixed. Logs written before the fix have the stale values.
 
 Not yet: crash recovery of an unfinished log, the content-CRC check, faster polling on the title screen.
 Not seen live: room changes, door transition states, death, loading a RetroArch state with different progress.

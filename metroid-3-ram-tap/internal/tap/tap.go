@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"time"
 
 	"github.com/tphummel/junk/metroid-3-ram-tap/internal/ramstate"
@@ -106,6 +107,7 @@ type Tap struct {
 	pos          Position
 	clockAt      time.Time       // when clock and pos were read
 	base         ramstate.Sample // accepted values; nil until the first trusted read
+	latest       ramstate.Sample // the last trusted read
 	pending      map[string]pending
 	clock        ramstate.Clock
 	haveClock    bool
@@ -212,13 +214,13 @@ func (t *Tap) End(now time.Time, reason string) error {
 		r.T, r.DetectedAt = t.lastSeen, &detected
 	}
 	if t.base != nil {
-		r.Snapshot = t.values(t.base)
+		r.Snapshot = t.values()
 	}
 	err := t.write(r)
 	if closeErr := t.log.Close(); err == nil {
 		err = closeErr
 	}
-	t.log, t.base, t.pending, t.haveClock = nil, nil, nil, false
+	t.log, t.base, t.latest, t.pending, t.haveClock = nil, nil, nil, nil, false
 	return err
 }
 
@@ -238,6 +240,7 @@ func (t *Tap) escape(now time.Time, state int, sample ramstate.Sample) error {
 // observe takes the clock and position from a trusted read, and records a clock that
 // went backwards or ran ahead of the wall clock: a loaded state or save.
 func (t *Tap) observe(now time.Time, sample ramstate.Sample) error {
+	t.latest = sample
 	clock, had, before, since := sample.Clock(), t.haveClock, t.clock, now.Sub(t.clockAt)
 	t.clock, t.pos, t.clockAt, t.haveClock = clock, position(sample), now, true
 	moved := clock.TotalFrames() - before.TotalFrames()
@@ -273,9 +276,9 @@ func (t *Tap) start(now time.Time, status retroarch.Status, sample ramstate.Samp
 		Tool: &Tool{t.opts.Version, t.list.Hash}, RetroArch: &status}
 	if mode.Trusted() {
 		t.clock, t.pos, t.clockAt, t.haveClock = sample.Clock(), position(sample), now, true
-		t.base, t.lastSnapshot = sample, now
+		t.base, t.latest, t.lastSnapshot = clone(sample), sample, now
 		t.haveMinute(t.clock)
-		r.Snapshot = t.values(sample)
+		r.Snapshot = t.values()
 	}
 	return t.write(t.stamp(r))
 }
@@ -283,11 +286,11 @@ func (t *Tap) start(now time.Time, status retroarch.Status, sample ramstate.Samp
 func (t *Tap) snapshot(now time.Time, sample ramstate.Sample) error {
 	// A periodic snapshot records accepted values, so a change still being debounced is logged later.
 	if t.base == nil {
-		t.base = sample
+		t.base = clone(sample)
 		t.haveMinute(sample.Clock())
 	}
 	t.lastSnapshot = now
-	return t.write(t.stamp(Record{Type: "snapshot", T: now, Snapshot: t.values(t.base)}))
+	return t.write(t.stamp(Record{Type: "snapshot", T: now, Snapshot: t.values()}))
 }
 
 // haveMinute restarts minute counting from c.
@@ -347,13 +350,22 @@ func (t *Tap) stamp(r Record) Record {
 	return r
 }
 
-func (t *Tap) values(s ramstate.Sample) map[string]any {
+func (t *Tap) values() map[string]any {
 	out := map[string]any{}
 	for _, f := range t.list.Fields {
+		// Diffed fields show the accepted value, so a change still being debounced is
+		// logged later. The rest (clock, position, map) are never accepted: take the latest.
+		s := t.latest
+		if f.Diffed() {
+			s = t.base
+		}
 		out[f.Name] = s.Value(f)
 	}
 	return out
 }
+
+// clone copies a sample, so that accepting a change does not alter the read it came from.
+func clone(s ramstate.Sample) ramstate.Sample { return maps.Clone(s) }
 
 // write appends one line. The log is not buffered, so a crash loses nothing.
 func (t *Tap) write(r Record) error {

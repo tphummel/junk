@@ -193,6 +193,30 @@ func TestStateRoomAndClockJumps(t *testing.T) {
 	r.want()
 }
 
+func TestSnapshotsHoldCurrentValues(t *testing.T) {
+	r := newRig(t)
+	r.emu.Set16(0x0998, 0x08)
+	r.want("session_start")
+
+	// None of these is diffed, but a snapshot must show them as they are now.
+	r.emu.Set16(0x0AF6, 500)
+	r.emu.Set16(0x09DA, 30)
+	r.emu.Set(0x07F7, 0xFF)
+	r.want()
+	r.emu.Set16(0x09C8, 5) // still being debounced
+	r.want()
+	if err := r.tap.End(r.now, "stop"); err != nil {
+		t.Fatal(err)
+	}
+	snap := r.got[len(r.got)-1].Snapshot
+	if snap["x"] != 500 || snap["clockFrames"] != 30 || snap["mapHere"].(string)[:2] != "ff" {
+		t.Errorf("stale snapshot: x %v, frames %v", snap["x"], snap["clockFrames"])
+	}
+	if snap["maxMissiles"] != 0 {
+		t.Errorf("maxMissiles = %v before it was accepted", snap["maxMissiles"])
+	}
+}
+
 func TestEscapeAndSignedPosition(t *testing.T) {
 	r := newRig(t)
 	r.emu.Set16(0x0998, 0x08)
