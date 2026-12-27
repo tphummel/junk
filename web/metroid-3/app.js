@@ -185,7 +185,8 @@ function showFailure(title, err) {
       <button type="button" class="primary" data-action="reload">Reload</button>
       ${n ? '<button type="button" data-action="export-raw">Download my data (raw)</button>' : ""}
       <button type="button" data-action="clear-cache">Clear app cache and reload</button>
-    </div></div>`;
+    </div>
+    <p class="hint">If the saved data is damaged beyond use: <a href="?reset=1">erase it and start from zero</a> (asks first).</p></div>`;
 }
 
 function renderView() {
