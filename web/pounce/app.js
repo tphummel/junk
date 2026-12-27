@@ -12,7 +12,7 @@ const KEY = 'pounce:v1';
 const app = /** @type {HTMLElement} */ (document.getElementById('app'));
 
 /** @typedef {{ id: string, name: string }} Player */
-/** @typedef {{ startedAt: number, endedAt: number | null, pausedAt?: number | null, pausedMs?: number, lat?: number, lon?: number, acc?: number | null, scores: Record<string, string>, pouncer: string | null, notes?: string }} Current */
+/** @typedef {{ startedAt: number, endedAt: number | null, pausedAt?: number | null, pausedMs?: number, durationMs?: number, lat?: number, lon?: number, acc?: number | null, scores: Record<string, string>, pouncer: string | null, notes?: string }} Current */
 /** @typedef {{ id: string, venue: string, bonus: number, pile?: number, handicaps?: Record<string, number>, createdAt: number, present: string[], games: any[], current: Current | null }} Session */
 
 /** @type {{ players: Player[], sessions: Session[] }} */
@@ -220,7 +220,7 @@ function gamePanel(s, cur) {
       <label class="pounce"><input type="radio" name="pouncer" value="${id}"> Pounced</label>
       <button type="button" class="link" data-act="drop" data-id="${id}">out</button>
     </div>`).join('');
-  return `<section><h2>Game ${s.games.length + 1} results <span class="muted">${formatDuration(elapsed(cur))}</span></h2>
+  return `<section><h2>Game ${s.games.length + 1} results <button type="button" class="link" data-act="edit-duration" title="Edit game length">${formatDuration(cur.durationMs ?? elapsed(cur))}</button></h2>
     <form data-form="results">
       ${rows}
       <p class="muted">Scores ${SCORE_MIN} to ${SCORE_MAX}. The pouncer gets +${s.bonus}.</p>
@@ -377,6 +377,20 @@ app.addEventListener('click', (e) => {
   if (act === 'export-session-json' && s) return exportSession(s, 'json');
   if (act === 'export-session-html' && s) return exportSession(s, 'html');
   if (act === 'edit-game' && s) return openGameModal(s, id);
+  if (act === 'edit-duration' && s?.current) {
+    const input = document.createElement('input');
+    input.className = 'narrow';
+    input.dataset.field = 'duration';
+    input.placeholder = 'm:ss';
+    input.inputMode = 'numeric';
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', 'Game length, minutes and seconds');
+    input.value = formatDuration(s.current.durationMs ?? elapsed(s.current));
+    t.replaceWith(input);
+    input.focus();
+    input.select();
+    return;
+  }
   if (act === 'edit-player') { const cs = currentSession(); if (cs) openPlayerModal(cs, /** @type {HTMLElement} */ (t).dataset.id ?? ''); return; }
   if (act === 'del-session') {
     if (confirm('Delete this session and its games?')) db.sessions = db.sessions.filter((x) => x.id !== id);
@@ -444,6 +458,16 @@ app.addEventListener('change', (e) => {
   const el = /** @type {HTMLInputElement} */ (e.target);
   if (el.dataset.act === 'import' && el.files?.[0]) importData(el.files[0]);
   if (el.dataset.field === 'venue') render();
+  if (el.dataset.field === 'duration') {
+    el.setCustomValidity('');
+    const s = currentSession();
+    const ms = parseDuration(el.value);
+    if (!s?.current) return;
+    if (ms === null) { el.setCustomValidity('Enter the length as minutes and seconds, like 7:30.'); el.reportValidity(); return; }
+    s.current.durationMs = ms;
+    save();
+    render();
+  }
   if (el.dataset.field === 'device-label') { saveDeviceLabel(store, 'pounce:', device, el.value); render(); }
 });
 
@@ -480,7 +504,7 @@ app.addEventListener('submit', (e) => {
     const notes = (s.current.notes ?? '').trim();
     s.games.push({
       id: uid(), startedAt: s.current.startedAt, offset: -new Date(s.current.startedAt).getTimezoneOffset(), deviceId: device.id,
-      ...place(s.current), durationMs: elapsed(s.current), bonus: s.bonus, pile: pileOf(s),
+      ...place(s.current), durationMs: s.current.durationMs ?? elapsed(s.current), bonus: s.bonus, pile: pileOf(s),
       results: results.map((r) => ({ ...r, ...(startPile(s, r.playerId) < pileOf(s) ? { pile: startPile(s, r.playerId) } : {}) })),
       ...(notes ? { notes } : {}),
     });
