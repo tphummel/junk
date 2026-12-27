@@ -1,0 +1,136 @@
+name: metroid-3-ram-tap
+
+# Test and cross-compile ram-tap. Pull requests and pushes to main build every
+# platform as a check and keep the packages as workflow artifacts. A tag named
+# metroid-3-ram-tap/vX.Y.Z also publishes a GitHub Release with checksums.
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'metroid-3-ram-tap/v*'
+    paths:
+      - 'metroid-3-ram-tap/**'
+      - '.github/workflows/metroid-3-ram-tap.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'metroid-3-ram-tap/**'
+      - '.github/workflows/metroid-3-ram-tap.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: metroid-3-ram-tap/go.mod
+          cache: false
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+        working-directory: metroid-3-ram-tap
+
+      - name: Run go vet
+        run: go vet ./...
+        working-directory: metroid-3-ram-tap
+
+      - name: Run tests
+        run: go test -v ./...
+        working-directory: metroid-3-ram-tap
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: windows, goarch: amd64 }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: metroid-3-ram-tap/go.mod
+          cache: false
+
+      - name: Work out the version
+        id: version
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            version="${GITHUB_REF_NAME#metroid-3-ram-tap/}"
+          else
+            version="0.0.0-dev.${GITHUB_SHA::7}"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and package
+        working-directory: metroid-3-ram-tap
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          name="ram-tap_${VERSION}_${GOOS}_${GOARCH}"
+          exe="ram-tap"
+          [ "${GOOS}" = "windows" ] && exe="ram-tap.exe"
+          mkdir -p "dist/${name}"
+          go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "dist/${name}/${exe}" ./cmd/ram-tap
+          cp README.md "dist/${name}/"
+          cd dist
+          if [ "${GOOS}" = "windows" ]; then
+            zip -r "${name}.zip" "${name}"
+          else
+            tar -czf "${name}.tar.gz" "${name}"
+          fi
+          rm -rf "${name}"
+          ls -l
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ram-tap_${{ steps.version.outputs.version }}_${{ matrix.goos }}_${{ matrix.goarch }}
+          path: metroid-3-ram-tap/dist/*
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/metroid-3-ram-tap/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum ram-tap_* > SHA256SUMS && cat SHA256SUMS
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#metroid-3-ram-tap/}"
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "ram-tap ${version}" \
+            --generate-notes

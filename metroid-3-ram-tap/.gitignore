@@ -1,0 +1,5 @@
+# cross-compiled binaries and packages (see build.sh)
+dist/
+
+# run data: logs, tables.json, state (stays on your machine)
+data/
