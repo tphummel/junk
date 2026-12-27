@@ -175,18 +175,30 @@ function render() {
  * and offers a raw export that does not depend on any drawing code.
  * @param {string} title @param {unknown} err
  */
-function showFailure(title, err) {
+function showFailure(title, err, opts = {}) {
   window.__m3booted = true;
   const n = games.size;
+  const standalone = Boolean(/** @type {any} */ (navigator).standalone) || matchMedia("(display-mode: standalone)").matches;
+  const details = [
+    `error: ${/** @type {any} */ (err)?.name ?? "Error"}: ${/** @type {any} */ (err)?.message ?? err}`,
+    `installed app: ${standalone}`,
+    `page visible: ${document.visibilityState}`,
+    `storage attempts: ${bootAttempts}`,
+    `service worker controlling: ${Boolean(navigator.serviceWorker?.controller)}`,
+    `page version: ${document.getElementById("version")?.textContent ?? "?"}`,
+    `browser: ${navigator.userAgent}`,
+  ].join("\n");
   app.innerHTML = `<div class="notice"><b>${esc(title)}.</b>
     <p>${esc(/** @type {any} */ (err)?.message ?? err)}</p>
     <p>Your ${n ? `${n} game${n === 1 ? " is" : "s are"}` : "games are"} stored in this browser and have <b>not</b> been deleted or changed.</p>
     <div class="toolbar">
-      <button type="button" class="primary" data-action="reload">Reload</button>
+      ${opts.retry ? '<button type="button" class="primary" data-action="retry-boot">Try again</button>' : ""}
+      <button type="button"${opts.retry ? "" : ' class="primary"'} data-action="reload">Reload</button>
       ${n ? '<button type="button" data-action="export-raw">Download my data (raw)</button>' : ""}
       <button type="button" data-action="clear-cache">Clear app cache and reload</button>
     </div>
-    <p class="hint">If the saved data is damaged beyond use: <a href="?reset=1">erase it and start from zero</a> (asks first).</p></div>`;
+    <p class="hint">If the saved data is damaged beyond use: <a href="?reset=1">erase it and start from zero</a> (asks first).</p>
+    <details><summary>Technical details</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.8rem">${esc(details)}</pre></details></div>`;
 }
 
 function renderView() {
@@ -907,6 +919,13 @@ document.addEventListener("click", async (ev) => {
     case "reload":
       location.reload();
       break;
+    case "retry-boot":
+      app.innerHTML = '<p class="muted">Trying again…</p>';
+      boot().catch((err) => {
+        console.error(err);
+        showFailure("Metroid 3 could not start", err, { retry: true });
+      });
+      break;
     case "export-raw":
       // Raw and unformatted on purpose: this works even if the drawing code is what failed.
       download("metroid-3-raw-backup.json", JSON.stringify({ format: "metroid-3-raw", exportedAt: new Date().toISOString(), games: [...games.values()] }, null, 2));
@@ -1078,16 +1097,35 @@ function withTimeout(promise, ms, what) {
   });
 }
 
+let bootAttempts = 0;
+
 async function boot() {
-  store = await withTimeout(openStore(), 8000, "Browser storage");
-  for (const g of await withTimeout(store.all(), 8000, "Reading your games")) {
+  games.clear();
+  bootAttempts = 0;
+  store = await withTimeout(
+    openStore({
+      onProgress: (n) => {
+        bootAttempts = n;
+        // A slow open is normal on an iPhone's installed app; say what is happening instead of just "Loading…".
+        if (n > 1 && !window.__m3booted) {
+          app.innerHTML = `<p class="muted">Opening your saved data… (try ${n} of 6). This can take a few seconds on an iPhone.</p>`;
+        }
+      },
+    }),
+    20000,
+    "Browser storage",
+  );
+  for (const g of await withTimeout(store.all(), 15000, "Reading your games")) {
     // Repair anything odd (older versions, hand edits) so one bad value can never stop the app loading.
     if (!Array.isArray(g.steps)) continue;
     migrateGame(g);
     games.set(g.id, g);
   }
-  lastBackup = (await store.getMeta("lastBackup")) ?? null;
-  changesSinceBackup = (await store.getMeta("changesSinceBackup")) ?? 0;
+  [lastBackup, changesSinceBackup] = await withTimeout(
+    Promise.all([store.getMeta("lastBackup"), store.getMeta("changesSinceBackup")]),
+    8000,
+    "Reading your settings",
+  ).then(([b, c]) => [b ?? null, c ?? 0]);
   render();
   window.__m3booted = true;
   persistence = await requestPersistence();
@@ -1096,5 +1134,5 @@ async function boot() {
 
 boot().catch((err) => {
   console.error(err);
-  showFailure("Metroid 3 could not start", err);
+  showFailure("Metroid 3 could not start", err, { retry: true });
 });

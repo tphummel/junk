@@ -75,13 +75,13 @@
     </div>
   </header>
   <main id="app"><p class="muted">Loading…</p></main>
-  <footer class="app-version no-print"><small id="version">2026-12-27T18:36:04Z</small> <!-- ADR 0002: refresh on every change to the page --></footer>
+  <footer class="app-version no-print"><small id="version">2026-12-27T18:47:43Z</small> <!-- ADR 0002: refresh on every change to the page --></footer>
   <dialog id="dlg"></dialog>
   <input type="file" id="file-input" class="visually-hidden" multiple tabindex="-1" aria-hidden="true" accept=".json,.csv,.html,.htm,.txt,application/json,text/csv,text/html,text/plain">
   <noscript><p style="padding:1rem">Metroid 3 needs JavaScript. Everything is stored in your browser; nothing is sent anywhere.</p></noscript>
   <script type="module" src="app.js"></script>
   <script>
-    // Watchdog, independent of the app's modules. If the app has not started after 8 seconds (storage
+    // Watchdog, independent of the app's modules. If the app has not started after 25 seconds (storage
     // that never answers, or a module that failed to load), say so instead of "Loading…" forever.
     (function () {
       function stuck(why) {
@@ -104,7 +104,7 @@
       }
       var mod = document.querySelector('script[type="module"]');
       if (mod) mod.addEventListener('error', function () { stuck('The app files could not be loaded.'); });
-      setTimeout(function () { stuck('It is taking too long to read your games.'); }, 8000);
+      setTimeout(function () { stuck('It is taking too long to read your games.'); }, 25000);
     })();
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => {

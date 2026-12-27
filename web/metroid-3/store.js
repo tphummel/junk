@@ -28,18 +28,104 @@ const wrap = (req) =>
     req.onerror = () => reject(req.error);
   });
 
-/** @returns {Promise<Store>} */
-async function openIndexedDb() {
-  const db = await new Promise((resolve, reject) => {
+/** One attempt to open the database. @returns {Promise<IDBDatabase>} */
+function openOnce() {
+  return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       req.result.createObjectStore("games", { keyPath: "id" });
       req.result.createObjectStore("meta");
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error("IndexedDB blocked"));
+    req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
+    req.onblocked = () => {
+      /* another tab holds an older version; keep waiting, the attempt finishes when it lets go */
+    };
   });
+}
+
+/**
+ * iOS WebKit, mostly in installed home-screen apps, sometimes never answers an open (especially if the
+ * page loads while hidden or pre-warmed), or fails once with a transient error. So: wait until the page
+ * is visible, then start an attempt now and another every few seconds while the earlier ones stay
+ * silent. The first to succeed wins and the spares are closed.
+ * @param {(attempt: number) => void} [onProgress]
+ * @returns {Promise<IDBDatabase>}
+ */
+export function openWithRetries(onProgress) {
+  const MAX = 6;
+  const SPACING_MS = 2500;
+  return whenVisible().then(
+    () =>
+      new Promise((resolve, reject) => {
+        let done = false;
+        let started = 0;
+        let pending = 0;
+        let timer = 0;
+        const attempt = () => {
+          if (done) return;
+          started++;
+          pending++;
+          onProgress?.(started);
+          openOnce().then(
+            (db) => {
+              pending--;
+              if (done) db.close();
+              else {
+                done = true;
+                clearTimeout(timer);
+                resolve(db);
+              }
+            },
+            (err) => {
+              pending--;
+              if (done) return;
+              if (started >= MAX) {
+                if (pending === 0) {
+                  done = true;
+                  reject(err);
+                }
+                return;
+              }
+              clearTimeout(timer);
+              timer = setTimeout(attempt, 400); // a quick error: try again soon
+            },
+          );
+          if (started < MAX) timer = setTimeout(attempt, SPACING_MS);
+        };
+        attempt();
+      }),
+  );
+}
+
+/** Resolve when the page is visible (or after a while regardless). */
+function whenVisible(maxMs = 10000) {
+  return new Promise((resolve) => {
+    if (typeof document === "undefined" || !document.hidden) return resolve(undefined);
+    const t = setTimeout(done, maxMs);
+    function done() {
+      clearTimeout(t);
+      document.removeEventListener("visibilitychange", onChange);
+      resolve(undefined);
+    }
+    function onChange() {
+      if (!document.hidden) done();
+    }
+    document.addEventListener("visibilitychange", onChange);
+  });
+}
+
+/**
+ * @param {(attempt: number) => void} [onProgress]
+ * @returns {Promise<Store>}
+ */
+async function openIndexedDb(onProgress) {
+  const db = await openWithRetries(onProgress);
+  try {
+    localStorage.setItem(LS_PREFIX + "usedIdb", "1"); // remember that this browser keeps games in IndexedDB
+  } catch {
+    /* no localStorage */
+  }
   const os = (name, mode) => db.transaction(name, mode).objectStore(name);
   return {
     kind: "indexeddb",
@@ -93,17 +179,22 @@ function openMemory() {
   };
 }
 
-/** @returns {Promise<Store>} */
-export async function openStore() {
-  try {
-    return await openIndexedDb();
-  } catch {
+/**
+ * Open the games store. IndexedDB is the real store. The localStorage and memory stores are only for a
+ * browser that has no IndexedDB at all. They are never used because IndexedDB was slow or failed: that
+ * would show an empty app while the real games sit untouched, and split the data in two.
+ * @param {{ onProgress?: (attempt: number) => void }} [opts]
+ * @returns {Promise<Store>}
+ */
+export async function openStore(opts = {}) {
+  if (typeof indexedDB === "undefined") {
     try {
       return openLocalStorage();
     } catch {
       return openMemory();
     }
   }
+  return openIndexedDb(opts.onProgress); // throws if it cannot be opened: the caller shows why
 }
 
 /**
