@@ -23,7 +23,7 @@ Track a running Super Metroid game (Snes9x core in RetroArch) in near real time 
 5. **A `room` event every time Samus enters a room**, with both clocks (see [Room and menu events](#room-and-menu-events)).
 6. **Menu events when the in-game Start menu (map and equipment screens) is opened and closed**, with both clocks.
 7. **Progress is read from live RAM**, never from the save file, so nothing waits for a save room.
-8. **Game gates and story events are recorded as events**, for example breaking the glass tube that opens the way into Maridia, with both clocks (see [Game gates and story events](#game-gates-and-story-events)).
+8. **Game gates and story events are recorded as events**, for example breaking the glass tube that opens the way into Maridia, with both clocks. **The complete gate table is built and verified as part of the program build, before the tool ships.** The tool itself discovers nothing (see [Game gates and story events](#game-gates-and-story-events)).
 9. **Session start and session end events** bracket every capture, with both clocks and the reason it ended (see [Capture sessions](#capture-sessions)). **Pausing the emulator and opening the in-game Start menu or map never start or end a session.** They are events inside it (`status` and `menu`).
 10. **Strict resume.** A game in progress is resumed in RetroArch and the tool is re-attached. The tracker must match the game exactly. If it does not, that is raised **immediately**, before the game continues, for you to resolve (see [Resume and reconciliation](#resume-and-reconciliation)). The tool never starts tracking a game that is already in progress and never adjusts the tracker silently.
 11. **Standalone.** No import or export with Metroid 3 or the spreadsheet.
@@ -43,6 +43,7 @@ Track a running Super Metroid game (Snes9x core in RetroArch) in near real time 
 - Reading the `.srm` save file or RetroArch state files from disk. Progress comes from live RAM. (Loading a state *in* RetroArch is fine and is the expected way to resume.)
 - Relying on in-game save stations for anything. Using one is logged; that is all.
 - A web dashboard, an HTTP server, or any browser interface.
+- Discovering anything. The tool has no research mode, no markers and no way to name an unknown bit. Every address, table and gate is established and verified before it ships.
 - A live map view. The packed explored map is recorded on every event so one can be built later; it is not part of v1.
 - Tracking a game that is already in progress when the tool has no record of it. The tool starts from a new game, or resumes a run it already has.
 - Supporting fast-forward, rewind or run-ahead. Anything that makes the game differ from the tracker, rewinds included, simply shows as a mismatch.
@@ -137,7 +138,6 @@ Append-only JSON Lines, one record per poll that saw a change, flushed on every 
 - Whitelist only. Diffing all 128 KB would log tens of KB a second of frame counters, scroll, sprites and RNG.
 - **The clock is read every tick but not diffed byte for byte.** The frames and seconds fields change on every poll, so diffing them would write four records a second. They are used to fill in the `igt` field on each record, and the log gets a clock record only when the minute changes (see [In-game clock](#in-game-clock-and-minute-events)).
 - **The map region is read every tick but not diffed.** It is only counted and packed (see [Map progress](#map-progress)), so exploring a new square writes nothing.
-- **Research mode** is separate: diff all of RAM with a noise mask (bytes that change during a minute of idle play are masked out). Used only to find addresses, never in normal play.
 
 ## Reading rules
 
@@ -331,7 +331,7 @@ The tracker reads the log and emits:
 | a new game | `run_start` event |
 | an in-game save is detected | `save` event (logged only; see Save stations) |
 | progress differs from the tracker | `mismatch`, then `mismatch_cleared` or `reconcile` (see above) |
-| bit set in the event, door or map regions | `gate` event, named from `flags.json`; unnamed bits still emit an `unnamed` gate event (see Game gates) |
+| a gate bit becomes set | `gate` event, named from `gates.json` (see Game gates) |
 | minute change in the game clock | `clock` event, one per in-game minute (see below) |
 | `$079B` changes while in `play` or `door` | `room` event: entered room (see below) |
 | mode enters / leaves `menu` | `menu` open and close events; screen changes inside the menu |
@@ -400,34 +400,54 @@ Each derived event, whatever its kind, has this shape:
 
 ## Game gates and story events
 
-"Gates" here means the one-off changes that open up the game or mark the story: breaking the Maridia glass tube, powering up the Wrecked Ship, the Tourian statues, Mother Brain's glass, the escape timer starting, saving the animals, and similar. Each should be an event with both clocks, like items and bosses.
+"Gates" are the one-off changes that open the game up or mark the story: breaking the Maridia glass tube, the Tourian statues, Mother Brain's glass, the escape timer starting, saving the animals, and similar. Each is an event with both clocks, like items and bosses.
 
-### Why a generic design
+**The complete gate table is part of the build.** It is produced and verified before the tool ships, and committed as `gates.json`. The running tool only reads it. It does not discover gates, and there is no marker command or research mode.
 
-The game keeps most of these as **persistent flag bits** in the same live RAM block as the boss flags, so they can be treated like any other latched bit. I do not have a trustworthy list of which bit is which gate, and getting that wrong would silently mislabel events. So the design does not hard-code names. It records *every* change in the flag regions and names the bits from a data file.
+### How the game stores gates
 
-- **Regions watched:** the event and boss flags (`$7ED820`..`$D82F`) and the opened-door bits. Together a few hundred bytes. The explored-map squares are *not* a gate region; they are a counter (see below). The exact regions and sizes are verified in the research step (U18).
-- **`flags.json`** maps a byte, a bit and a name, with a category (`gate`, `boss`, `map`, `door`) and a description. It is loaded at start, so a new name is a data edit, not a code change.
-- **The event:** when a watched bit becomes set, a `gate` event is emitted with the name and both clocks, in the same shape as every other event. A bit with no name still emits, as `unnamed` with its address and bit (for example `D82A.3`), so nothing is lost while the table is incomplete.
-- Gate bits are part of the **progress set**, so they take part in the resume check like items do.
+- **Events**: a numbered flag array in RAM. Event *n* is bit `n & 7` of byte `$7ED820 + (n >> 3)`. The ROM sets, clears and checks them only through three small routines (mark at `$80:81FA`, clear at `$80:8212`, check at `$80:8233`), which is how the full list can be found from the ROM.
+- **Bosses**: a second array. The boss routines index it by the current area (`LDX $079F`, then `$7ED828,X`), so the byte is `$7ED828 + area` and each boss is a bit mask in it. Verified from the ROM's room-state conditions:
 
-### Naming a gate: the workflow
+  | Boss | Area byte | Mask |
+  |---|---|---|
+  | Bomb Torizo | Crateria | `04` |
+  | Spore Spawn | Brinstar | `02` |
+  | Kraid | Brinstar | `01` |
+  | Crocomire | Norfair | `02` |
+  | Phantoon | Wrecked Ship | `01` |
+  | Botwoon | Maridia | `02` |
+  | Draygon | Maridia | `01` |
+  | Golden Torizo | Norfair | `04` |
+  | Ridley | Norfair | `01` |
+  | Ceres Ridley | Ceres | `01` |
+  | Mother Brain | Tourian | a separate condition in her room (still to resolve) |
 
-You find the bit by doing the thing once:
+### What the ROM shows today
 
-1. Run the poller. Do the action in game (break the tube).
-2. Right then, from a second terminal, run `ram-tap mark "broke maridia tube"` (it is picked up by the running tool; see Display).
-3. The log now has a marker and, within a second, a diff showing one or two new bits. `ram-tap research --suggest` lists the bits that changed within a few seconds of each marker and proposes `flags.json` entries with your label as the name.
-4. Review, accept, commit the data file. From then on that gate is a named event.
+A static scan of your ROM already pins down the event list:
 
-This is the same snapshot-diff method used for finding the boss bits and item bits, with the marker supplying the human label. It works for any gate that sets a persistent bit, including ones nobody has documented.
+- Room logic depends on events 0, 11, 13, 14, 16, 17, 18, 19 and 20. Event 11 is the one that changes the **Maridia Tube** room, and event 13 changes the **Shaktool** room; events 16 to 19 change the four **Metroid** rooms.
+- Code sets events 0, 10, 12, 13, 14, 15, 16, 17, 18, 19 and 21 directly, and the level-object scripts set 2, 11 and 12. Three more set sites (an animated-tile script, an enemy routine and a generic object instruction) take their event number from data and are traced in the build.
+- Code checks events 2 to 10, 14, 15 and 21.
+- Together that is a closed list of about 22 event numbers (0 to 21). The community data names 19 non-boss flags and the 11 boss flags (30 in all).
 
-### What this will and will not catch
+### How the table is completed in the build
 
-- **Caught:** anything that sets a persistent bit: events, bosses, opened colored doors, map stations (the station's own flag, not the explored squares).
-- **Not caught:** things that are only room state and not saved. If breaking the tube changes only the room and sets no bit, it would not show in these regions; the research step shows which case it is (U18). The tube is believed to have an event bit, but that is unverified.
-- **The full list is built during the build, not decided now.** `flags.json` starts empty (or with only the confirmed boss bits) and is filled in by the marker workflow above as each gate is found while playing. Unnamed bits are still captured meanwhile.
-- **Starting points to check** (from general game knowledge, **not** verified and not a list from the ROM): Maridia tube broken, Wrecked Ship power on, the four Tourian statues, Mother Brain's glass broken, escape timer started, animals saved. Your own list wins.
+1. **Enumerate** every event the ROM can set, from the three routines and all their call sites, including the ones that take the number from data (a repeatable scan, run as part of the table build tooling, not of the tool).
+2. **Name** them by joining two sources: the ROM says *where* an event is set or checked (which room or script), and the community list (`sm-json-data` `gameFlags`: `f_MaridiaTubeBroken`, `f_ZebesAwake`, `f_ZebesSetAblaze`, `f_TourianOpen`, `f_AnimalsSaved`, the four Metroid rooms, the four Zebetite groups, Shaktool, the two chozo statues, Mother Brain's glass, and the bosses) says what each flag means and in which room its strats set it. Joining by room gives the event number to name.
+3. **Verify** each entry in a debugger (Mesen2's memory viewer, or RetroArch's), by the developer, against known states: a fresh new game (everything clear), the completed 100% save (everything expected set), and the cases in between where a gate is the difference. An event that cannot be named with confidence is not left blank: it is listed with its role from the ROM ("checked by room X", "set by script Y") until resolved, and resolving it is part of finishing the build.
+4. **Commit** `gates.json`: event or boss bit, name, category, the ROM evidence, and the verification note. No ROM bytes are in it.
+
+### What the tool does with it
+
+- `gates.json` maps each gate bit to a name. When a named gate bit becomes set, a `gate` event is emitted with both clocks, in the same shape as every other event.
+- The event and boss bytes are part of the **progress set** in the resume check, compared as raw bytes. A bit that is not in `gates.json` would still show up there as a difference, but it produces no event. The table is meant to be complete, so this should not happen; if it does, it is a build defect.
+
+### Open points
+
+- **Colored and grey doors.** The game also keeps an opened-door array. Opening a door is not a story gate and there are about a hundred of them. They stay in the resume comparison (as raw bytes) but are not gate events. Decision for you (U18).
+- **Whether event 14 is "Zebes awake"** and what events 20 and 21 are called. Resolved by steps 2 and 3 above.
 
 ## Lookup tables (built once from your ROM)
 
@@ -495,9 +515,9 @@ There is **no web portal and no HTTP server.** The display is one terminal repor
 - **Mismatch:** the whole report turns into the alert: a banner at the top with the diff (each value, the tracker's and the game's), the direction (game behind, game ahead, different), and the exact command to resolve it. The terminal bell rings once. The emulator is paused. The event feed below keeps scrolling.
 - **Plain mode:** when output is not a terminal (a pipe or a file), the tool prints one line per event instead of redrawing, so it can be tee'd or logged.
 - **Read-only, no input.** The report takes no keypresses. **Ctrl-C ends it** (the session ends with reason `stop`).
-- **Actions are separate commands.** Anything that changes the tracker is a separate invocation in a second terminal, not input to the report: `ram-tap reconcile` and `new-run` (to act on a mismatch) and `mark` (to name a gate), through a small control directory (below). Whether v1 keeps these is U26.
+- **Actions are separate commands.** Anything that changes the tracker is a separate invocation in a second terminal, not input to the report: `ram-tap reconcile` and `ram-tap new-run`, through a small control directory (below). Both are decided for v1; there is no `mark`.
 
-**Control directory.** The running tool watches `data/control/` once per tick. `mark`, `reconcile` and `new-run` each drop a small JSON file there, which the tool consumes and logs. `status` reads a `status.json` the tool rewrites atomically whenever the report changes. This is plain files, so it needs no sockets, ports or extra dependencies and behaves the same on Linux, macOS and Windows. Keypresses inside the report would need a raw terminal mode and are not planned.
+**Control directory.** The running tool watches `data/control/` once per tick. `reconcile` and `new-run` each drop a small JSON file there, which the tool consumes and logs. `status` reads a `status.json` the tool rewrites atomically whenever the report changes. This is plain files, so it needs no sockets, ports or extra dependencies and behaves the same on Linux, macOS and Windows. Keypresses inside the report would need a raw terminal mode and are not planned.
 
 **Terminal support.** Standard ANSI escape codes only. Windows needs virtual-terminal mode switched on at start (a small build-tagged file). The terminal size comes from `COLUMNS` and `LINES` or falls back to 80 by 24; the report is laid out to fit 80 columns and uses more rows if they are available.
 
@@ -511,7 +531,7 @@ Why Go here: standard library covers everything needed (UDP client, JSON, ANSI t
 
 ```
 metroid-3-ram-tap/
-  cmd/ram-tap/main.go        subcommands: run, status, mark, reconcile, new-run, research, events, verify, version
+  cmd/ram-tap/main.go        subcommands: run, status, reconcile, new-run, tables build, events, verify, version
   internal/config/           environment variables with defaults
   internal/retroarch/        UDP client: READ_CORE_RAM, GET_STATUS, PAUSE_TOGGLE, timeouts, retry once
   internal/ramstate/         decode the whitelist blocks into named fields; pack the explored map
@@ -520,20 +540,18 @@ metroid-3-ram-tap/
   internal/tap/              diff, debounce, snapshots, status records; writes the log
   internal/tracker/          derive events, hold run state, the resume check and reconcile
   internal/report/           the terminal report: layout, redraw on change, plain mode, alert banner
-  internal/control/          the control directory: mark, reconcile, new-run in; status.json out
+  internal/control/          the control directory: reconcile, new-run in; status.json out
   whitelist.json             addresses and names, loaded at start (not compiled in)
-  flags.json                 named game gates
+  gates.json                 the complete, verified gate table (committed)
   build.sh                   cross-compile loop into dist/ (gitignored)
 ```
 
 **Subcommands**
 - `run`: poll, write the JSONL log, run the tracker and the resume check, and show the terminal report.
 - `status`: print the current report once, from `status.json`, then exit.
-- `mark "label"`: record a labelled marker at the current time, both clocks included. Used to name gates.
 - `reconcile --accept-game --reason "..."`: resolve a mismatch by adopting the game's progress (see above).
 - `new-run`: archive the current run and start a new one.
 - `tables build --rom <file> --names <file>`: read your ROM and the names file, write `tables.json` (see Lookup tables).
-- `research`: full-RAM diff with the noise mask, for finding addresses; `--suggest` proposes gate names from markers.
 - `events`: read a run's logs and print the derived events as JSON or CSV, for your own use.
 - `verify`: read the current state and compare it with the 100% save expectations (see Verification).
 - `version`: print the release version, commit and Go version baked into the binary.
@@ -554,7 +572,7 @@ The helper uses only the standard library and no cgo, so Go cross-compiles it fr
 | `windows/amd64` | RetroArch on Windows has the same network commands |
 
 - **Local build:** `build.sh` loops over the targets, running `CGO_ENABLED=0 GOOS=<os> GOARCH=<arch> go build -trimpath -ldflags "-s -w -X main.version=<version>" -o dist/ram-tap_<version>_<os>_<arch>[.exe] ./cmd/ram-tap`. `dist/` is gitignored.
-- **Packaging:** each release asset is a `tar.gz` (a `zip` for Windows) holding the binary, the README and example `whitelist.json` and `flags.json`, named `ram-tap_<version>_<os>_<arch>`. A `SHA256SUMS` file covers all of them.
+- **Packaging:** each release asset is a `tar.gz` (a `zip` for Windows) holding the binary, the README and example `whitelist.json`; `gates.json` and the names file are embedded or shipped alongside, named `ram-tap_<version>_<os>_<arch>`. A `SHA256SUMS` file covers all of them.
 - **Version:** the release version is baked in with `-ldflags -X`, and `ram-tap version` also prints the commit (from `debug.ReadBuildInfo`) and the Go version.
 - **CI workflow** `.github/workflows/metroid-3-ram-tap.yml`, limited to changes under this folder:
   - On pull requests: `go vet` and `go test ./...`, plus a cross-compile of every target as a build check. Nothing is published.
@@ -568,7 +586,7 @@ The helper uses only the standard library and no cgo, so Go cross-compiles it fr
 
 1. Read `$7E09C2` over UDP and compare with the energy on screen. This proves the offset scheme.
 2. Load the completed 100% save. Expected: 230 max missiles, 50 supers, 50 power bombs, 14 energy tanks (1499 max energy), 400 max reserve, every item and beam bit set, 10 bosses, game clock about 2h 17m (matches the run's final IGT).
-3. Snapshot-diff RAM before and after defeating one boss, and before and after one item. That confirms the boss bits and the item bit region, and which bit is which.
+3. **Build-time verification, by the developer with a debugger, not with the tool**: compare RAM on a fresh new game and on the 100% save, and across a few known states, to confirm the boss bytes and masks, the item bit region (that bit *n* is item *n*), and each entry in `gates.json`.
 4. Test the poller and tracker against a fake RetroArch UDP server replaying recorded RAM, so the logic is tested without an emulator.
 5. **Resume scenarios**, first on the fake server and then for real:
    - make a RetroArch state, quit, relaunch and load it: expect `match`, no alert
@@ -600,11 +618,11 @@ What has to be settled before this design can be called complete. "Needs your ma
 | # | Unknown | Blocks | How to resolve |
 |---|---|---|---|
 | U1 | RetroArch command semantics on your build: `READ_CORE_RAM` vs `READ_CORE_MEMORY`, how Snes9x maps `$7E0000`, max bytes per UDP reply, whether reads and `GET_STATUS` still answer while the game is paused, and differences in Flatpak/AppImage/distro builds. | the transport, everything | 10-minute experiment (Verification step 1). Needs your machine. |
-| U2 | Correctness of the M-confidence addresses: clock, boss flag layout and which bit is which boss, item-bit region layout. Also which `$0998` values occur during door transitions, pause and save screens. | event decoding | Snapshot-diff method and the 100% save (Verification 2 and 3). Needs your machine. |
+| U2 | Correctness of the M-confidence addresses: clock, boss flag layout, item-bit region layout. (The boss layout is now confirmed from the ROM, see Game gates.) Also which `$0998` values occur during door transitions, pause and save screens. | event decoding | Build-time verification with a debugger on your machine (Verification 2 and 3). |
 | U3 | ~~Item-location table.~~ **Resolved (verified on your ROM):** exactly 100 item locations, the right counts and types, bit numbers sparse from 0 to 154. The table is built from the ROM plus the community data. Still to confirm in the game itself: that bit *n* in `$7ED870` is item *n*. | | Verification 3, in game. |
 | U4 | ~~Room names.~~ **Resolved:** `sm-json-data` (speedrunning and randomizer communities), keyed by ROM address, 261 rooms, CC BY 4.0, pinned to commit `90a10e7`. | | Done. |
 | U5 | ~~Map coordinates.~~ **Resolved:** the room headers carry the map position and size, rooms fit 64 by 32 per area, 1,286 squares exist. How Ceres and Tourian are drawn only matters for a future map view. | | Done for v1. |
-| U6 | When each boss flag is set: at death animation start or end. | boss timestamps | Observe during step 3 of Verification. |
+| U6 | When each boss flag is set: at death animation start or end. | boss timestamps | Observed by the developer during build-time verification. |
 | U7 | ~~What happens to progress lost in a death.~~ **Resolved:** it is a mismatch, the emulator pauses, and you either fix the game or `reconcile`. No silent rule. | | Done. |
 | U8 | ~~Delivery path into Metroid 3.~~ **Resolved:** no Metroid 3 integration. The tool has its own terminal report. | | Done. |
 | U9 | ~~Language and home of the helper.~~ **Resolved: Go, in this top-level folder.** See [Implementation](#implementation-go). | | Done. |
@@ -616,7 +634,7 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U15 | The game clock: that `$09DA`..`$09E0` really are frames, seconds, minutes and hours; whether they tick through door transitions, the pause menu, item pickups and the Ceres sequence; how far the clock runs against wall time at 1x speed on your ROM; and the hours range. | minute events, the clock check | Watch the four fields for a few minutes in each situation, and compare against a stopwatch. Needs your machine. |
 | U16 | Game states and menu: the `$0998` values for each of normal play, door transitions, the Start menu (fade out, loaded, fade in), death, title and loading; which variable tells the map screen from the equipment screen; whether the game clock stops while the menu is open. | mode classification, menu events, when the resume check fires | Step through each situation while reading `$0998`, and note the values. Needs your machine. |
 | U17 | Room entry: that `$079B` changes at a sensible moment in the door transition, how elevators and the Ceres and Zebes transitions behave, whether the door pointer `$078D` identifies the entry door, and whether the clock ticks during transitions. | room events | Walk through a few doors, an elevator and a boss room while logging. Needs your machine. |
-| U18 | Which gates set a persistent bit, and where: the exact flag, door and map regions and their sizes, the glass tube in particular, and whether any gate you care about is room state only. | gate events | The marker-and-diff workflow. Needs your machine. |
+| U18 | The gate table: finishing it. The event list is enumerable from the ROM (see Game gates); what remains is tracing the three data-driven set sites, naming each event by joining with the community flag list, verifying each in a debugger, and resolving Mother Brain's bit. **Decision:** are colored and grey door openings gate events? Proposed: no; they stay in the resume comparison only. | gate events | Build step 4 (tooling and verification). The door question is yours. |
 | U19 | ~~Gates as route checkpoints or annotations.~~ **Resolved:** the tool has no route; gates are events in the feed and a count in the report. The list itself is filled in during the build. | | Done. |
 | U20 | RetroArch lifecycle details: the exact reply to `GET_STATUS` (content name, core, checksum), how it reports no content, whether the UDP listener answers while paused and while content is loading, what happens to it on quit, whether `PAUSE_TOGGLE` exists and behaves as a clean toggle (needed to pause on a mismatch), and the save-slot variable (`$0952`). | start and end detection, pausing on a mismatch | Part of the U1 experiment. Needs your machine. |
 | U21 | ~~Mid-game attach baseline.~~ **Resolved:** there is no baseline. A game in progress must match the tracker exactly or it is a mismatch; the tool never starts tracking a game already in progress. | | Done. |
@@ -624,23 +642,23 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U23 | ~~The definition of "matches".~~ **Resolved (recommended defaults accepted):** the progress set as listed under Resume must match exactly; the clock may be behind but not ahead; the map and the save slot are informational; `reconcile --accept-game` records progress the tracker never saw at an unknown time, with no invented timestamp. | | Done. |
 | U24 | New-game detection: the exact RAM values at the start of a new game (energy 99, no items, which flags are set), and how the tool tells a fresh game from a continue; what the Ceres start looks like. | starting a run, refusing a mid-game attach | Start a new game and snapshot it. Needs your machine. |
 | U25 | Detecting an in-game save: which game state or variable is set during the save sequence, if any can be read reliably. If none, the `save` event is simply absent. | `save` events (nothing else) | Save at a station while watching `$0998` and the RAM diff. Needs your machine. |
-| U26 | The terminal report: **decided** read-only, no input, Ctrl-C to end. **Still to confirm:** whether v1 keeps the separate action commands (`reconcile` and `new-run` to act on a mismatch, `mark` to name gates, `status`), run from a second terminal. Without them the only way to resolve a mismatch is to fix the game, and gates could not be named. | the action commands | Decision (yours). |
+| U26 | ~~The terminal report.~~ **Resolved:** read-only, no input, Ctrl-C to end; the action commands are `reconcile` and `new-run` (plus a read-only `status`). No `mark`, no research. | | Done. |
 | U27 | ~~How you resume.~~ **Resolved:** a RetroArch save state, either way; the in-game continue screen is not used. You have not died in your last 10 playthroughs, so the death path is not a priority. Still to observe on your machine: how a state load looks in RAM (the clock landing exactly where it was saved, no mode change). | | Observe in Verification 5. |
 | U28 | The explored-map region: the exact address, and the bit order (which bit is which column and row of each area), checked against the 1,286 existing squares. **Decided:** the packed bitmap goes on every event. | the map | Explore a few squares while diffing. Needs your machine. |
 
-Items U1, U2, U3 (the in-game half), U6, U15, U16, U17, U18, U20, U24, U25, U27 and U28 need a real emulator. U26 is the one open decision. Everything else (the poller, the tracker with its resume check, the fake-emulator test harness, the terminal report) can be built and tested without either.
+Items U1, U2, U3 (the in-game half), U6, U15, U16, U17, U18, U20, U24, U25, U27 and U28 need a real emulator, done by the developer during the build. The one open decision is the door question in U18. Everything else (the poller, the tracker with its resume check, the fake-emulator test harness, the terminal report) can be built and tested without either.
 
 ## Build order
 
 1. Spike (U1, U20): enable network commands, read one value, check `GET_STATUS` and `PAUSE_TOGGLE`.
 2. Go poller (`go test`-able against an in-process fake RetroArch) with a config whitelist, debouncing, snapshots, pause and resume status records, JSONL log, and the fake RetroArch server for tests (including a paused phase and scripted resumes).
-3. Verification on the 100% save and snapshot-diffs (U2, U6).
-   - Also in this step, and continuing while playing: fill in `flags.json` with the full list of game gates using the marker workflow (U18).
-4. ROM tables (V1): `tables build` against your ROM and the pinned names file, with its checks (Verification 8). Needed before names, item locations and the packed map can appear.
-5. Tracker: derived events, run state, the packed map, `run_start`, the resume check, `mismatch`, `reconcile` and `new-run`, tested with the fake server (Verification 5), then for real (U24, U27).
-6. The terminal report: layout, redraw on change, plain mode, the mismatch banner, and the control directory for `mark`, `status`, `reconcile` and `new-run` (U26).
+3. Build-time verification against a debugger on the fresh game and the 100% save (U2, U6).
+4. **The gate table (U18):** enumerate the events from the ROM, name them from the community flags, verify each, commit `gates.json`. Finished before the tracker is.
+5. ROM tables (V1): `tables build` against your ROM and the pinned names file, with its checks (Verification 8). Needed before names, item locations and the packed map can appear.
+6. Tracker: derived events, run state, the packed map, `run_start`, the resume check, `mismatch`, `reconcile` and `new-run`, tested with the fake server (Verification 5), then for real (U24, U27).
+7. The terminal report: layout, redraw on change, plain mode, the mismatch banner, and the control directory for `reconcile` and `new-run`.
 
-7. Release workflow: cross-compile matrix, checksums, GitHub Release on a tag (see Implementation).
+8. Release workflow: cross-compile matrix, checksums, GitHub Release on a tag (see Implementation).
 
 ## Credits and licenses
 
