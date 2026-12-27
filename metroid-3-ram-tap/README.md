@@ -291,7 +291,8 @@ This is the same snapshot-diff method used for finding the boss bits and item bi
 
 - **Caught:** anything that sets a persistent bit: events, bosses, opened colored doors, map stations.
 - **Not caught:** things that are only room state and not saved. If breaking the tube changes only the room and sets no bit, it would not show in these regions; the research step shows which case it is (U18). The tube is believed to have an event bit, but that is unverified.
-- **Candidates to check** (from general game knowledge, **not** verified and not a list from the ROM): Maridia tube broken, Wrecked Ship power on, the four Tourian statues, Mother Brain's glass broken, escape timer started, animals saved. Your own list wins.
+- **The full list is built during the build, not decided now.** `flags.json` starts empty (or with only the confirmed boss bits) and is filled in by the marker workflow above as each gate is found while playing, so nothing needs to be listed in advance. Unnamed bits are still captured meanwhile.
+- **Starting points to check** (from general game knowledge, **not** verified and not a list from the ROM): Maridia tube broken, Wrecked Ship power on, the four Tourian statues, Mother Brain's glass broken, escape timer started, animals saved. Your own list wins.
 
 ### In the tracker
 
@@ -414,7 +415,7 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U16 | Game states and menu: the `$0998` values for each of normal play, door transitions, the Start menu (fade out, loaded, fade in), death, title and loading; which variable tells the map screen from the equipment screen; whether the game clock stops while the menu is open. | mode classification, menu events | Step through each situation while reading `$0998`, and note the values. Needs your machine. |
 | U17 | Room entry: that `$079B` changes at a sensible moment in the door transition, how elevators and the Ceres and Zebes transitions behave, whether the door pointer `$078D` identifies the entry door, and whether the clock ticks during transitions. | room events | Walk through a few doors, an elevator and a boss room while logging. Needs your machine. |
 | U18 | Which gates set a persistent bit, and where: the exact flag, door and map regions and their sizes, the glass tube in particular, and whether any gate you care about is room state only. | gate events | The marker-and-diff workflow (above). Needs your machine. |
-| U19 | Whether gate events become route checkpoints in Metroid 3 or only annotations in the Log. Which gates you want on your list. | the tracker integration | Decision (yours). |
+| U19 | Whether gate events become route checkpoints in Metroid 3 or only annotations in the Log. (The list of gates is **resolved**: it is filled in during the build with the marker workflow.) | the tracker integration | Decision (yours). |
 | U20 | RetroArch lifecycle details: the exact reply to `GET_STATUS` (content name, core, checksum), how it reports no content, whether the UDP listener answers while paused and while content is loading, what happens to it on quit, and the save-slot variable used by `load` events. | start and end detection | Part of the U1 experiment. Needs your machine. |
 | U21 | How a mid-game attach appears in Metroid 3: items already collected at the start have no timestamp. Leave their route steps unmarked and list them in the import report, or mark them done with an unknown time? | the import | Decision (yours). |
 
@@ -425,6 +426,7 @@ Items U1, U2, U3, U5, U6, U10, U15, U16, U17, U18 and U20 need a real emulator o
 1. Spike (U1): enable network commands and read one value.
 2. Go poller (`go test`-able against an in-process fake RetroArch) with a config whitelist, debouncing, snapshots, pause and resume status records, JSONL log, and the fake RetroArch server for tests (including a paused phase).
 3. Verification on the 100% save and snapshot-diffs (U2, U6).
+   - Also in this step, and continuing while playing: fill in `flags.json` with the full list of game gates using the marker workflow (U18).
 4. Deriver, with file import into Metroid 3 (option A).
 5. ROM-derived tables (U3, U4, U5, U10), kept outside the repo.
 6. Live bridge (option B, SSE, or C), after the decision in U8.
