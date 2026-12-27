@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   cumulative, formatDuration, gameTotals, gameWinners, headToHead, headToHeadAll, isValidScore, paceStats, pounceStats,
-  endTimeLabel, sessionExport, sessionReportHtml, standings, validateResults, venueStats,
+  endTimeLabel, parseDuration, playedMs, sessionExport, sessionReportHtml, standings, validateResults, venueStats,
 } from "../web/pounce/engine.js";
 
 const g = (id, results, extra = {}) => ({ id, sessionId: "s", venue: "Home", startedAt: Number(id), durationMs: 60000, bonus: 5, results, ...extra });
@@ -140,4 +140,26 @@ test("sessionExport records the exporting device only when given one", () => {
   const out = sessionExport(session, [], { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "Kitchen iPad" });
   assert.deepEqual(out.device, { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "Kitchen iPad" });
   assert.match(out.exportedAt, /^\d{4}-\d{2}-\d{2}T/);
+});
+
+test("played time leaves out paused time", () => {
+  const start = 1000000;
+  assert.equal(playedMs({ startedAt: start }, start + 90000), 90000);
+  // paused 30s in, still paused 50s later: the clock stays at 30s
+  assert.equal(playedMs({ startedAt: start, pausedAt: start + 30000 }, start + 80000), 30000);
+  // resumed after a 20s pause, 100s after start: 80s played
+  assert.equal(playedMs({ startedAt: start, pausedMs: 20000 }, start + 100000), 80000);
+  // ended: the end time wins over now, and earlier pauses are left out
+  assert.equal(playedMs({ startedAt: start, endedAt: start + 100000, pausedMs: 40000 }, start + 999999), 60000);
+  assert.equal(playedMs({ startedAt: start, endedAt: start, pausedMs: 5000 }, start), 0);
+});
+
+test("durations are typed as m:ss", () => {
+  assert.equal(parseDuration("7:30"), 450000);
+  assert.equal(parseDuration(" 12:05 "), 725000);
+  assert.equal(parseDuration("7"), 420000);
+  assert.equal(parseDuration(""), 0);
+  assert.equal(parseDuration("7:75"), null);
+  assert.equal(parseDuration("abc"), null);
+  assert.equal(parseDuration("-1:00"), null);
 });

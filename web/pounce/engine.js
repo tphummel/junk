@@ -175,6 +175,26 @@ export function venueStats(games) {
   return [...by.values()].map((v) => ({ venue: v.venue, games: v.games, avgMs: v.games ? v.totalMs / v.games : 0 })).sort((a, b) => b.games - a.games);
 }
 
+/**
+ * Time played in a game, leaving out time spent paused. `now` is used only while the game is still running or paused.
+ * @param {{ startedAt: number, endedAt?: number | null, pausedAt?: number | null, pausedMs?: number }} cur @param {number} now
+ */
+export function playedMs(cur, now) {
+  return Math.max(0, (cur.endedAt ?? cur.pausedAt ?? now) - cur.startedAt - (cur.pausedMs ?? 0));
+}
+
+/**
+ * Read a duration typed as "m:ss" or whole minutes like "7"; blank means untimed (0). Returns null if unreadable.
+ * @param {string} text @returns {number | null}
+ */
+export function parseDuration(text) {
+  const t = String(text ?? '').trim();
+  if (t === '') return 0;
+  const m = /^(\d{1,3})(?::([0-5]?\d))?$/.exec(t);
+  if (!m) return null;
+  return (Number(m[1]) * 60 + Number(m[2] ?? 0)) * 1000;
+}
+
 /** @param {number} ms */
 export function formatDuration(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
