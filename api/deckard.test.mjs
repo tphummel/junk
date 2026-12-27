@@ -4,9 +4,9 @@ import test from "node:test";
 import {
   DEFAULT_STAMP, FORMAT, cardChecksum, completion, isWeekday, MAX_IMAGE_BYTES, SEARCH_MAX, searchCards, itemChoices, itemHistory, itemType, linkParts, sectionChoices, sectionHistory, isSectionKey, sectionMarkdown, sectionCsv, sectionJson, itemMarkdown, itemCsv, itemJson, itemFileName, imageBytes, imageNote, isImageValue, isFilled, makeImage, INTERACTIONS, addInputType, inputKind, inputSummary, ORIGINS, markImported, TRACK_DAYS, TYPING_GAP_MS, TYPED_MAX_DELTA, inTrackingWindow, addAttention, recordView, UNLOCK_MS, isUnlocked, buildCardExport, cardFileName, cardJson, cardMarkdown, cardText, LOCK_DAYS, daysBetween, isLocked, addChoice, canonChoice, setChoices, addDays, addRoll, rollDie, addEntry, updateEntry, ago, allItems, backupDue, bumpInteraction, buildExport, buildStampExport, dateKey, editValue, getValue, hasContent, interactionTotal, isDateKey, makeLoc, withLoc,
   makeDay, mergeDays, move, addTally, undoLast, makeDevice, withDevice, withPlace, withSun, addCheckpoint, addDeal, isUuid, isEmoji, emojiFor, withEmoji, setStar, makeCheckpoint, MAX_CHECKPOINTS, normalizeDay, normalizeStamp, parseChoices, parseImport, parseStampImport, removeEntry, restamp,
-  richness, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
+  richness, dayShift, shiftMark, setValue, stats, stampExportName, stampId, stampGroups, stampHue,
 } from "../web/deckard/logic.js";
-import { MODES, renderView, changeOf, diffChars, countChange } from "../web/deckard/views.js";
+import { MODES, renderView, changeOf, diffChars, countChange, shiftTag } from "../web/deckard/views.js";
 import { cardHtml, cardSvg, esc, htmlH } from "../web/deckard/cardfile.js";
 import { DECK, RANKS, SUITS, cardFace, cardName, dealCard, isCard, isRed } from "../web/deckard/deck.js";
 import { clampMonth, monthDays, monthLabel, monthOf, monthWeeks, shiftMonth } from "../web/deckard/calendar.js";
@@ -1700,7 +1700,7 @@ test("one item over time: choices, newest first, filled days only, per type, and
   assert.deepEqual(itemChoices([d1, makeDay("2027-01-05", flipped, T0, 0)]).map((c) => c.id), ["f", "d", "a", "b", "c"], "a reordered stamp reorders the picker");
   assert.deepEqual(itemHistory(days, "a", "2027-01-04"), [{ date: "2027-01-04", lines: ["Heroes"], card: true }, { date: "2027-01-03", lines: [], card: true }, { date: "2027-01-02", lines: [], card: true }, { date: "2027-01-01", lines: ["Fade into you"], card: true }], "every day from the first card, newest first, missed days empty");
   assert.deepEqual(itemHistory([d1, d4], "a", "2027-01-05").map((r) => [r.date, r.lines.length, r.card]), [["2027-01-05", 0, false], ["2027-01-04", 1, true], ["2027-01-03", 0, false], ["2027-01-02", 0, false], ["2027-01-01", 1, true]], "days with no card are listed too, through today");
-  assert.deepEqual(itemHistory(days, "c", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["12:00 PM first", "12:00 PM second"], card: true, times: ["12:00 PM", "12:00 PM"] }], "a multi entry item says which part of each line is its time");
+  assert.deepEqual(itemHistory(days, "c", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["12:00 PM first", "12:00 PM second"], card: true, times: ["12:00 PM", "12:00 PM"], shifts: ["-1", "-1"] }], "a multi entry item says which part of each line is its time, and which day it falls on");
   assert.deepEqual(itemHistory(days, "d", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["Yes"], card: true }]);
   assert.deepEqual(itemHistory(days, "f", "2027-01-04").filter((r) => r.lines.length), [{ date: "2027-01-02", lines: ["4"], card: true }]);
   assert.deepEqual(itemHistory(days, "nope", "2027-01-04"), []);
@@ -1858,4 +1858,22 @@ test("counting an edit: characters for text, things for the rest", () => {
   assert.deepEqual(countChange(null, { bytes: 70 }), { add: 1, del: 0 }, "a picture added");
   assert.deepEqual(countChange({ bytes: 70 }, { bytes: 90 }), { add: 1, del: 1 }, "a picture replaced");
   assert.deepEqual(countChange({ bytes: 70 }, null), { add: 0, del: 1 });
+});
+
+test("an entry made on another day than its card is marked +1 (or -1)", () => {
+  const at = (/** @type {string} */ iso) => Date.parse(iso);
+  const off = -300; // UTC-5, so 5:26 AM local is 10:26 UTC
+  // the card is Dec 26; an entry at 11:08 PM that day, then 5:26 AM the next morning
+  assert.equal(dayShift("2026-12-26", at("2026-12-27T04:08:00Z"), off), 0, "11:08 PM on the card's own day");
+  assert.equal(dayShift("2026-12-26", at("2026-12-27T10:26:00Z"), off), 1, "5:26 AM after midnight");
+  assert.equal(dayShift("2026-12-26", at("2026-12-29T10:26:00Z"), off), 3, "three days on");
+  assert.equal(dayShift("2026-12-26", at("2026-12-25T15:00:00Z"), off), -1, "a card filled in ahead of time");
+  assert.equal(dayShift("2026-12-31", at("2027-01-01T10:00:00Z"), off), 1, "across a year end");
+  assert.deepEqual([0, 1, 3, -1, -12].map(shiftMark), ["", "+1", "+3", "-1", "-12"]);
+  // the element: nothing on its own day, a small sup otherwise
+  const el = (/** @type {string} */ tag, /** @type {any} */ a, /** @type {any[]} */ ...k) => ({ tag, a, k });
+  assert.equal(shiftTag(el, "2026-12-26", at("2026-12-27T04:08:00Z"), off), null);
+  const sup = shiftTag(el, "2026-12-26", at("2026-12-27T10:26:00Z"), off);
+  assert.deepEqual([sup.tag, sup.k[0], sup.a.class, sup.a.title], ["sup", "+1", "shift", "1 day after this card's day"]);
+  assert.equal(shiftTag(el, "2026-12-26", at("2026-12-29T10:26:00Z"), off).a.title, "3 days after this card's day");
 });

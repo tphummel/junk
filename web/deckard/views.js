@@ -1,6 +1,6 @@
 // Read views for one day card: the same data as the Day tab's edit mode, laid out to be read. Nothing here edits a card or stores anything.
 // `renderView(mode, day, h)` returns the page for a mode; `h` is the app's element builder. Two layouts: the timeline and the card.
-import { INTERACTIONS, cardChecksum, completion, ORIGINS, getValue, inputSummary, isFilled, stats } from "./logic.js";
+import { INTERACTIONS, cardChecksum, dayShift, shiftMark, completion, ORIGINS, getValue, inputSummary, isFilled, stats } from "./logic.js";
 import { cardFace, isRed } from "./deck.js";
 import { dateFacts, deviceText, locText, zoneText } from "./sky.js";
 
@@ -17,6 +17,11 @@ const clock = (at, offset) => {
   const d = new Date(at + offset * 60000);
   const hr = d.getUTCHours();
   return `${hr % 12 || 12}:${two(d.getUTCMinutes())} ${hr >= 12 ? "PM" : "AM"}`;
+};
+/** The small "+1" after a time that falls on another day than its card: a note typed at 5:26 AM on yesterday's card. Nothing on the card's own day. @param {any} h @param {string} id @param {number} at @param {number} offset */
+export const shiftTag = (h, id, at, offset) => {
+  const n = dayShift(id, at, offset);
+  return n ? h("sup", { class: "shift", title: `${Math.abs(n) === 1 ? "1 day" : Math.abs(n) + " days"} ${n > 0 ? "after" : "before"} this card's day`, "aria-label": `${Math.abs(n)} ${Math.abs(n) === 1 ? "day" : "days"} ${n > 0 ? "after" : "before"} this card` }, shiftMark(n)) : null;
 };
 /** Minutes after local midnight for a moment at an offset. @param {number} at @param {number} offset */
 const minutesOf = (at, offset) => (((at + offset * 60000) % 86400000) + 86400000) % 86400000 / 60000;
@@ -201,7 +206,7 @@ function timeline(h, day, rd) {
   }
   return h("ol", { class: "view v-timeline" }, groups.map((g) => h("li", { class: "tl-hour" },
     h("span", { class: "tl-h" }, `${g.hour % 12 || 12} ${g.hour >= 12 ? "PM" : "AM"}`),
-    h("ul", {}, g.items.map((e) => h("li", { class: "tl-ev k-" + e.kind }, h("time", {}, clock(e.at, e.offset)), " ", h("b", {}, e.label), " ", e.change && [chip(h, e.change, e.stat), " "], e.card ? face(h, e.card) : e.text, e.img && [" ", pic(h, e.img, e.label)]))))));
+    h("ul", {}, g.items.map((e) => h("li", { class: "tl-ev k-" + e.kind }, h("time", {}, clock(e.at, e.offset), shiftTag(h, day.id, e.at, e.offset)), " ", h("b", {}, e.label), " ", e.change && [chip(h, e.change, e.stat), " "], e.card ? face(h, e.card) : e.text, e.img && [" ", pic(h, e.img, e.label)]))))));
 }
 
 /* ---------- card: the whole day as one dense, themed card ---------- */
@@ -229,7 +234,7 @@ function card(h, day, rd) {
   /** One item: its label, then what is in it. @param {Part} m */
   const cell = (m) => h("span", { class: "c" }, h("i", {}, m.label), " ",
     m.kind === "check" ? "✓"
-      : m.kind === "list" ? /** @type {any[]} */ (m.list).map((e) => h("span", { class: "e" }, h("time", {}, clock(e.at, e.offset ?? off)), " ", e.text))
+      : m.kind === "list" ? /** @type {any[]} */ (m.list).map((e) => h("span", { class: "e" }, h("time", {}, clock(e.at, e.offset ?? off), shiftTag(h, day.id, e.at, e.offset ?? off)), " ", e.text))
         : m.kind === "image" ? "photo"
           : m.kind === "prose" ? (m.text ?? "").replace(/\n+/g, " ¶ ")
           : m.kind === "cards" ? value(h, m) : m.kind === "chips" ? plain(m) : plain(m));

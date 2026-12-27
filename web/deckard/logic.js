@@ -228,6 +228,10 @@ export const todayKey = (now = Date.now()) => dateKey(now, localOffset(now));
 export const isDateKey = (key) =>
   typeof key === "string" && /^\d{4}-\d{2}-\d{2}$/.test(key) && !Number.isNaN(Date.parse(key + "T00:00:00Z")) && new Date(key + "T00:00:00Z").toISOString().slice(0, 10) === key;
 
+/** How many days a moment is from a card's day: 0 on its own day, 1 once midnight has passed (a 5:26 AM entry on yesterday's card), -1 for the day before. @param {string} id @param {number} at @param {number} offset */
+export const dayShift = (id, at, offset) => daysBetween(id, dateKey(at, offset));
+/** The small mark for a day shift: "+1", "-1", or "" on the card's own day. @param {number} n */
+export const shiftMark = (n) => (n > 0 ? `+${n}` : n < 0 ? `-${-n}` : "");
 /** @param {string} key @param {number} n */
 export const addDays = (key, n) => new Date(Date.parse(key + "T00:00:00Z") + n * DAY_MS).toISOString().slice(0, 10);
 
@@ -1115,13 +1119,14 @@ function valueLines(day, item) {
 /**
  * What the review shows for one item on one day: its lines, for a multi entry item where each line's time ends (the clock text depends on the device's locale, so the page cannot guess), and for a picture item the picture itself.
  * @param {Day} day @param {Item} item
- * @returns {{ lines: string[], times?: string[], img?: { data: string, w: number, h: number } }}
+ * @returns {{ lines: string[], times?: string[], shifts?: string[], img?: { data: string, w: number, h: number } }}
  */
 function valueParts(day, item) {
   const lines = valueLines(day, item);
   const times = item.type === "entries" && lines.length ? getValue(day, item).map((/** @type {Entry} */ e) => clock(e.at, e.offset)) : undefined;
+  const shifts = times && getValue(day, item).map((/** @type {Entry} */ e) => shiftMark(dayShift(day.id, e.at, e.offset)));
   const img = item.type === "image" && lines.length ? getValue(day, item) : undefined;
-  return { lines, ...(times && { times }), ...(img && { img }) };
+  return { lines, ...(times && { times, shifts }), ...(img && { img }) };
 }
 
 /**
