@@ -12,7 +12,7 @@ const KEY = 'pounce:v1';
 const app = /** @type {HTMLElement} */ (document.getElementById('app'));
 
 /** @typedef {{ id: string, name: string }} Player */
-/** @typedef {{ startedAt: number, endedAt: number | null, lat?: number, lon?: number, acc?: number | null, scores: Record<string, string>, pouncer: string | null, notes?: string }} Current */
+/** @typedef {{ startedAt: number, endedAt: number | null, pausedAt?: number | null, pausedMs?: number, lat?: number, lon?: number, acc?: number | null, scores: Record<string, string>, pouncer: string | null, notes?: string }} Current */
 /** @typedef {{ id: string, venue: string, bonus: number, pile?: number, handicaps?: Record<string, number>, createdAt: number, present: string[], games: any[], current: Current | null }} Session */
 
 /** @type {{ players: Player[], sessions: Session[] }} */
@@ -194,6 +194,11 @@ function rosterView(s) {
     </section>`;
 }
 
+/** Time played so far, leaving out any time spent paused. @param {Current} cur */
+function elapsed(cur) {
+  return Math.max(0, (cur.endedAt ?? cur.pausedAt ?? Date.now()) - cur.startedAt - (cur.pausedMs ?? 0));
+}
+
 /** @param {Session} s @param {Current | null} cur */
 function gamePanel(s, cur) {
   if (!cur) {
@@ -203,8 +208,10 @@ function gamePanel(s, cur) {
   }
   if (!cur.endedAt) {
     return `<section><h2>Game ${s.games.length + 1} in progress</h2>
-      <div class="timer" id="timer">${formatDuration(Date.now() - cur.startedAt)}</div>
-      <button class="primary big" data-act="end">End game</button>
+      <div class="timer" id="timer">${formatDuration(elapsed(cur))}</div>
+      ${cur.pausedAt ? '<p class="muted" style="text-align:center">Paused</p>' : ''}
+      <button class="${cur.pausedAt ? 'primary ' : ''}big" data-act="${cur.pausedAt ? 'resume' : 'pause'}">${cur.pausedAt ? 'Resume game' : 'Pause game'}</button>
+      <button class="${cur.pausedAt ? '' : 'primary '}big" data-act="end" style="margin-top:.5rem">End game</button>
       <button class="link" data-act="cancel">cancel game</button></section>`;
   }
   const rows = s.present.map((id) => `
@@ -215,7 +222,7 @@ function gamePanel(s, cur) {
       <label class="pounce"><input type="radio" name="pouncer" value="${id}"> Pounced</label>
       <button type="button" class="link" data-act="drop" data-id="${id}">out</button>
     </div>`).join('');
-  return `<section><h2>Game ${s.games.length + 1} results <span class="muted">${formatDuration(cur.endedAt - cur.startedAt)}</span></h2>
+  return `<section><h2>Game ${s.games.length + 1} results <span class="muted">${formatDuration(elapsed(cur))}</span></h2>
     <form data-form="results">
       ${rows}
       <p class="muted">Scores ${SCORE_MIN} to ${SCORE_MAX}. The pouncer gets +${s.bonus}.</p>
@@ -389,7 +396,15 @@ app.addEventListener('click', (e) => {
     s.current = { startedAt: Date.now(), endedAt: null, scores: {}, pouncer: null };
     captureLocation(s.current);
   } else if (act === 'end' && s.current) {
-    s.current.endedAt = Date.now();
+    const now = Date.now();
+    if (s.current.pausedAt) s.current.pausedMs = (s.current.pausedMs ?? 0) + now - s.current.pausedAt;
+    s.current.pausedAt = null;
+    s.current.endedAt = now;
+  } else if (act === 'pause' && s.current && !s.current.endedAt && !s.current.pausedAt) {
+    s.current.pausedAt = Date.now();
+  } else if (act === 'resume' && s.current?.pausedAt) {
+    s.current.pausedMs = (s.current.pausedMs ?? 0) + Date.now() - s.current.pausedAt;
+    s.current.pausedAt = null;
   } else if (act === 'cancel') {
     if (!confirm('Throw this game away?')) return;
     s.current = null;
@@ -467,7 +482,7 @@ app.addEventListener('submit', (e) => {
     const notes = (s.current.notes ?? '').trim();
     s.games.push({
       id: uid(), startedAt: s.current.startedAt, offset: -new Date(s.current.startedAt).getTimezoneOffset(), deviceId: device.id,
-      ...place(s.current), durationMs: s.current.endedAt - s.current.startedAt, bonus: s.bonus, pile: pileOf(s),
+      ...place(s.current), durationMs: elapsed(s.current), bonus: s.bonus, pile: pileOf(s),
       results: results.map((r) => ({ ...r, ...(startPile(s, r.playerId) < pileOf(s) ? { pile: startPile(s, r.playerId) } : {}) })),
       ...(notes ? { notes } : {}),
     });
@@ -483,7 +498,7 @@ addEventListener('hashchange', render);
 setInterval(() => {
   const s = currentSession();
   const t = document.getElementById('timer');
-  if (s?.current && !s.current.endedAt && t) t.textContent = formatDuration(Date.now() - s.current.startedAt);
+  if (s?.current && !s.current.endedAt && t) t.textContent = formatDuration(elapsed(s.current));
 }, 500);
 
 /** Edit a player's name (all sessions) and their starting pile for this session. @param {Session} s @param {string} id */
