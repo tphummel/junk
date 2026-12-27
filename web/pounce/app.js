@@ -1,6 +1,6 @@
 // pounce UI: sessions, roster, game timer, result entry and reports. State lives in localStorage.
 import {
-  cumulative, DEFAULT_BONUS, DEFAULT_PILE, endTimeLabel, formatDuration, gameTotals, gameWinners, headToHeadAll, pounceStats, paceStats,
+  cumulative, DEFAULT_BONUS, DEFAULT_PILE, endTimeLabel, formatDuration, gameTotals, parseDuration, playedMs, gameWinners, headToHeadAll, pounceStats, paceStats,
   SCORE_MAX, SCORE_MIN, sessionExport, sessionReportHtml, standings, validateResults, venueStats,
 } from './engine.js';
 import {
@@ -12,7 +12,7 @@ const KEY = 'pounce:v1';
 const app = /** @type {HTMLElement} */ (document.getElementById('app'));
 
 /** @typedef {{ id: string, name: string }} Player */
-/** @typedef {{ startedAt: number, endedAt: number | null, pausedAt?: number | null, pausedMs?: number, lat?: number, lon?: number, acc?: number | null, scores: Record<string, string>, pouncer: string | null, notes?: string }} Current */
+/** @typedef {{ startedAt: number, endedAt: number | null, pausedAt?: number | null, pausedMs?: number, durationMs?: number, lat?: number, lon?: number, acc?: number | null, scores: Record<string, string>, pouncer: string | null, notes?: string }} Current */
 /** @typedef {{ id: string, venue: string, bonus: number, pile?: number, handicaps?: Record<string, number>, createdAt: number, present: string[], games: any[], current: Current | null }} Session */
 
 /** @type {{ players: Player[], sessions: Session[] }} */
@@ -194,10 +194,8 @@ function rosterView(s) {
     </section>`;
 }
 
-/** Time played so far, leaving out any time spent paused. @param {Current} cur */
-function elapsed(cur) {
-  return Math.max(0, (cur.endedAt ?? cur.pausedAt ?? Date.now()) - cur.startedAt - (cur.pausedMs ?? 0));
-}
+/** @param {Current} cur */
+const elapsed = (cur) => playedMs(cur, Date.now());
 
 /** @param {Session} s @param {Current | null} cur */
 function gamePanel(s, cur) {
@@ -222,7 +220,7 @@ function gamePanel(s, cur) {
       <label class="pounce"><input type="radio" name="pouncer" value="${id}"> Pounced</label>
       <button type="button" class="link" data-act="drop" data-id="${id}">out</button>
     </div>`).join('');
-  return `<section><h2>Game ${s.games.length + 1} results <span class="muted">${formatDuration(elapsed(cur))}</span></h2>
+  return `<section><h2>Game ${s.games.length + 1} results <button type="button" class="link" data-act="edit-duration" title="Edit game length">${formatDuration(cur.durationMs ?? elapsed(cur))}</button></h2>
     <form data-form="results">
       ${rows}
       <p class="muted">Scores ${SCORE_MIN} to ${SCORE_MAX}. The pouncer gets +${s.bonus}.</p>
@@ -379,6 +377,20 @@ app.addEventListener('click', (e) => {
   if (act === 'export-session-json' && s) return exportSession(s, 'json');
   if (act === 'export-session-html' && s) return exportSession(s, 'html');
   if (act === 'edit-game' && s) return openGameModal(s, id);
+  if (act === 'edit-duration' && s?.current) {
+    const input = document.createElement('input');
+    input.className = 'narrow';
+    input.dataset.field = 'duration';
+    input.placeholder = 'm:ss';
+    input.inputMode = 'numeric';
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', 'Game length, minutes and seconds');
+    input.value = formatDuration(s.current.durationMs ?? elapsed(s.current));
+    t.replaceWith(input);
+    input.focus();
+    input.select();
+    return;
+  }
   if (act === 'edit-player') { const cs = currentSession(); if (cs) openPlayerModal(cs, /** @type {HTMLElement} */ (t).dataset.id ?? ''); return; }
   if (act === 'del-session') {
     if (confirm('Delete this session and its games?')) db.sessions = db.sessions.filter((x) => x.id !== id);
@@ -446,6 +458,16 @@ app.addEventListener('change', (e) => {
   const el = /** @type {HTMLInputElement} */ (e.target);
   if (el.dataset.act === 'import' && el.files?.[0]) importData(el.files[0]);
   if (el.dataset.field === 'venue') render();
+  if (el.dataset.field === 'duration') {
+    el.setCustomValidity('');
+    const s = currentSession();
+    const ms = parseDuration(el.value);
+    if (!s?.current) return;
+    if (ms === null) { el.setCustomValidity('Enter the length as minutes and seconds, like 7:30.'); el.reportValidity(); return; }
+    s.current.durationMs = ms;
+    save();
+    render();
+  }
   if (el.dataset.field === 'device-label') { saveDeviceLabel(store, 'pounce:', device, el.value); render(); }
 });
 
@@ -482,7 +504,7 @@ app.addEventListener('submit', (e) => {
     const notes = (s.current.notes ?? '').trim();
     s.games.push({
       id: uid(), startedAt: s.current.startedAt, offset: -new Date(s.current.startedAt).getTimezoneOffset(), deviceId: device.id,
-      ...place(s.current), durationMs: elapsed(s.current), bonus: s.bonus, pile: pileOf(s),
+      ...place(s.current), durationMs: s.current.durationMs ?? elapsed(s.current), bonus: s.bonus, pile: pileOf(s),
       results: results.map((r) => ({ ...r, ...(startPile(s, r.playerId) < pileOf(s) ? { pile: startPile(s, r.playerId) } : {}) })),
       ...(notes ? { notes } : {}),
     });
@@ -572,6 +594,7 @@ function openGameModal(s, gameId) {
         <label class="pounce"><input type="radio" name="pouncer" value="${r.playerId}" ${r.pounced ? 'checked' : ''}> Pounced</label>
       </div>`).join('')}
     <p class="muted">The pouncer gets +${game.bonus} (the bonus this game was played with).</p>
+    <label class="inline">Length <input name="duration" class="narrow" inputmode="numeric" placeholder="m:ss" autocomplete="off" aria-label="Game length, minutes and seconds"></label>
     <label class="notes">Game notes <textarea name="notes" rows="2"></textarea></label>
     <p class="error" data-modal-error></p>
     <div class="row"><button class="primary" value="save">Save</button>
@@ -579,6 +602,7 @@ function openGameModal(s, gameId) {
   document.body.append(dlg);
   const form = /** @type {HTMLFormElement} */ (dlg.querySelector('form'));
   /** @type {HTMLTextAreaElement} */ (form.elements.namedItem('notes')).value = game.notes ?? '';
+  /** @type {HTMLInputElement} */ (form.elements.namedItem('duration')).value = game.durationMs > 0 ? formatDuration(game.durationMs) : '';
   const err = /** @type {HTMLElement} */ (form.querySelector('[data-modal-error]'));
   const read = () => game.results.map((/** @type {any} */ r) => {
     const el = /** @type {HTMLInputElement} */ (form.querySelector(`[data-edit-score="${r.playerId}"]`));
@@ -598,8 +622,11 @@ function openGameModal(s, gameId) {
     const errors = validateResults(results);
     if (errors.length) { err.textContent = errors.join(' '); return; }
     const notes = String(new FormData(form).get('notes') ?? '').trim();
-    const changed = JSON.stringify(results) !== JSON.stringify(game.results) || notes !== (game.notes ?? '');
+    const durationMs = parseDuration(String(new FormData(form).get('duration') ?? ''));
+    if (durationMs === null) { err.textContent = 'Enter the length as minutes and seconds, like 7:30.'; return; }
+    const changed = JSON.stringify(results) !== JSON.stringify(game.results) || notes !== (game.notes ?? '') || durationMs !== (game.durationMs > 0 ? game.durationMs : 0);
     game.results = results;
+    game.durationMs = durationMs;
     if (notes) game.notes = notes; else delete game.notes;
     if (changed) game.updatedAt = Date.now();
     save();
