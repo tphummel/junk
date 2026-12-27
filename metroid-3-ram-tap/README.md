@@ -33,6 +33,7 @@ Track a running Super Metroid game (Snes9x core in RetroArch) in near real time 
 15. **V1 includes names from the ROM table**: room names, item names and locations, resolved from your own ROM plus the speedrunning community's room names (see [Lookup tables](#lookup-tables-built-once-from-your-rom)).
 16. **Every event carries the room and Samus's exact position** (pixel X and Y in the room), as well as both clocks.
 17. **The report is read-only.** It takes no input. Ctrl-C ends it (see [Display](#display)).
+18. **Door status is tracked like the map**: a count of opened doors and a packed mask of which, on every event, never as events of their own (see [Door status](#door-status)).
 
 ## Non-goals
 
@@ -116,7 +117,7 @@ Work RAM offset equals the `$7Exxxx` address minus `$7E0000`. Confidence: **H** 
 | `$7E0AF6` / `$0AFA` | Samus X / Y position in the room | H |
 | `$7E09DA`..`$09E0` | Game clock: frames, seconds, minutes, hours | M |
 | `$7ED820`..`$D82F` | Event and boss flags (one byte per area from `$D828`) | M |
-| `$7ED8B0`..`$D8EF` | Opened-door bits (doors that stay open once opened) | L |
+| `$7ED8B0`.. (22 bytes, bit numbers 0 to 169) | Opened-door bits: doors that stay open once opened. Bit numbers are sparse; 83 are used (see ROM check). Read every tick, counted and packed, never diffed (see [Door status](#door-status)). | L |
 | `$7ED908`.. (about `0x600` bytes, 6 areas of `0x100`) | Explored map squares, one bit each. Read every tick, counted and packed, never diffed (see [Map progress](#map-progress)). The exact range is U28. | L |
 | `$7ED870`..`$D8AF` | Item-collected bits, one per pickup location. Bit numbers are sparse, 0 to 154 for the 100 items (see ROM check), so the table is needed to say which is which. | M |
 
@@ -223,10 +224,10 @@ Two sets of values are compared on every attach and every game load:
 
 | Set | Values | Rule |
 |---|---|---|
-| **Progress** | collected-items and beams masks, max energy and max reserve, max missiles/supers/power bombs, the item-location bits, the event, boss and gate bits, the opened-door bits | **Must match exactly.** Any difference is a mismatch. |
+| **Progress** | collected-items and beams masks, max energy and max reserve, max missiles/supers/power bombs, the item-location bits, the event, boss and gate bits | **Must match exactly.** Any difference is a mismatch. |
 | **Identity** | content checksum | Must match the run. A different ROM is a mismatch. |
 | **Clock** | in-game clock | Resuming from a RetroArch state made while the tool was watching, the game's clock equals the tracker's last clock. It may be *behind* (an older state, with the same progress; shown as informational). It may not be *ahead*: that means play the tracker never saw. Ahead is a mismatch. |
-| **Informational** | save slot, room, position, current energy and ammo, equipped masks, selected HUD item, the map | Shown, never a mismatch. The map is deliberately informational (see below). |
+| **Informational** | save slot, room, position, current energy and ammo, equipped masks, selected HUD item, the map, the door mask | Shown, never a mismatch. The map is deliberately informational (see below). |
 
 What belongs in which row is a decision for the build (U23). **Decided:** the map is informational, and the save slot is informational.
 
@@ -313,6 +314,29 @@ Using the list of squares that exist (built once from the tables, below), the ex
 - **A live map view is not part of v1.** Because every event has the packed map, adding one later needs no change to the recording.
 - **Cost of reading:** the region is a bit over a kilobyte, so a couple of UDP requests per tick. Negligible; the reply size limit decides how many (U1).
 
+## Door status
+
+Opened doors are tracked the same way as the map: **a count and a packed mask on every event, never as events of their own.** Opening a door is not a story gate and there are only so many of them, so it does not need its own event; the next event of any kind carries the new state.
+
+### What the ROM says
+
+Doors that stay open once opened keep one bit each in an array in RAM. The ROM tells us exactly which bits can ever be set. Scanning every room's object list for door caps (the red, green, yellow and grey door objects) on your ROM:
+
+- **83 doors have a persistent bit**, with bit numbers spread over **0 to 169** (sparse, like the item bits). Each number belongs to exactly one door cap.
+- By door-cap type, from the ROM's object families and cross-checked against the community door counts: **30 red, 13 yellow, 25 green, and 15 grey** doors that persist by bit. (The community data lists 23 green door nodes against 25 found, so one or two door caps are not what they seem; the build resolves this.)
+- Other door objects exist whose parameter is not a plain bit number (the escape-sequence doors and event-driven grey doors, for example). Those are driven by events and bosses, which are already tracked as gates, so they are not part of the mask.
+
+### The compact form
+
+- **One bit per persistent door, in bit-number order: 83 bits, 11 bytes**, about 16 characters as base64. Per-color counts are derived from the table.
+- Every event carries `"doors":{"n":41,"b":"<11 bytes, base64>"}`, where `n` is the number of opened doors and `b` the packed mask. The cost is a rounding error next to the map.
+- **Read every tick, never diffed.** The region is 22 bytes. Opening a door writes no record of its own.
+- **Informational only**, like the map. It is not in the resume check's progress set. A real difference in game state shows up in items, bosses and gates first. (If you want the door mask strict, it is a one-line move to the progress set.)
+
+### What it needs
+
+The door table (bit number to room, exact position in the room, color, and which way the door faces) is built from the ROM at table-build time, like the item table. Names are generated, not community names: for example "Parlor, red door, left side". The build verifies that the region address and the bit numbers are right (U29).
+
 ## Derived events
 
 The tracker reads the log and emits:
@@ -371,13 +395,13 @@ Every time the in-game clock rolls over to a new minute, there is an event.
 Each derived event, whatever its kind, has this shape:
 
 ```json
-{"type":"item","name":"Spazer","t":"2026-12-27T15:03:12.4Z","igt":[0,41,12],"frames":31,"at":{"room":"Spazer Room","ptr":"A4A1","x":412,"y":96},"map":{"n":312,"b":"<packed bitmap>"},"window":{"t":["2026-12-27T15:03:12.15Z","2026-12-27T15:03:12.40Z"],"igt":[[0,41,12],[0,41,12]]}}
+{"type":"item","name":"Spazer","t":"2026-12-27T15:03:12.4Z","igt":[0,41,12],"frames":31,"at":{"room":"Spazer Room","ptr":"A4A1","x":412,"y":96},"map":{"n":312,"b":"<packed bitmap>"},"doors":{"n":41,"b":"<packed mask>"},"window":{"t":["2026-12-27T15:03:12.15Z","2026-12-27T15:03:12.40Z"],"igt":[[0,41,12],[0,41,12]]}}
 ```
 
 - `t` and `igt` (with `frames`) are from the first poll that saw the change.
 - `window` gives the previous poll as well, so the true moment is bracketed to within 250 ms on both clocks. At 60 frames a second that is about 15 frames.
 - The clock is read in the same tick as the value that changed, so the two always belong together. This holds for items, packs, tanks, beams, suits, bosses, rooms, menu events, gates and clock events alike.
-- **`at`** is where Samus was on that tick: the room (name from the table, and the raw pointer) and her exact pixel position in the room (`$0AF6`, `$0AFA`). The map square she is on follows from it (room map origin plus pixel position divided by 256). **`map`** is the explored-map record (see [Map progress](#map-progress)).
+- **`at`** is where Samus was on that tick: the room (name from the table, and the raw pointer) and her exact pixel position in the room (`$0AF6`, `$0AFA`). The map square she is on follows from it (room map origin plus pixel position divided by 256). **`map`** is the explored-map record (see [Map progress](#map-progress)) and **`doors`** the opened-door record (see [Door status](#door-status)).
 
 ### Entering a room
 
@@ -446,7 +470,7 @@ A static scan of your ROM already pins down the event list:
 
 ### Open points
 
-- **Colored and grey doors.** The game also keeps an opened-door array. Opening a door is not a story gate and there are about a hundred of them. They stay in the resume comparison (as raw bytes) but are not gate events. Decision for you (U18).
+- **Colored and grey doors** are not gate events. They are tracked as a mask on every event (see [Door status](#door-status)).
 - **Whether event 14 is "Zebes awake"** and what events 20 and 21 are called. Resolved by steps 2 and 3 above.
 
 ## Lookup tables (built once from your ROM)
@@ -466,6 +490,7 @@ Both of your cartridge dumps are byte-for-byte identical: 3,145,728 bytes, no co
 | Item bit numbers | **Sparse: 0 to 154**, not 0 to 99. 26 numbers in 0 to 99 are unused; some items have numbers above 99. The item bit region must cover 155 bits (20 bytes) at least, and the table is required to say which bit is which. |
 | Map grid | Rooms fit inside 64 by 32 per area (largest extent 58 by 22). Only **1,286 squares exist** in total. |
 | Items sharing a map square | 94 squares hold items; 6 hold two; none more. |
+| Persistent doors | 83 doors with an opened-door bit, bit numbers 0 to 169, each used once: 30 red, 13 yellow, 25 green, 15 grey. |
 
 The scan script and its output live in the working notes, not in the repo.
 
@@ -479,10 +504,11 @@ The scan script and its output live in the working notes, not in the repo.
 1. **Rooms**: pointer to name, area, subarea, map X and Y, size in screens, and the set of map squares that exist.
 2. **Items**: bit number to type, style, room, exact position in the room, and name. This is also the tool's own **100-item checklist**: the progress display is "which of the 100 item locations are collected, and when", plus the 10 bosses and the named gates.
 3. **Map squares**: the ordered list of the 1,286 squares, used to pack the explored map.
+4. **Doors**: the ordered list of the 83 persistent doors (bit number, room, position, color, facing), used to pack the door mask.
 
 ### Building them
 
-`ram-tap tables build --rom <your .sfc> --names <names file>` reads the ROM, checks its CRC32 (`d63ed5f8`; any other ROM is refused or warned), joins it with the names file, and writes `tables.json` to the data directory. A check at the end confirms: 261 rooms, 100 items with the counts above, 1,286 squares.
+`ram-tap tables build --rom <your .sfc> --names <names file>` reads the ROM, checks its CRC32 (`d63ed5f8`; any other ROM is refused or warned), joins it with the names file, and writes `tables.json` to the data directory. A check at the end confirms: 261 rooms, 100 items with the counts above, 83 doors, 1,286 squares.
 
 ### What goes in the repo and what does not
 
@@ -599,7 +625,7 @@ The helper uses only the standard library and no cgo, so Go cross-compiles it fr
    - first attach with a game already well along: expect refusal
 6. **The terminal report**: golden-output tests that render the report from a scripted event stream (no emulator), including the mismatch banner and plain mode.
 7. **The map**: confirm the explored-map region and its bit order; the count rises as squares are explored; every set bit falls inside the 1,286 existing squares; the 100% save gives a count at or near 1,286; and nothing is written for exploring except the field on other events.
-8. **The tables**: `tables build` on your ROM gives 261 rooms, 100 items with the counts above, 1,286 squares, and refuses a ROM with a different CRC32. A room name resolves from a live `$079B`, and an item bit set in the game resolves to the right room and item.
+8. **The tables**: `tables build` on your ROM gives 261 rooms, 100 items with the counts above, 83 doors, 1,286 squares, and refuses a ROM with a different CRC32. A room name resolves from a live `$079B`, and an item bit set in the game resolves to the right room and item.
 
 ## Failure modes
 
@@ -634,7 +660,7 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U15 | The game clock: that `$09DA`..`$09E0` really are frames, seconds, minutes and hours; whether they tick through door transitions, the pause menu, item pickups and the Ceres sequence; how far the clock runs against wall time at 1x speed on your ROM; and the hours range. | minute events, the clock check | Watch the four fields for a few minutes in each situation, and compare against a stopwatch. Needs your machine. |
 | U16 | Game states and menu: the `$0998` values for each of normal play, door transitions, the Start menu (fade out, loaded, fade in), death, title and loading; which variable tells the map screen from the equipment screen; whether the game clock stops while the menu is open. | mode classification, menu events, when the resume check fires | Step through each situation while reading `$0998`, and note the values. Needs your machine. |
 | U17 | Room entry: that `$079B` changes at a sensible moment in the door transition, how elevators and the Ceres and Zebes transitions behave, whether the door pointer `$078D` identifies the entry door, and whether the clock ticks during transitions. | room events | Walk through a few doors, an elevator and a boss room while logging. Needs your machine. |
-| U18 | The gate table: finishing it. The event list is enumerable from the ROM (see Game gates); what remains is tracing the three data-driven set sites, naming each event by joining with the community flag list, verifying each in a debugger, and resolving Mother Brain's bit. **Decision:** are colored and grey door openings gate events? Proposed: no; they stay in the resume comparison only. | gate events | Build step 4 (tooling and verification). The door question is yours. |
+| U18 | The gate table: finishing it. The event list is enumerable from the ROM (see Game gates); what remains is tracing the three data-driven set sites, naming each event by joining with the community flag list, verifying each in a debugger, and resolving Mother Brain's bit. (**Decided:** doors are not gate events; they are a mask, see U29.) | gate events | Build step 4 (tooling and verification). |
 | U19 | ~~Gates as route checkpoints or annotations.~~ **Resolved:** the tool has no route; gates are events in the feed and a count in the report. The list itself is filled in during the build. | | Done. |
 | U20 | RetroArch lifecycle details: the exact reply to `GET_STATUS` (content name, core, checksum), how it reports no content, whether the UDP listener answers while paused and while content is loading, what happens to it on quit, whether `PAUSE_TOGGLE` exists and behaves as a clean toggle (needed to pause on a mismatch), and the save-slot variable (`$0952`). | start and end detection, pausing on a mismatch | Part of the U1 experiment. Needs your machine. |
 | U21 | ~~Mid-game attach baseline.~~ **Resolved:** there is no baseline. A game in progress must match the tracker exactly or it is a mismatch; the tool never starts tracking a game already in progress. | | Done. |
@@ -645,8 +671,9 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U26 | ~~The terminal report.~~ **Resolved:** read-only, no input, Ctrl-C to end; the action commands are `reconcile` and `new-run` (plus a read-only `status`). No `mark`, no research. | | Done. |
 | U27 | ~~How you resume.~~ **Resolved:** a RetroArch save state, either way; the in-game continue screen is not used. You have not died in your last 10 playthroughs, so the death path is not a priority. Still to observe on your machine: how a state load looks in RAM (the clock landing exactly where it was saved, no mode change). | | Observe in Verification 5. |
 | U28 | The explored-map region: the exact address, and the bit order (which bit is which column and row of each area), checked against the 1,286 existing squares. **Decided:** the packed bitmap goes on every event. | the map | Explore a few squares while diffing. Needs your machine. |
+| U29 | The door mask: that the opened-door bits start at `$7ED8B0` and that bit *n* is the door cap whose object parameter is *n*; the color and facing of each of the 12 door-cap object families (inferred from counts, verified in game); the one or two extra green caps; and that no persistent door lies outside the 83. **Decided:** informational, a count and packed mask on every event. | the door mask | Build-time verification in a debugger: fresh game all clear, 100% save with a plausible set, a door opened in between. |
 
-Items U1, U2, U3 (the in-game half), U6, U15, U16, U17, U18, U20, U24, U25, U27 and U28 need a real emulator, done by the developer during the build. The one open decision is the door question in U18. Everything else (the poller, the tracker with its resume check, the fake-emulator test harness, the terminal report) can be built and tested without either.
+Items U1, U2, U3 (the in-game half), U6, U15, U16, U17, U18, U20, U24, U25, U27, U28 and U29 need a real emulator, done by the developer during the build. There are no open decisions. Everything else (the poller, the tracker with its resume check, the fake-emulator test harness, the terminal report) can be built and tested without either.
 
 ## Build order
 
