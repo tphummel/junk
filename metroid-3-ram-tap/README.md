@@ -158,15 +158,15 @@ Matching a derived event to a route step: same category and same room or locatio
 
 ## Implementation (Go)
 
-Decision: the helper is a **Go** program that builds to one static binary. A lean container is optional.
+Decision: the helper is a **Go** program that builds to one static binary per platform. No container: it runs directly next to RetroArch, which also avoids the networking problem of reaching the emulator from inside one.
 
 Why Go here: standard library covers everything needed (UDP client, JSON, HTTP and SSE, signals), no runtime to install, easy cross-compilation, and `go test` can run an in-process fake RetroArch UDP server, so the poller is tested without an emulator.
 
-**Layout** (follows the repo's `artifact-cache` pattern in [`skill/new-docker-app`](../skill/new-docker-app/SKILL.md)):
+**Layout** (follows the package structure of the repo's `artifact-cache` Go app, described in [`skill/new-docker-app`](../skill/new-docker-app/SKILL.md); that skill's Docker parts do not apply here, the [`misc-project`](../skill/misc-project/SKILL.md) conventions do):
 
 ```
 metroid-3-ram-tap/
-  cmd/ram-tap/main.go        subcommands: run, research, derive, verify, health
+  cmd/ram-tap/main.go        subcommands: run, research, derive, verify, version
   internal/config/           environment variables with defaults
   internal/retroarch/        UDP client: READ_CORE_RAM, GET_STATUS, timeouts, retry once
   internal/ramstate/         decode the whitelist blocks into named fields
@@ -174,7 +174,7 @@ metroid-3-ram-tap/
   internal/derive/           log to events (once-only rule), using the lookup tables
   internal/server/           /health, /state, /events (SSE), CORS for the Metroid 3 origin
   whitelist.json             addresses and names, loaded at start (not compiled in)
-  Dockerfile
+  build.sh                   cross-compile loop into dist/ (gitignored)
 ```
 
 **Subcommands**
@@ -182,23 +182,35 @@ metroid-3-ram-tap/
 - `research`: full-RAM diff with the noise mask, for finding addresses.
 - `derive`: read a log, write events and a Metroid 3 import file (option A).
 - `verify`: read the current state and compare it with the 100% save expectations (see Verification).
-- `health`: exit 0 if the running instance answers; used by the container health check, since a minimal image has no `curl`.
+- `version`: print the release version, commit and Go version baked into the binary.
 
-**Configuration** is environment variables with defaults, as in the repo's other Go apps: `RAMTAP_RETROARCH_ADDR` (default `127.0.0.1:55355`), `RAMTAP_POLL_MS` (default `250`), `RAMTAP_DATA_DIR` (default `./data`, `/data` in the container), `RAMTAP_WHITELIST`, `RAMTAP_HTTP_ADDR` (default `127.0.0.1:8080`), `RAMTAP_ALLOW_ORIGIN` (the Metroid 3 origin). Logs are structured JSON via `slog`; the key settings are logged at startup.
+**Configuration** is environment variables with defaults, as in the repo's other Go apps: `RAMTAP_RETROARCH_ADDR` (default `127.0.0.1:55355`), `RAMTAP_POLL_MS` (default `250`), `RAMTAP_DATA_DIR` (default `./data`, relative to where it is run), `RAMTAP_WHITELIST`, `RAMTAP_HTTP_ADDR` (default `127.0.0.1:8080`), `RAMTAP_ALLOW_ORIGIN` (the Metroid 3 origin). Logs are structured JSON via `slog`; the key settings are logged at startup.
 
-**State is a JSONL file, not SQLite.** The repo's Docker skill defaults to SQLite, but the raw log is append-only and wants to be readable with `grep` and `jq`. SQLite in Go means cgo or a large pure-Go driver, which works against the single static binary. A different store can be added later if querying the log gets awkward.
+**State is a JSONL file, not SQLite.** The repo's server-app conventions default to SQLite, but the raw log is append-only and wants to be readable with `grep` and `jq`. SQLite in Go means cgo or a large pure-Go driver, which works against the single static binary. A different store can be added later if querying the log gets awkward.
 
-**Build**
-```sh
-CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ram-tap ./cmd/ram-tap
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ...   # for a Pi or similar
-```
+**Build and release: one codebase, several platforms**
 
-**Container (optional)**
-- Multi-stage build: a `golang` builder stage, then `scratch` (or a distroless static image) with just the binary. Runs as a non-root user; `/data` is a volume; `HEALTHCHECK` calls `ram-tap health`.
-- **Networking is the catch.** RetroArch's UDP listener is on the host. On Linux the container usually needs `--network host` to reach `127.0.0.1:55355` (U14). With host networking there are no port mappings.
-- A GHCR build-and-push workflow would be copied from `.github/workflows/sworn.yml` per ADR 0009. The binary is the primary way to run it; the image is a convenience.
-- Repo conventions that apply: a `notes.md` while working and this `README.md` at the end, only this folder (and the workflow) committed, `go test ./...` and the run commands at the top of the final README.
+The helper uses only the standard library and no cgo, so Go cross-compiles it from any machine with no extra toolchain.
+
+| Target | Why |
+|---|---|
+| `linux/amd64` | Your main machine |
+| `linux/arm64` | Raspberry Pi and similar |
+| `darwin/arm64`, `darwin/amd64` | Mac, Apple silicon and Intel |
+| `windows/amd64` | RetroArch on Windows has the same network commands |
+
+The list is a proposal (U14).
+
+- **Local build:** `build.sh` loops over the targets, running `CGO_ENABLED=0 GOOS=<os> GOARCH=<arch> go build -trimpath -ldflags "-s -w -X main.version=<version>" -o dist/ram-tap_<version>_<os>_<arch>[.exe] ./cmd/ram-tap`. `dist/` is gitignored.
+- **Packaging:** each release asset is a `tar.gz` (a `zip` for Windows) holding the binary, the README and an example `whitelist.json`, named `ram-tap_<version>_<os>_<arch>`. A `SHA256SUMS` file covers all of them.
+- **Version:** the release version is baked in with `-ldflags -X`, and `ram-tap version` also prints the commit (from `debug.ReadBuildInfo`) and the Go version.
+- **CI workflow** `.github/workflows/metroid-3-ram-tap.yml`, limited to changes under this folder:
+  - On pull requests: `go vet` and `go test ./...`, plus a cross-compile of every target as a build check. Nothing is published.
+  - On a release tag: the same build, then `SHA256SUMS`, then a GitHub Release with the assets attached. The repo has no existing workflow for binaries (its other workflows build images), so this is a new pattern.
+- **Tag name:** this is a monorepo, so tags must be project-specific. Go's module system looks for tags prefixed with the module's directory, so `metroid-3-ram-tap/v0.1.0` would also let `go install github.com/tphummel/junk/metroid-3-ram-tap/cmd/ram-tap@v0.1.0` work (if the `go.mod` module path matches the repo path). GitHub accepts a slash in a tag.
+- **Platform differences the code must respect:** use `filepath` and `os.UserHomeDir` for paths, treat `os.Interrupt` as the stop signal everywhere (and `SIGTERM` on Unix), always write `\n` line endings in the JSONL log, and flush the log after every record on all platforms.
+- **Downloaded binaries are unsigned.** macOS quarantines them (the fix is `xattr -d com.apple.quarantine ram-tap`, or `go install` to build locally); Windows shows a SmartScreen warning. Signing and notarization need paid developer accounts and are not planned. Linux has no such step.
+- **Tests:** the fake RetroArch UDP server is OS-independent, so `go test` can also run on macOS and Windows runners to catch platform bugs. Optional.
 
 ## Verification
 
@@ -230,13 +242,13 @@ What has to be settled before this design can be called complete. "Needs your ma
 | U7 | After a death, an item picked up since the last save is lost in the game but stays recorded (once-only rule, first timestamp wins). Is that what you want, or should the re-collection time replace it? | timestamps after a death | Decision (yours). |
 | U8 | Delivery path into Metroid 3: file import first, or live; if live, bridge (B, SSE) vs QUSB2SNES (C). Whether QUSB2SNES or SNI work with your RetroArch version. Browser support for a localhost event stream from an https page. | the bridge | Decision, then a small spike. |
 | U9 | ~~Language and home of the helper.~~ **Resolved: Go, in this top-level folder.** See [Implementation](#implementation-go). | | Done. |
-| U14 | Container networking, only if you run it in Docker: whether RetroArch's UDP command listener accepts connections from outside loopback. If it is loopback-only, the container needs `--network host` (Linux). | the container option, not the binary | Part of the U1 experiment. Needs your machine. |
+| U14 | Release scope: which platforms to build (the proposed five), where the binaries are published (GitHub Releases vs workflow artifacts), the tag scheme (`metroid-3-ram-tap/vX.Y.Z`), and whether unsigned macOS and Windows binaries are acceptable. | the CI workflow | Decision (yours). |
 | U10 | Which ROM you have: region (NTSC-US, PAL, JP), header or headerless, hash. Affects ROM table extraction, not RAM reads. | tables | `sha1sum` the file and compare with known-good dumps. Needs your ROM. |
 | U11 | Pause handling: should `PAUSED` and `PLAYING` automatically stop and start Metroid 3 sessions, and should play time come from session events or from the in-game clock? | timestamps, sessions | Decision (yours), then a short test. |
 | U12 | Scope of "location": room-level is cheap. Pixel position (`$0AF6`/`$0AFA` plus scroll) is a bigger feature. | map view | Decision (yours). |
 | U13 | Success criteria: how fresh "near real time" has to be, and which fields are must-have for a first version. | milestones | Decision (yours). |
 
-Items U1, U2, U3, U5, U6, U10 and U14 need a real emulator or the ROM. U4, U7, U8, U11, U12 and U13 are decisions that cost nothing to make. U14 only matters for the container. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
+Items U1, U2, U3, U5, U6 and U10 need a real emulator or the ROM. U4, U7, U8, U11, U12, U13 and U14 are decisions that cost nothing to make. Everything else (the poller, the deriver, the fake-emulator test harness, the Metroid 3 import) can be built and tested without either.
 
 ## Build order
 
@@ -246,4 +258,4 @@ Items U1, U2, U3, U5, U6, U10 and U14 need a real emulator or the ROM. U4, U7, U
 4. Deriver, with file import into Metroid 3 (option A).
 5. ROM-derived tables (U3, U4, U5, U10), kept outside the repo.
 6. Live bridge (option B, SSE, or C), after the decision in U8.
-7. Optional: container image and CI workflow (see Implementation).
+7. Release workflow: cross-compile matrix, checksums, GitHub Release on a tag (see Implementation).
