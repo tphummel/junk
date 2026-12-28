@@ -119,7 +119,8 @@ Work RAM offset equals the `$7Exxxx` address minus `$7E0000`. Confidence: **H** 
 | `$7E09DA`..`$09E0` | Game clock: frames, seconds, minutes, hours. Matches the save to the frame; 60 frames a second | verified |
 | `$7ED820`..`$D82F` | Event flags from `$D820`, boss flags one byte per area from `$D828` | verified |
 | `$7ED8B0`.. | Opened-door bits, as the save holds them. The 100% file has **84** set, one (bit 27) not a door cap in the table built for the save report | verified address |
-| `$7ECD52`.. (`0x700` bytes, 7 areas of `0x100`) | Explored map squares, one bit each. The current area's live copy is at `$7E07F7` (`0x100`). `$7ED908` holds the map station flags, not the map | verified |
+| `$7ED908`..`$D90F` | Map stations used, one byte per area (`ff` once used). Logged as `mapStations` | verified |
+| `$7ECD52`.. (`0x700` bytes, 7 areas of `0x100`) | Explored map squares, one bit each. The current area's live copy is at `$7E07F7` (`0x100`). `$7ED908` is the map station flags (above), not the map | verified |
 | `$7ED870`..`$D8AF` | Item-collected bits, one per pickup location (the 100% file has exactly 100 set) | verified |
 
 Item mask bits (`$09A4`): Varia `0001`, Spring Ball `0002`, Morph Ball `0004`, Screw Attack `0008`, Gravity `0020`, Hi-Jump `0100`, Space Jump `0200`, Bombs `1000`, Speed Booster `2000`, Grapple `4000`, X-Ray `8000`.

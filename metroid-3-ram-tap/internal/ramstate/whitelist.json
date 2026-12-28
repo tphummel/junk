@@ -33,6 +33,7 @@
     {"name": "reserve",         "addr": "09D6", "size": 2},
     {"name": "eventBits",       "addr": "D820", "size": 8,  "kind": "bytes"},
     {"name": "bossBits",        "addr": "D828", "size": 8,  "kind": "bytes"},
+    {"name": "mapStations",     "addr": "D908", "size": 8,  "kind": "bytes"},
     {"name": "itemBits",        "addr": "D870", "size": 64, "kind": "bytes"},
     {"name": "doorBits",        "addr": "D8B0", "size": 64, "kind": "bytes"},
 

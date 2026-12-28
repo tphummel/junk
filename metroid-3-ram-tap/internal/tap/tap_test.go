@@ -193,6 +193,19 @@ func TestStateRoomAndClockJumps(t *testing.T) {
 	r.want()
 }
 
+func TestMapStationIsLogged(t *testing.T) {
+	r := newRig(t)
+	r.emu.Set16(0x0998, 0x08)
+	r.want("session_start")
+	r.emu.Set(0xD90A, 0xFF) // Norfair
+	r.want()
+	r.want("change")
+	c := r.got[len(r.got)-1].Changes
+	if len(c) != 1 || c[0].Name != "mapStations" || c[0].New != "0000ff0000000000" {
+		t.Fatalf("changes = %+v", c)
+	}
+}
+
 func TestSnapshotsHoldCurrentValues(t *testing.T) {
 	r := newRig(t)
 	r.emu.Set16(0x0998, 0x08)

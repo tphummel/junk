@@ -53,5 +53,8 @@ First full-RAM playthrough (to Speed Booster): the Ceres `escape` record came th
 snapshots opened and agreed with the log. It showed that `snapshot` and `session_end` records held the clock,
 position, map and countdown from the start of the session; fixed. Logs written before the fix have the stale values.
 
+Added `mapStations` (`$7ED908`, one byte per area) to the whitelist: seen live when the Norfair map station set
+`$7ED90A` to `ff`.
+
 Not yet: crash recovery of an unfinished log, the content-CRC check, faster polling on the title screen.
 Not seen live: room changes, door transition states, death, loading a RetroArch state with different progress.
