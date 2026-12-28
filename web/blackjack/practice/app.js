@@ -1,5 +1,6 @@
 import { DEFAULT_RULES, normalizeRules, shortRules } from "../engine/rules.js";
-import { buildStrategy, playerEdge } from "../engine/strategy.js";
+import { HARD_TOTALS, PAIR_CARDS, SOFT_TOTALS, buildStrategy, playerEdge } from "../engine/strategy.js";
+import { UPCARDS } from "../engine/ev.js";
 import {
   APP, SCHEMA, DEFAULT_BANKROLL, DEFAULT_BET, DEFAULT_HANDS, MOVE_PAST, MOVE_VERB, RANKS, SUITS,
   act, analyze, atRisk, earnings, cardName, deal, finish, flagWhy, isFlagged, legalMoves, money, needsShuffle, newShoe, parseCard, patterns,
@@ -568,6 +569,47 @@ async function doImport(replace) {
 }
 
 // ---- wiring --------------------------------------------------------------------------------------------
+// ---- strategy guide ------------------------------------------------------------------------------------
+const upLabel = (u) => (u === 11 ? "A" : String(u));
+function groupRows(keys, table, label, merge = true) {
+  const out = [];
+  for (const k of keys) {
+    const sig = UPCARDS.map((u) => table[k][u].code).join();
+    const last = out[out.length - 1];
+    if (merge && last && last.sig === sig) last.keys.push(k); else out.push({ sig, keys: [k] });
+  }
+  return out.map((g) => ({ ...g, label: label(g.keys[0], g.keys[g.keys.length - 1]) }));
+}
+function guideTable(title, keys, table, label, merge = true) {
+  const head = UPCARDS.map((u) => `<th scope="col">${upLabel(u)}</th>`).join("");
+  const rows = groupRows(keys, table, label, merge).map((g) => {
+    const cells = UPCARDS.map((u) => {
+      const code = table[g.keys[0]][u].code;
+      return `<td class="${code}">${code[0]}${code.length > 1 ? `<small>${code.slice(1)}</small>` : ""}</td>`;
+    }).join("");
+    return `<tr><th scope="row">${g.label}</th>${cells}</tr>`;
+  }).join("");
+  return `<table class="chart"><caption>${title}</caption><thead><tr><th scope="col"></th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+/** The chart for the table being played, drawn the first time the guide is opened. */
+function renderGuide() {
+  const box = $("guideBody");
+  if (box.dataset.done) return;
+  box.dataset.done = "1";
+  const st = strategyFor(rules());
+  const card = (c) => (c === 11 ? "A" : String(c));
+  const hard = (a, b) => (a === b ? (b === 17 ? "17+" : String(a)) : `${a}–${b === 17 ? "17+" : b}`);
+  const soft = (a, b) => (a === b ? `A,${a - 11}` : `A,${a - 11}–A,${b - 11}`);
+  box.innerHTML = `<p class="muted">Dealer upcard across, your hand down. ${shortRules(rules())}.</p>
+    <div class="charts">${guideTable("Hard totals", HARD_TOTALS, st.hard, hard)}${guideTable("Soft totals", SOFT_TOTALS, st.soft, soft)}${guideTable("Pairs", PAIR_CARDS, st.pairs, (a) => `${card(a)},${card(a)}`, false)}</div>
+    <ul class="key">
+      <li><b class="k S">S</b> stand</li><li><b class="k H">H</b> hit</li>
+      <li><b class="k D">D</b> double, else hit</li><li><b class="k Ds">Ds</b> double, else stand</li>
+      <li><b class="k P">P</b> split</li><li><b class="k Rh">R</b> surrender; the letter after it is the play if surrender is not open</li>
+    </ul>
+    <p class="muted">With three or more cards you cannot double, split or surrender: D means hit, Ds means stand. Never take insurance.</p>`;
+}
+
 function render() {
   renderTable(); renderMessage(); renderControls(); renderReport(); renderSessions(); renderBackup();
 }
@@ -590,6 +632,7 @@ async function init() {
     else if (last) setFlag(last.rec, $("flag").checked);
     render();
   });
+  $("guide").addEventListener("toggle", () => { if ($("guide").open) renderGuide(); });
   $("endSession").addEventListener("click", () => endSession("ended"));
   $("scopeSession").addEventListener("click", () => { scope = "session"; render(); });
   $("scopeAll").addEventListener("click", () => { scope = "all"; render(); });
