@@ -129,11 +129,12 @@ export function grade(strategy, cards, up, chosen, open) {
   }
   const ok = chosen === best;
   let cost = null;
-  if (!ok && real) {
-    const a = evOf(best); const b = evOf(chosen);
-    if (a !== null && a !== undefined && b !== null && b !== undefined) cost = Math.max(0, a - b);
-  }
-  return { kind, key, up: upv, best, chosen, ok, cost, chart };
+  // Expected result per $1 bet of the best play and of the one chosen; null where the chart holds no figure (forced stands).
+  const known = (v) => (real && v !== null && v !== undefined ? v : null);
+  const evBest = known(evOf(best));
+  const evChosen = known(evOf(chosen));
+  if (!ok && evBest !== null && evChosen !== null) cost = Math.max(0, evBest - evChosen);
+  return { kind, key, up: upv, best, chosen, ok, cost, evBest, evChosen, chart };
 }
 
 /** Play a card from the shoe onto the active hand and move on if the hand is finished. */
@@ -159,7 +160,7 @@ export function act(r, move, shoe, rules, strategy, free) {
   if (!open.includes(move)) throw new Error(`${move} is not open`);
   const h = r.hands[r.active];
   const g = grade(strategy, h.cards, r.up, move, open);
-  r.decisions.push({ cards: h.cards.slice(), hand: r.active, ...g });
+  r.decisions.push({ cards: h.cards.slice(), hand: r.active, bet: h.bet, ...g });
   if (move === "hit") { h.cards.push(shoe.pop()); }
   else if (move === "stand") { h.done = true; }
   else if (move === "double") { h.bet *= 2; h.doubled = true; h.cards.push(shoe.pop()); h.done = true; }
@@ -227,6 +228,7 @@ export function toRecord(r, meta) {
     hands: r.hands.map((h) => ({ cards: h.cards.map(cardName), bet: h.bet, result: h.result, net: h.net })),
     decisions: r.decisions.map((d) => ({
       cards: d.cards.map(cardName), kind: d.kind, key: d.key, up: d.up, chosen: d.chosen, best: d.best, ok: d.ok, cost: d.cost,
+      bet: d.bet, evBest: d.evBest, evChosen: d.evChosen,
     })),
     net: r.net, missed, flag: !!meta.flag, updatedAt: meta.at,
   };

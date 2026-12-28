@@ -1,5 +1,6 @@
 import { DEFAULT_RULES, normalizeRules, shortRules } from "../engine/rules.js";
-import { buildStrategy, playerEdge } from "../engine/strategy.js";
+import { HARD_TOTALS, PAIR_CARDS, SOFT_TOTALS, buildStrategy, playerEdge } from "../engine/strategy.js";
+import { UPCARDS } from "../engine/ev.js";
 import {
   APP, SCHEMA, DEFAULT_BANKROLL, DEFAULT_BET, DEFAULT_HANDS, MOVE_PAST, MOVE_VERB, RANKS, SUITS,
   act, analyze, atRisk, earnings, cardName, deal, finish, flagWhy, isFlagged, legalMoves, money, needsShuffle, newShoe, parseCard, patterns,
@@ -173,7 +174,7 @@ function renderTable() {
   const box = $("table");
   box.replaceChildren();
   const r = play ? play.r : last ? last.round : null;
-  $("table").hidden = !r;
+  $("table").hidden = !(r || openSession());
   if (!r) return;
   const over = !play;
   const dealer = document.createElement("section");
@@ -201,54 +202,99 @@ function renderTable() {
   });
 }
 
-function verdictLine(d) {
+/** Dollars with cents, signed: +$1.20, −$5.00. */
+const cents = (n) => `${n < 0 ? "−" : n > 0 ? "+" : ""}$${Math.abs(n).toFixed(2)}`;
+/** An expected result for a bet: "+$1.20 (+12.0% of the bet)". `ev` is per $1 bet. */
+const expected = (ev, bet) => `${cents(ev * bet)} (${ev >= 0 ? "+" : "−"}${Math.abs(ev * 100).toFixed(1)}% of the bet)`;
+
+/**
+ * What the Coach says about one decision: the play the chart makes, what it is expected to return, and, when you
+ * chose something else, what yours was expected to return and what the difference cost. Figures are estimates.
+ */
+function verdictLines(d) {
   const name = situationLabel(d);
-  if (d.ok) return `${name}: ${MOVE_PAST[d.chosen]} was right.`;
-  const cost = d.cost !== null && d.cost !== undefined ? ` It gives up about ${(d.cost * 100).toFixed(1)}¢ per $1 bet.` : "";
-  return `${name}: you ${MOVE_PAST[d.chosen]}; the chart says ${MOVE_VERB[d.best]}.${cost}`;
+  const bet = d.bet || (last ? last.rec.bet : 0);
+  const lines = [];
+  if (d.ok) {
+    lines.push(`${name}: ${MOVE_VERB[d.chosen]} was right.`);
+    if (d.evBest !== null && d.evBest !== undefined) lines.push(`Expected return: ${expected(d.evBest, bet)}.`);
+    return lines;
+  }
+  lines.push(`${name}: you ${MOVE_PAST[d.chosen]}; the chart says ${MOVE_VERB[d.best]}.`);
+  if (d.evBest !== null && d.evBest !== undefined) lines.push(`Chart play, ${MOVE_VERB[d.best]}: ${expected(d.evBest, bet)}.`);
+  if (d.evChosen !== null && d.evChosen !== undefined) lines.push(`Your play, ${MOVE_VERB[d.chosen]}: ${expected(d.evChosen, bet)}.`);
+  if (d.cost !== null && d.cost !== undefined) lines.push(`Cost of the mistake: ${money(Math.round(d.cost * bet * 100) / 100)} on average.`);
+  return lines;
 }
 
+/** A heading with lines under it. `cls` goes on every line. */
+function section(title, lines, cls = "") {
+  const box = document.createElement("div");
+  const h = document.createElement("h3"); h.textContent = title; box.append(h);
+  for (const text of lines) {
+    const p = document.createElement("p"); p.textContent = text;
+    if (cls) p.className = cls;
+    box.append(p);
+  }
+  return box;
+}
+
+/** Most decisions explained at once; the rest are in the review list. Keeps the block from growing without limit. */
+const MAX_SHOWN = 1;
+
+/**
+ * Always the same two sections, Result and Coach, with dashes until there is something to say, so the buttons below
+ * do not move between hands. The page reserves the tallest block seen (see #msg in the styles).
+ */
 function renderMessage() {
   const m = $("msg");
-  m.className = "";
+  m.replaceChildren();
   const s = openSession();
+  m.hidden = !s && !last;
+  if (m.hidden) return;
   if (play) {
     const open = legalMoves(play.r, s.rules, free());
-    m.textContent = open.length ? "Choose your play." : "";
+    m.append(section("Your hand", [open.length ? "Choose your play." : "—"], "lead"), section("Coach", ["—"], "ph"));
     return;
   }
   if (!last) {
-    m.textContent = s ? "" : "Set up a session and start.";
+    m.append(section("Result", ["—"], "ph"), section("Coach", ["—"], "ph"));
     return;
   }
-  const { rec, feedback } = last;
-  const lines = [`${signed(rec.net)}.`];
-  if (rec.dealerBJ) lines.push("Dealer has blackjack.");
-  if (feedback) {
-    const misses = rec.decisions.filter((d) => !d.ok);
-    if (rec.decisions.length === 0) lines.push("No decisions on this hand.");
-    else if (!misses.length) lines.push("You followed the chart.");
-    else for (const d of misses) lines.push(verdictLine(d));
-  }
-  if (rec.missed) lines.push("Flagged for review.");
+  const { rec } = last;
+  const result = [`${signed(rec.net)}.`];
+  if (rec.dealerBJ) result.push("Dealer has blackjack.");
+  if (rec.missed) result.push("Flagged for review.");
   const done = sessions.find((x) => x.id === rec.sessionId);
-  if (done && done.endedAt) lines.push(done.endedWhy === "hands" ? `Session over after ${done.cap} hands.` : done.endedWhy === "broke" ? "Out of money. Session over." : "Session ended.");
-  m.textContent = lines.join(" ");
-  if (rec.net < 0) m.className = "loss";
+  if (done && done.endedAt) result.push(done.endedWhy === "hands" ? `Session over after ${done.cap} hands.` : done.endedWhy === "broke" ? "Out of money. Session over." : "Session ended.");
+  const misses = rec.decisions.filter((d) => !d.ok);
+  // A missed hand explains its misses; a correct one explains its decisions.
+  const explain = misses.length ? misses : rec.decisions;
+  const coach = rec.decisions.length === 0 ? ["No decisions on this hand."]
+    : [misses.length ? "Incorrect play" : "Correct play", ...explain.slice(0, MAX_SHOWN).flatMap(verdictLines),
+      ...(explain.length > MAX_SHOWN ? [`${explain.length - MAX_SHOWN} more in the review list.`] : [])];
+  const box = section("Coach", coach, "lead");
+  if (rec.decisions.length) {
+    // The words already say right or wrong, so the mark is decoration for screen readers.
+    const mark = document.createElement("span");
+    mark.textContent = misses.length ? "❌ " : "✅ ";
+    mark.setAttribute("aria-hidden", "true");
+    box.querySelector("p").prepend(mark);
+  }
+  m.append(section("Result", result, rec.net < 0 ? "loss" : "win"), box);
 }
 
 function renderControls() {
   const s = openSession();
   $("setup").hidden = !!s;
   $("playbar").hidden = !s;
-  $("flagBox").hidden = !(s && (play || last));
+  $("flag").disabled = !(play || last);
   const flagged = play ? play.flag : last ? last.rec.flag : false;
   $("flag").checked = flagged;
   if (s) {
     const open = play ? legalMoves(play.r, s.rules, free()) : [];
-    for (const mv of ["hit", "stand", "double", "split", "surrender"]) { const b = $(mv); b.hidden = !play; b.disabled = !open.includes(mv); }
-    $("moves").hidden = !play;
-    $("next").hidden = !!play;
+    for (const mv of ["hit", "stand", "double", "split", "surrender"]) { $(mv).disabled = !open.includes(mv); }
+    $("next").disabled = !!play;
     const n = roundsOf(s).length;
     $("count").textContent = s.cap ? `${n} of ${s.cap} hands` : `${n} ${n === 1 ? "hand" : "hands"}`;
     $("bankroll").textContent = money(bankroll(s) - (play ? atRisk(play.r) : 0));
@@ -497,7 +543,7 @@ function renderBackup() {
   const now = Date.now();
   const lastAt = ls.get("lastBackupAt");
   $("lastBackup").textContent = `Last backup: ${backupLastText(lastAt, now)}`;
-  $("banner").hidden = !backupDue({ hasData: rounds.length > 0, lastBackupAt: lastAt, remindAfter: ls.get("remindAfter"), now });
+  $("banner").hidden = !!openSession() || !backupDue({ hasData: rounds.length > 0, lastBackupAt: lastAt, remindAfter: ls.get("remindAfter"), now });
   $("bannerText").textContent = `Last backup: ${backupLastText(lastAt, now)}. Export now.`;
   const lab = $("deviceLabel");
   if (document.activeElement !== lab) lab.value = device.label;
@@ -568,6 +614,47 @@ async function doImport(replace) {
 }
 
 // ---- wiring --------------------------------------------------------------------------------------------
+// ---- strategy guide ------------------------------------------------------------------------------------
+const upLabel = (u) => (u === 11 ? "A" : String(u));
+function groupRows(keys, table, label, merge = true) {
+  const out = [];
+  for (const k of keys) {
+    const sig = UPCARDS.map((u) => table[k][u].code).join();
+    const last = out[out.length - 1];
+    if (merge && last && last.sig === sig) last.keys.push(k); else out.push({ sig, keys: [k] });
+  }
+  return out.map((g) => ({ ...g, label: label(g.keys[0], g.keys[g.keys.length - 1]) }));
+}
+function guideTable(title, keys, table, label, merge = true) {
+  const head = UPCARDS.map((u) => `<th scope="col">${upLabel(u)}</th>`).join("");
+  const rows = groupRows(keys, table, label, merge).map((g) => {
+    const cells = UPCARDS.map((u) => {
+      const code = table[g.keys[0]][u].code;
+      return `<td class="${code}">${code[0]}${code.length > 1 ? `<small>${code.slice(1)}</small>` : ""}</td>`;
+    }).join("");
+    return `<tr><th scope="row">${g.label}</th>${cells}</tr>`;
+  }).join("");
+  return `<table class="chart"><caption>${title}</caption><thead><tr><th scope="col"></th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+/** The chart for the table being played, drawn the first time the guide is opened. */
+function renderGuide() {
+  const box = $("guideBody");
+  if (box.dataset.done) return;
+  box.dataset.done = "1";
+  const st = strategyFor(rules());
+  const card = (c) => (c === 11 ? "A" : String(c));
+  const hard = (a, b) => (a === b ? (b === 17 ? "17+" : String(a)) : `${a}–${b === 17 ? "17+" : b}`);
+  const soft = (a, b) => (a === b ? `A,${a - 11}` : `A,${a - 11}–A,${b - 11}`);
+  box.innerHTML = `<p class="muted">Dealer upcard across, your hand down. ${shortRules(rules())}.</p>
+    <div class="charts">${guideTable("Hard totals", HARD_TOTALS, st.hard, hard)}${guideTable("Soft totals", SOFT_TOTALS, st.soft, soft)}${guideTable("Pairs", PAIR_CARDS, st.pairs, (a) => `${card(a)},${card(a)}`, false)}</div>
+    <ul class="key">
+      <li><b class="k S">S</b> stand</li><li><b class="k H">H</b> hit</li>
+      <li><b class="k D">D</b> double, else hit</li><li><b class="k Ds">Ds</b> double, else stand</li>
+      <li><b class="k P">P</b> split</li><li><b class="k Rh">R</b> surrender; the letter after it is the play if surrender is not open</li>
+    </ul>
+    <p class="muted">With three or more cards you cannot double, split or surrender: D means hit, Ds means stand. Never take insurance.</p>`;
+}
+
 function render() {
   renderTable(); renderMessage(); renderControls(); renderReport(); renderSessions(); renderBackup();
 }
@@ -590,6 +677,7 @@ async function init() {
     else if (last) setFlag(last.rec, $("flag").checked);
     render();
   });
+  $("guide").addEventListener("toggle", () => { if ($("guide").open) renderGuide(); });
   $("endSession").addEventListener("click", () => endSession("ended"));
   $("scopeSession").addEventListener("click", () => { scope = "session"; render(); });
   $("scopeAll").addEventListener("click", () => { scope = "all"; render(); });

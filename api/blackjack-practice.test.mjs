@@ -45,6 +45,11 @@ test("grading: stand on hard 16 vs 10 is a miss when surrender is open, fine whe
   assert.equal(miss.best, "surrender");
   assert.equal(miss.ok, false);
   assert.ok(miss.cost > 0);
+  // The expected return of the chart play and of the play chosen, per $1 bet; the cost is the difference.
+  assert.ok(Math.abs(miss.evBest - -0.5) < 0.02);
+  assert.ok(miss.evChosen < miss.evBest);
+  assert.ok(Math.abs(miss.cost - (miss.evBest - miss.evChosen)) < 1e-12);
+  assert.equal(grade(strategy, cards, up, "surrender", open).evChosen, miss.evBest);
   assert.equal(grade(strategy, cards, up, "surrender", open).ok, true);
   // No surrender at the table: the best open move is hit.
   const noSur = grade(strategy, cards, up, "hit", ["hit", "stand"]);
