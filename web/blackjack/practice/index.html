@@ -70,8 +70,15 @@
     .card.back { border-style: dashed; color: var(--muted); }
     .hand { padding-left: .6rem; border-left: 4px solid transparent; }
     .hand.active { border-left-color: var(--accent); }
-    #msg { min-height: 1.6rem; margin: .5rem 0; font-weight: 600; }
-    #msg.loss { font-weight: 500; }
+    /* The block keeps one height whether it holds a verdict or dashes, so the buttons below do not move. The figures are the tallest seen over hundreds of random hands. */
+    #msg { min-height: 15.5rem; margin: .5rem 0; }
+    #msg h3 { margin: .75rem 0 .1rem; color: var(--primary); }
+    #msg h3:first-child { margin-top: 0; }
+    #msg p { margin: 0; }
+    #msg .lead, #msg .win { font-weight: 600; }
+    #msg .loss, #msg .ph { color: var(--muted); }
+    #table { min-height: 14rem; align-content: start; }
+    @media (max-width: 380px) { #msg { min-height: 17rem; } #table { min-height: 19rem; } }
     .money { font-variant-numeric: tabular-nums; font-weight: 700; }
     .bar { justify-content: space-between; margin-top: .75rem; font-variant-numeric: tabular-nums; }
 
@@ -153,7 +160,7 @@
   </section>
 
   <div id="table" hidden></div>
-  <p id="msg" role="status" aria-live="polite"></p>
+  <div id="msg" role="status" aria-live="polite"></div>
 
   <div id="playbar" hidden>
     <div id="moves" class="row">
@@ -165,7 +172,7 @@
     </div>
     <div class="row">
       <button id="next" class="main" type="button">Deal</button>
-      <label class="check" id="flagBox" hidden>Flag this hand <input type="checkbox" id="flag"></label>
+      <label class="check" id="flagBox">Flag this hand <input type="checkbox" id="flag"></label>
     </div>
     <div class="row bar">
       <span id="count" class="muted"></span>
@@ -235,7 +242,7 @@
   </div>
   <p id="importMsg" class="muted" role="status"></p>
 
-  <small id="version">2026-12-28T06:02:44Z</small>
+  <small id="version">2026-12-28T10:55:16Z</small>
 </main>
 <script type="module" src="/blackjack/practice/app.js"></script>
 <script>

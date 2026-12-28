@@ -174,7 +174,7 @@ function renderTable() {
   const box = $("table");
   box.replaceChildren();
   const r = play ? play.r : last ? last.round : null;
-  $("table").hidden = !r;
+  $("table").hidden = !(r || openSession());
   if (!r) return;
   const over = !play;
   const dealer = document.createElement("section");
@@ -209,47 +209,64 @@ function verdictLine(d) {
   return `${name}: you ${MOVE_PAST[d.chosen]}; the chart says ${MOVE_VERB[d.best]}.${cost}`;
 }
 
+/** A heading with lines under it. `cls` goes on every line. */
+function section(title, lines, cls = "") {
+  const box = document.createElement("div");
+  const h = document.createElement("h3"); h.textContent = title; box.append(h);
+  for (const text of lines) {
+    const p = document.createElement("p"); p.textContent = text;
+    if (cls) p.className = cls;
+    box.append(p);
+  }
+  return box;
+}
+
+/** Most miss lines shown at once; the rest are in the review list. Keeps the block from growing without limit. */
+const MAX_MISSES = 3;
+
+/**
+ * Always the same two sections, Result and Coach, with dashes until there is something to say, so the buttons below
+ * do not move between hands. The page reserves the tallest block seen (see #msg in the styles).
+ */
 function renderMessage() {
   const m = $("msg");
-  m.className = "";
+  m.replaceChildren();
   const s = openSession();
+  m.hidden = !s && !last;
+  if (m.hidden) return;
   if (play) {
     const open = legalMoves(play.r, s.rules, free());
-    m.textContent = open.length ? "Choose your play." : "";
+    m.append(section("Your hand", [open.length ? "Choose your play." : "—"], "lead"), section("Coach", ["—"], "ph"));
     return;
   }
   if (!last) {
-    m.textContent = s ? "" : "Set up a session and start.";
+    m.append(section("Result", ["—"], "ph"), section("Coach", ["—"], "ph"));
     return;
   }
-  const { rec, feedback } = last;
-  const lines = [`${signed(rec.net)}.`];
-  if (rec.dealerBJ) lines.push("Dealer has blackjack.");
-  if (feedback) {
-    const misses = rec.decisions.filter((d) => !d.ok);
-    if (rec.decisions.length === 0) lines.push("No decisions on this hand.");
-    else if (!misses.length) lines.push("You followed the chart.");
-    else for (const d of misses) lines.push(verdictLine(d));
-  }
-  if (rec.missed) lines.push("Flagged for review.");
+  const { rec } = last;
+  const result = [`${signed(rec.net)}.`];
+  if (rec.dealerBJ) result.push("Dealer has blackjack.");
+  if (rec.missed) result.push("Flagged for review.");
   const done = sessions.find((x) => x.id === rec.sessionId);
-  if (done && done.endedAt) lines.push(done.endedWhy === "hands" ? `Session over after ${done.cap} hands.` : done.endedWhy === "broke" ? "Out of money. Session over." : "Session ended.");
-  m.textContent = lines.join(" ");
-  if (rec.net < 0) m.className = "loss";
+  if (done && done.endedAt) result.push(done.endedWhy === "hands" ? `Session over after ${done.cap} hands.` : done.endedWhy === "broke" ? "Out of money. Session over." : "Session ended.");
+  const misses = rec.decisions.filter((d) => !d.ok);
+  const coach = rec.decisions.length === 0 ? ["No decisions on this hand."]
+    : !misses.length ? ["You followed the chart."]
+    : [...misses.slice(0, MAX_MISSES).map(verdictLine), ...(misses.length > MAX_MISSES ? [`${misses.length - MAX_MISSES} more in the review list.`] : [])];
+  m.append(section("Result", result, rec.net < 0 ? "loss" : "win"), section("Coach", coach, "lead"));
 }
 
 function renderControls() {
   const s = openSession();
   $("setup").hidden = !!s;
   $("playbar").hidden = !s;
-  $("flagBox").hidden = !(s && (play || last));
+  $("flag").disabled = !(play || last);
   const flagged = play ? play.flag : last ? last.rec.flag : false;
   $("flag").checked = flagged;
   if (s) {
     const open = play ? legalMoves(play.r, s.rules, free()) : [];
-    for (const mv of ["hit", "stand", "double", "split", "surrender"]) { const b = $(mv); b.hidden = !play; b.disabled = !open.includes(mv); }
-    $("moves").hidden = !play;
-    $("next").hidden = !!play;
+    for (const mv of ["hit", "stand", "double", "split", "surrender"]) { $(mv).disabled = !open.includes(mv); }
+    $("next").disabled = !!play;
     const n = roundsOf(s).length;
     $("count").textContent = s.cap ? `${n} of ${s.cap} hands` : `${n} ${n === 1 ? "hand" : "hands"}`;
     $("bankroll").textContent = money(bankroll(s) - (play ? atRisk(play.r) : 0));
@@ -498,7 +515,7 @@ function renderBackup() {
   const now = Date.now();
   const lastAt = ls.get("lastBackupAt");
   $("lastBackup").textContent = `Last backup: ${backupLastText(lastAt, now)}`;
-  $("banner").hidden = !backupDue({ hasData: rounds.length > 0, lastBackupAt: lastAt, remindAfter: ls.get("remindAfter"), now });
+  $("banner").hidden = !!openSession() || !backupDue({ hasData: rounds.length > 0, lastBackupAt: lastAt, remindAfter: ls.get("remindAfter"), now });
   $("bannerText").textContent = `Last backup: ${backupLastText(lastAt, now)}. Export now.`;
   const lab = $("deviceLabel");
   if (document.activeElement !== lab) lab.value = device.label;
