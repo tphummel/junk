@@ -202,11 +202,29 @@ function renderTable() {
   });
 }
 
-function verdictLine(d) {
+/** Dollars with cents, signed: +$1.20, −$5.00. */
+const cents = (n) => `${n < 0 ? "−" : n > 0 ? "+" : ""}$${Math.abs(n).toFixed(2)}`;
+/** An expected result for a bet: "+$1.20 (+12.0% of the bet)". `ev` is per $1 bet. */
+const expected = (ev, bet) => `${cents(ev * bet)} (${ev >= 0 ? "+" : "−"}${Math.abs(ev * 100).toFixed(1)}% of the bet)`;
+
+/**
+ * What the Coach says about one decision: the play the chart makes, what it is expected to return, and, when you
+ * chose something else, what yours was expected to return and what the difference cost. Figures are estimates.
+ */
+function verdictLines(d) {
   const name = situationLabel(d);
-  if (d.ok) return `${name}: ${MOVE_PAST[d.chosen]} was right.`;
-  const cost = d.cost !== null && d.cost !== undefined ? ` It gives up about ${(d.cost * 100).toFixed(1)}¢ per $1 bet.` : "";
-  return `${name}: you ${MOVE_PAST[d.chosen]}; the chart says ${MOVE_VERB[d.best]}.${cost}`;
+  const bet = d.bet || (last ? last.rec.bet : 0);
+  const lines = [];
+  if (d.ok) {
+    lines.push(`${name}: ${MOVE_VERB[d.chosen]} was right.`);
+    if (d.evBest !== null && d.evBest !== undefined) lines.push(`Expected return: ${expected(d.evBest, bet)}.`);
+    return lines;
+  }
+  lines.push(`${name}: you ${MOVE_PAST[d.chosen]}; the chart says ${MOVE_VERB[d.best]}.`);
+  if (d.evBest !== null && d.evBest !== undefined) lines.push(`Chart play, ${MOVE_VERB[d.best]}: ${expected(d.evBest, bet)}.`);
+  if (d.evChosen !== null && d.evChosen !== undefined) lines.push(`Your play, ${MOVE_VERB[d.chosen]}: ${expected(d.evChosen, bet)}.`);
+  if (d.cost !== null && d.cost !== undefined) lines.push(`Cost of the mistake: ${money(Math.round(d.cost * bet * 100) / 100)} on average.`);
+  return lines;
 }
 
 /** A heading with lines under it. `cls` goes on every line. */
@@ -221,8 +239,8 @@ function section(title, lines, cls = "") {
   return box;
 }
 
-/** Most miss lines shown at once; the rest are in the review list. Keeps the block from growing without limit. */
-const MAX_MISSES = 3;
+/** Most decisions explained at once; the rest are in the review list. Keeps the block from growing without limit. */
+const MAX_SHOWN = 1;
 
 /**
  * Always the same two sections, Result and Coach, with dashes until there is something to say, so the buttons below
@@ -250,10 +268,20 @@ function renderMessage() {
   const done = sessions.find((x) => x.id === rec.sessionId);
   if (done && done.endedAt) result.push(done.endedWhy === "hands" ? `Session over after ${done.cap} hands.` : done.endedWhy === "broke" ? "Out of money. Session over." : "Session ended.");
   const misses = rec.decisions.filter((d) => !d.ok);
+  // A missed hand explains its misses; a correct one explains its decisions.
+  const explain = misses.length ? misses : rec.decisions;
   const coach = rec.decisions.length === 0 ? ["No decisions on this hand."]
-    : !misses.length ? ["You followed the chart."]
-    : [...misses.slice(0, MAX_MISSES).map(verdictLine), ...(misses.length > MAX_MISSES ? [`${misses.length - MAX_MISSES} more in the review list.`] : [])];
-  m.append(section("Result", result, rec.net < 0 ? "loss" : "win"), section("Coach", coach, "lead"));
+    : [misses.length ? "Incorrect play" : "Correct play", ...explain.slice(0, MAX_SHOWN).flatMap(verdictLines),
+      ...(explain.length > MAX_SHOWN ? [`${explain.length - MAX_SHOWN} more in the review list.`] : [])];
+  const box = section("Coach", coach, "lead");
+  if (rec.decisions.length) {
+    // The words already say right or wrong, so the mark is decoration for screen readers.
+    const mark = document.createElement("span");
+    mark.textContent = misses.length ? "❌ " : "✅ ";
+    mark.setAttribute("aria-hidden", "true");
+    box.querySelector("p").prepend(mark);
+  }
+  m.append(section("Result", result, rec.net < 0 ? "loss" : "win"), box);
 }
 
 function renderControls() {

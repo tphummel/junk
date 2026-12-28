@@ -71,14 +71,15 @@
     .hand { padding-left: .6rem; border-left: 4px solid transparent; }
     .hand.active { border-left-color: var(--accent); }
     /* The block keeps one height whether it holds a verdict or dashes, so the buttons below do not move. The figures are the tallest seen over hundreds of random hands. */
-    #msg { min-height: 15.5rem; margin: .5rem 0; }
+    #msg { min-height: 17rem; margin: .5rem 0; }
+    @media (min-width: 600px) { #msg { min-height: 15.5rem; } }
     #msg h3 { margin: .75rem 0 .1rem; color: var(--primary); }
     #msg h3:first-child { margin-top: 0; }
     #msg p { margin: 0; }
     #msg .lead, #msg .win { font-weight: 600; }
     #msg .loss, #msg .ph { color: var(--muted); }
     #table { min-height: 14rem; align-content: start; }
-    @media (max-width: 380px) { #msg { min-height: 17rem; } #table { min-height: 19rem; } }
+    @media (max-width: 380px) { #msg { min-height: 20rem; } #table { min-height: 19rem; } }
     .money { font-variant-numeric: tabular-nums; font-weight: 700; }
     .bar { justify-content: space-between; margin-top: .75rem; font-variant-numeric: tabular-nums; }
 
@@ -242,7 +243,7 @@
   </div>
   <p id="importMsg" class="muted" role="status"></p>
 
-  <small id="version">2026-12-28T10:55:16Z</small>
+  <small id="version">2026-12-28T11:06:50Z</small>
 </main>
 <script type="module" src="/blackjack/practice/app.js"></script>
 <script>
