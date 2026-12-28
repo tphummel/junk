@@ -93,12 +93,15 @@
     dialog h2 { margin: 0; }
     dialog h3 { font-size: 1rem; margin: 1.25rem 0 0.25rem; color: var(--primary); }
     #guideList { padding-left: 1.5rem; font-variant-numeric: tabular-nums; }
-    #msg { min-height: 1.6rem; margin: 0.5rem 0; }
+    /* The block keeps one height whether it holds a verdict or placeholders, so the buttons below do not move. The coach
+       figure is the tallest verdict seen over hundreds of hands (a flag, a long next best and a wrapped difference). */
+    #msg { min-height: 6.1rem; margin: 0.5rem 0; }
+    #msg.withCoach { min-height: 15.5rem; }
     #msg h3 { font-size: 1rem; margin: 0.75rem 0 0.1rem; color: var(--primary); }
     #msg h3:first-child { margin-top: 0; }
     #msg p { margin: 0; }
     #msg .lead, #msg .win { font-weight: 600; }
-    #msg .loss { color: var(--muted); }
+    #msg .loss, #msg .ph { color: var(--muted); }
     #payBox { margin-top: 1rem; }
     #payBox summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
     #payBox #pay { margin-top: 0; }
@@ -275,7 +278,7 @@
     </ul>
   </dialog>
 
-  <small id="version">2026-12-26T15:26:01Z</small>
+  <small id="version">2026-12-28T05:54:29Z</small>
 </main>
 <script type="module" src="/jacks-or-better/app.js"></script>
 <script>

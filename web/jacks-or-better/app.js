@@ -347,45 +347,58 @@ function dealBlocked() {
   return derived().open && balance() < MIN_BET ? 'Out of money: add more or end the session.' : '';
 }
 
-/** A block of lines under a heading (or none). The first line takes `cls`. */
-function section(title, lines, cls = '') {
+/** A block of lines under a heading (or none). The first line takes `cls`; `all` puts `cls` on every line. */
+function section(title, lines, cls = '', all = false) {
   const box = document.createElement('div');
   if (title) { const h = document.createElement('h3'); h.textContent = title; box.append(h); }
   lines.forEach((text, i) => {
     const p = document.createElement('p');
     p.textContent = text;
-    if (cls && i === 0) p.className = cls;
+    if (cls && (all || i === 0)) p.className = cls;
     box.append(p);
   });
   return box;
 }
 
+/** What the Coach section shows before there is a verdict, so the block keeps its shape. */
+const COACH_PLACEHOLDER = ['Play: —', 'Return: —', 'Next best: —', 'Difference: —'];
+
+/**
+ * The result of the last hand and the coach's verdict, always in the same two sections so the block does not change
+ * size: placeholders stand in until there is something to show.
+ */
 function renderMessage() {
   const m = $('msg');
   m.replaceChildren();
+  const open = derived().open;
+  const coachOn = round ? !!round.coach : last ? !!last.coach : open ? !!open.coach : coachWanted;
+  m.classList.toggle('withCoach', coachOn);
   if (round) {
     const r = evaluate(round.hand);
-    m.append(section(null, [r === 'none' ? 'Tap the cards to keep, then draw.' : `Dealt ${handInfo(r).name.toLowerCase()}. Tap the cards to keep, then draw.`], 'lead'));
+    m.append(section('Your hand', [r === 'none' ? 'Tap the cards to keep, then draw.' : `Dealt ${handInfo(r).name.toLowerCase()}. Tap the cards to keep, then draw.`], 'lead'));
   } else if (last) {
     const h = handInfo(last.rank);
     const result = last.won > 0 ? [`${h.name}. Paid ${money(last.won)}.`] : [`No win. Lost ${money(last.bet)}.`];
     if (last.flag) result.push('Flagged for review.');
-    m.append(section('Result', result, last.won > 0 ? 'win' : 'loss'));
-    if (last.coach) {
-      const box = section('Coach', coachLines(last), 'lead');
-      if (last.coach.ok) {
-        const mark = document.createElement('span');
-        mark.textContent = '✅ ';
-        mark.setAttribute('aria-hidden', 'true'); // the line already says "Right play"
-        box.querySelector('p').prepend(mark);
-      }
-      m.append(box);
+    if (last.capped) result.push(`Session over after ${last.capped.toLocaleString()} hands.`);
+    if (dealBlocked()) result.push(dealBlocked());
+    const box = section('Result', result, last.won > 0 ? 'win' : 'loss');
+    m.append(box);
+  } else {
+    const blocked = dealBlocked();
+    m.append(blocked ? section('Result', [blocked], 'lead') : section('Result', ['—'], 'ph'));
+  }
+  if (!coachOn) return;
+  if (!round && last && last.coach) {
+    const box = section('Coach', coachLines(last), 'lead');
+    if (last.coach.ok) {
+      const mark = document.createElement('span');
+      mark.textContent = '✅ ';
+      mark.setAttribute('aria-hidden', 'true'); // the line already says "Right play"
+      box.querySelector('p').prepend(mark);
     }
-    const session = [];
-    if (last.capped) session.push(`Session over after ${last.capped.toLocaleString()} hands.`);
-    if (dealBlocked()) session.push(dealBlocked());
-    if (session.length) m.append(section('Session', session));
-  } else if (dealBlocked()) m.append(section(null, [dealBlocked()], 'lead'));
+    m.append(box);
+  } else m.append(section('Coach', COACH_PLACEHOLDER, 'ph', true));
 }
 
 /** A play name inside a sentence: "High pair" becomes "high pair", but "A only" and "4 to a flush" keep their card letters and numbers. */
@@ -409,6 +422,7 @@ function coachLines(hand) {
     lines.push(`Right play: ${inline(name)}`);
     if (c.ev !== undefined) lines.push(`Return: ${perCoin(c.ev)}`);
     const next = c.ev === undefined ? null : runnerUp(hand);
+    if (!next && c.ev !== undefined) lines.push('Next best: nothing else on the list');
     if (next) {
       lines.push(`Next best: ${inline(playInfo(next.play).name)}, ${perCoin(next.ev)}`);
       const gap = c.ev - next.ev;
