@@ -35,9 +35,6 @@
     a { color: var(--primary); }
     button { font: inherit; padding: 0.5rem 1rem; border: 1px solid var(--primary); background: var(--primary); color: #fff; border-radius: 6px; cursor: pointer; }
     h2 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
-    .shift { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0.25rem 0 0; }
-    .shift label { display: flex; gap: 0.4rem; align-items: center; }
-    .shift input[type="number"] { width: 5rem; min-height: 2.5rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 0 0.5rem; }
     small#version { display: block; margin-top: 2rem; color: var(--muted); }
 
     /* One face of the card: 5 by 3 inches on paper, the same shape on screen. */
@@ -75,8 +72,6 @@
       header, h2, #version, .screen { display: none !important; }
       .sheet { width: 11in; height: 8.5in; padding: 1.25in 0.5in; display: grid; grid-template-columns: 5in 5in; grid-template-rows: 3in 3in; break-after: page; }
       .sheet:last-of-type { break-after: auto; }
-      /* The back sheet moves and turns by the amounts chosen above, to line up with the front on this printer. */
-      #backSheet { transform: rotate(var(--turn, 0deg)) translate(var(--bx, 0in), var(--by, 0in)); }
       .sheet .face:nth-child(n+2) { display: flex; }
       .face { width: 5in; height: 3in; aspect-ratio: auto; border: 0.5pt dashed #666; padding: 0.16in 0.2in; font-size: 6.6pt; overflow: hidden; }
       .face.back { font-size: 5.6pt; padding: 0.1in 0.2in; }
@@ -94,12 +89,6 @@
     <span class="screen"><button id="print" type="button">Print</button> <a href="/jacks-or-better/">Back to the game</a></span>
   </header>
 
-  <form class="shift screen" id="shift" aria-label="Back sheet alignment">
-    <label>Shift back right, inches <input id="bx" type="number" step="0.05" min="-1.5" max="1.5" value="0"></label>
-    <label>Shift back down, inches <input id="by" type="number" step="0.05" min="-1.5" max="1.5" value="0"></label>
-    <label><input id="turn" type="checkbox"> Turn back 180°</label>
-  </form>
-
   <h2>Front</h2>
   <div class="sheet">
   <section class="face" aria-label="Front of the card: strategy">
@@ -110,13 +99,13 @@
   </div>
 
   <h2>Back</h2>
-  <div class="sheet" id="backSheet">
+  <div class="sheet">
   <section class="face back" aria-label="Back of the card: four sessions">
     <div class="sessions"></div>
   </section>
   </div>
 
-  <small id="version">2026-12-29T15:57:16Z</small>
+  <small id="version">2026-12-26T15:06:56Z</small>
 </main>
 <template id="session">
   <div class="sess">
@@ -150,24 +139,6 @@
     const face = sheet.firstElementChild;
     for (let i = 1; i < 4; i++) { const copy = face.cloneNode(true); copy.setAttribute('aria-hidden', 'true'); sheet.append(copy); }
   }
-  // How far the back sheet must move to line up with the front on this printer, kept on this device.
-  const KEY = 'jacks-or-better-card:backShift';
-  const num = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.max(-1.5, Math.min(1.5, Math.round(n * 100) / 100)) : 0; };
-  let shift = { x: 0, y: 0, turn: false };
-  try { const saved = JSON.parse(localStorage.getItem(KEY) || '{}'); shift = { x: num(saved.x), y: num(saved.y), turn: saved.turn === true }; } catch { /* use zero */ }
-  const bx = document.getElementById('bx'); const by = document.getElementById('by'); const turn = document.getElementById('turn');
-  const apply = () => {
-    const root = document.documentElement.style;
-    root.setProperty('--bx', `${shift.x}in`); root.setProperty('--by', `${shift.y}in`); root.setProperty('--turn', shift.turn ? '180deg' : '0deg');
-  };
-  bx.value = String(shift.x); by.value = String(shift.y); turn.checked = shift.turn; apply();
-  const save = () => {
-    shift = { x: num(bx.value), y: num(by.value), turn: turn.checked };
-    apply();
-    try { localStorage.setItem(KEY, JSON.stringify(shift)); } catch { /* not saving */ }
-  };
-  for (const el of [bx, by, turn]) el.addEventListener('input', save);
-  document.getElementById('shift').addEventListener('submit', (e) => e.preventDefault());
   document.getElementById('print').addEventListener('click', () => print());
 </script>
 <script>
