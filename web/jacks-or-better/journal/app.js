@@ -218,9 +218,11 @@ function renderLogger() {
     $('check').hidden = d.editing;
     $('changeCards').hidden = d.editing;
     const v = $('verdict');
-    v.className = '';
-    v.textContent = '';
+    v.className = 'ph';
+    v.textContent = 'Coach: tap the cards to keep, then Check hold.';
     if (d.verdict) {
+      v.className = '';
+      v.textContent = '';
       if (d.verdict.ok) v.textContent = `Optimal: ${playInfo(d.verdict.play).name}.`;
       else {
         v.className = 'bad';
