@@ -46,6 +46,7 @@
     /* the preview and the printed page share these rules; everything inside a card is black and white */
     #sheet { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; padding: 1rem 0; }
     .pg { width: 8.5in; height: 11in; flex: none; background: #fff; zoom: .42; box-shadow: 0 0 0 1px #888; display: grid; align-content: center; justify-content: center; }
+    .pg.back .card { transform: translate(var(--bx, 0in), var(--by, 0in)); }
     .pg.grid4 { grid-template-columns: repeat(2, 3.85in); grid-template-rows: repeat(2, 5.1in); }
         .card { width: 3.85in; height: 5.1in; background: #fff; color: #000; border: .5pt dashed #000; padding: .14in; /* the .4in of paper around the grid is what printers cannot reach, so the cards sit inside it */ font: 6.2pt/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
     #howto { max-width: 40rem; }
@@ -85,6 +86,7 @@
       .pg { zoom: 1; box-shadow: none; height: 10.98in; overflow: hidden; break-after: page; page-break-after: always; }
       .pg:last-child { break-after: auto; page-break-after: auto; }
     }
+    .layout input { width: 6rem; min-height: 2.75rem; background: var(--surface); border: 1px solid var(--support); border-radius: 6px; padding: 0 .5rem; font: inherit; color: var(--text); }
     small#version { display: block; margin-top: 2rem; color: var(--muted); font-size: .85rem; }
   </style>
   <meta name="theme-color" content="#111111">
@@ -119,12 +121,25 @@
   <p class="muted" id="rules-line"></p>
   <p class="muted" id="edge"></p>
 
-  <div class="row layout"><button id="print" type="button">Print</button></div>
+  <div class="row layout">
+    <label>Print as
+      <select id="layout">
+        <option value="duplex">Four cards a sheet, two-sided (2 pages)</option>
+        <option value="fold">Two cards a sheet, one-sided, to fold</option>
+      </select>
+    </label>
+    <button id="print" type="button">Print</button>
+  </div>
+  <div id="shiftBox" class="row layout">
+    <label>Back side, move right (inches)<input id="bx" type="number" step="0.05" min="-1.5" max="1.5" value="0"></label>
+    <label>Back side, move down (inches)<input id="by" type="number" step="0.05" min="-1.5" max="1.5" value="0"></label>
+    <p class="muted" style="margin:0;max-width:30rem">If the backs land off the fronts, hold a printed sheet to the light, measure how far each back outline sits from the front outline, and enter that here. For example, a back that prints 0.8 inch too high needs 0.8 in "move down". It is saved on this device.</p>
+  </div>
 
   <p class="muted" id="howto">Print in black and white, two-sided, on letter card stock, flipping on the long edge. Page 1 is four fronts and page 2 is four backs. In the print dialog choose scale 100% (not "fit to page"), turn background graphics on, and leave the margins at their default. Cut out each card along its dashed outline, using the front side as the guide.</p>
   <div id="sheet" aria-label="Preview"></div>
 
-  <small id="version">2026-12-29T15:54:23Z</small>
+  <small id="version">2026-12-29T15:56:48Z</small>
 </main>
 <script type="module" src="/blackjack/print/app.js"></script>
 <script>
