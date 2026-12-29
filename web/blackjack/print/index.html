@@ -27,7 +27,7 @@
         --bg: #111111; --text: #EEEEEE; --surface: #1D1B15; --line: #4A4637; --muted: #B5AB8E; --on-accent: #111111;
       }
     }
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
     main { max-width: 52rem; margin: 0 auto; padding: 1rem 16px 3rem; }
     h1 { font-size: 1.7rem; margin: .5rem 0 .25rem; color: var(--primary); line-height: 1.15; }
@@ -46,8 +46,9 @@
     /* the preview and the printed page share these rules; everything inside a card is black and white */
     #sheet { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; padding: 1rem 0; }
     .pg { width: 8.5in; height: 11in; flex: none; background: #fff; zoom: .42; box-shadow: 0 0 0 1px #888; display: grid; align-content: center; justify-content: center; }
-    .pg.grid4 { grid-template-columns: repeat(2, 4.25in); grid-template-rows: repeat(2, 5.5in); }
-        .card { width: 4.25in; height: 5.5in; background: #fff; color: #000; border: .5pt dashed #777; padding: .27in; /* printers cannot print to the paper edge, so the content stays .27in inside every card */ font: 6.2pt/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+    .pg.back .card { transform: translate(var(--bx, 0in), var(--by, 0in)); }
+    .pg.grid4 { grid-template-columns: repeat(2, 3.85in); grid-template-rows: repeat(2, 5.1in); }
+        .card { width: 3.85in; height: 5.1in; background: #fff; color: #000; border: .5pt dashed #000; padding: .14in; /* the .4in of paper around the grid is what printers cannot reach, so the cards sit inside it */ font: 6.2pt/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
     #howto { max-width: 40rem; }
     .ch { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1.2pt solid #000; padding-bottom: 1.5pt; margin-bottom: 3pt; font-size: 8pt; }
     .ch span { font-size: 6pt; }
@@ -58,19 +59,20 @@
     .chart thead th:first-child { width: .46in; font-size: 4.2pt; }
     .chart tbody th { text-align: left; padding-left: 2pt; background: #fff; font-size: 5.6pt; white-space: nowrap; }
     .chart small, .legend small { font-size: .62em; }
-    td.D, td.Ds, .k.D, .k.Ds { background-image: repeating-linear-gradient(135deg, transparent 0 1.6pt, #000 1.6pt 2.1pt); }
+    /* Backgrounds are often switched off in the print dialog, so every mark is also drawn with text decoration or a shadow. */
+    td.D, td.Ds, .k.D, .k.Ds { text-decoration: underline double; text-underline-offset: 1.5pt; background-image: repeating-linear-gradient(135deg, transparent 0 1.6pt, #000 1.6pt 2.1pt); }
     td.P, .k.P { box-shadow: inset 0 0 0 1.2pt #000; }
-    td.Rh, td.Rs, td.Rp, .k.Rh { background: #000; color: #fff; }
+    td.Rh, td.Rs, td.Rp, .k.Rh { background: #000; box-shadow: inset 0 0 0 20pt #000; color: #fff; }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .1in; align-items: start; }
     .legend { display: grid; grid-template-columns: 1fr; gap: 3pt; list-style: none; margin: 0 0 3pt; padding: 0; font-size: 5.6pt; }
     .legend li { display: flex; align-items: center; gap: 3pt; }
     .k { display: inline-grid; place-items: center; width: .2in; height: .15in; border: .5pt solid #000; font-size: 6.5pt; flex: none; }
     .foot { margin: 3pt 0 0; font-size: 5.6pt; }
     .fields { display: grid; grid-template-columns: repeat(9, 1fr); gap: 0 5pt; margin-top: 2pt; }
-    .f { border-bottom: .6pt solid #000; height: .5in; display: flex; align-items: flex-start; }
+    .f { border-bottom: .6pt solid #000; height: .46in; display: flex; align-items: flex-start; }
     .f span { font-size: 5.6pt; }
     .w3 { grid-column: span 3; } .w9 { grid-column: span 9; }
-    .tally { margin-top: 4pt; border: .8pt solid #000; height: 3.2in; padding: 2pt 3pt;  }
+    .tally { margin-top: 4pt; border: .8pt solid #000; height: 3in; padding: 2pt 3pt;  }
     .tally .ln { height: .27in; border-bottom: .4pt solid #000; }
     .tally span { font-size: 5.6pt; background: #fff; }
     .tally i { font-style: normal; font-weight: 700; font-size: 7pt; }
@@ -84,6 +86,7 @@
       .pg { zoom: 1; box-shadow: none; height: 10.98in; overflow: hidden; break-after: page; page-break-after: always; }
       .pg:last-child { break-after: auto; page-break-after: auto; }
     }
+    .layout input { width: 6rem; min-height: 2.75rem; background: var(--surface); border: 1px solid var(--support); border-radius: 6px; padding: 0 .5rem; font: inherit; color: var(--text); }
     small#version { display: block; margin-top: 2rem; color: var(--muted); font-size: .85rem; }
   </style>
   <meta name="theme-color" content="#111111">
@@ -118,12 +121,25 @@
   <p class="muted" id="rules-line"></p>
   <p class="muted" id="edge"></p>
 
-  <div class="row layout"><button id="print" type="button">Print</button></div>
+  <div class="row layout">
+    <label>Print as
+      <select id="layout">
+        <option value="duplex">Four cards a sheet, two-sided (2 pages)</option>
+        <option value="fold">Two cards a sheet, one-sided, to fold</option>
+      </select>
+    </label>
+    <button id="print" type="button">Print</button>
+  </div>
+  <div id="shiftBox" class="row layout">
+    <label>Back side, move right (inches)<input id="bx" type="number" step="0.05" min="-1.5" max="1.5" value="0"></label>
+    <label>Back side, move down (inches)<input id="by" type="number" step="0.05" min="-1.5" max="1.5" value="0"></label>
+    <p class="muted" style="margin:0;max-width:30rem">If the backs land off the fronts, hold a printed sheet to the light, measure how far each back outline sits from the front outline, and enter that here. For example, a back that prints 0.8 inch too high needs 0.8 in "move down". It is saved on this device.</p>
+  </div>
 
-  <p class="muted" id="howto">Print in black and white, two-sided, on letter card stock, flipping on the long edge. Page 1 is four fronts and page 2 is four backs. Cut once across and once down the middle.</p>
+  <p class="muted" id="howto">Print in black and white, two-sided, on letter card stock, flipping on the long edge. Page 1 is four fronts and page 2 is four backs. In the print dialog choose scale 100% (not "fit to page"), turn background graphics on, and leave the margins at their default. Cut out each card along its dashed outline, using the front side as the guide.</p>
   <div id="sheet" aria-label="Preview"></div>
 
-  <small id="version">2026-12-26T15:06:56Z</small>
+  <small id="version">2026-12-29T15:56:48Z</small>
 </main>
 <script type="module" src="/blackjack/print/app.js"></script>
 <script>

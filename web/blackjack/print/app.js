@@ -4,6 +4,9 @@ import { UPCARDS } from "../engine/ev.js";
 
 const STORE_KEY = "blackjack:rules"; // the same table the strategy charts remember
 let faces = { front: "", back: "" };
+const LAYOUT_KEY = "blackjack:cardLayout";
+const SHIFT_KEY = "blackjack:cardBackShift";
+const layoutSelect = document.getElementById("layout");
 const form = document.getElementById("rules");
 const presetSelect = document.getElementById("preset");
 
@@ -89,16 +92,35 @@ function render() {
       ${field("Location", "w9")}
       ${field("Money in", "w3")}${field("Money out", "w3")}${field("Hands", "w3")}
     </div>
-    <div class="tally"><span>Tally and notes. &nbsp; <i>/</i> win &nbsp; <i>\\</i> loss &nbsp; <i>–</i> push &nbsp; <i>★</i> blackjack. Circle a mark if you broke from the chart.</span>${'<div class="ln"></div>'.repeat(11)}</div>`;
+    <div class="tally"><span>Tally and notes. &nbsp; <i>/</i> win &nbsp; <i>\\</i> loss &nbsp; <i>–</i> push &nbsp; <i>★</i> blackjack. Circle a mark if you broke from the chart.</span>${'<div class="ln"></div>'.repeat(9)}</div>`;
   compose();
 }
 
 const card = (face, label) => `<article class="card" aria-label="${label}">${faces[face]}</article>`;
 
-/** Two-sided, black and white: page 1 is four fronts, page 2 is four backs. */
+/**
+ * Two-sided: page 1 is four fronts, page 2 is four backs, and the backs can be nudged to match a printer that lands them
+ * off the fronts. One-sided: each row is a front beside its back, to cut out and fold on the line between them.
+ */
 function compose() {
-  const four = (face, label) => `<section class="pg grid4" aria-label="${label}">${card(face, label).repeat(4)}</section>`;
-  document.getElementById("sheet").innerHTML = four("front", "Page 1, fronts") + four("back", "Page 2, backs");
+  const fold = layoutSelect.value === "fold";
+  const four = (face, label, cls = "") => `<section class="pg grid4 ${cls}" aria-label="${label}">${card(face, label).repeat(4)}</section>`;
+  document.getElementById("sheet").innerHTML = fold
+    ? `<section class="pg grid4 fold" aria-label="Sheet to cut and fold">${(card("front", "Front") + card("back", "Back")).repeat(2)}</section>`
+    : four("front", "Page 1, fronts") + four("back", "Page 2, backs", "back");
+  document.getElementById("howto").textContent = fold
+    ? "Print one side of a letter sheet on card stock at scale 100% with background graphics on. Cut along the outer dashed outline of each row, then fold on the line between the front and the back, or glue the two halves together."
+    : "Print in black and white, two-sided, on letter card stock, flipping on the long edge. Page 1 is four fronts and page 2 is four backs. In the print dialog choose scale 100% (not fit to page) and turn background graphics on. Cut out each card along its dashed outline, using the front as the guide.";
+  document.getElementById("shiftBox").hidden = fold;
+}
+
+/** Move the back page by the amounts typed, in inches (right and down are positive). */
+function applyShift() {
+  const num = (id) => { const v = Number(document.getElementById(id).value); return Number.isFinite(v) ? Math.max(-1.5, Math.min(1.5, v)) : 0; };
+  const x = num("bx"); const y = num("by");
+  document.documentElement.style.setProperty("--bx", `${x}in`);
+  document.documentElement.style.setProperty("--by", `${y}in`);
+  write(SHIFT_KEY, JSON.stringify({ x, y }));
 }
 
 form.addEventListener("change", (e) => {
@@ -111,7 +133,15 @@ form.addEventListener("change", (e) => {
   render();
 });
 form.addEventListener("submit", (e) => e.preventDefault());
+layoutSelect.addEventListener("change", () => { write(LAYOUT_KEY, layoutSelect.value); compose(); });
+for (const id of ["bx", "by"]) document.getElementById(id).addEventListener("input", applyShift);
 document.getElementById("print").addEventListener("click", () => window.print());
 
+layoutSelect.value = read(LAYOUT_KEY) === "fold" ? "fold" : "duplex";
+try {
+  const s = JSON.parse(read(SHIFT_KEY) || "null");
+  if (s) { document.getElementById("bx").value = s.x ?? 0; document.getElementById("by").value = s.y ?? 0; }
+} catch { /* no saved shift */ }
+applyShift();
 writeForm();
 render();
