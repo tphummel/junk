@@ -193,6 +193,15 @@ export function stats(ix, season = null) {
 export const nextUnwatched = (ix) => EPISODES.find((e) => !(/** @type {Entry} */ (ix.get(e.id)).viewings.length)) ?? null;
 
 /**
+ * A random episode, from all of them or only those with no viewing; null when there are none to pick from.
+ * @param {Map<string, Entry>} ix @param {boolean} unwatchedOnly @param {() => number} [random] a number from 0 up to, not including, 1
+ */
+export function pickRandom(ix, unwatchedOnly, random = Math.random) {
+  const pool = unwatchedOnly ? EPISODES.filter((e) => !(/** @type {Entry} */ (ix.get(e.id)).viewings.length)) : EPISODES;
+  return pool.length ? pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))] : null;
+}
+
+/**
  * Rated episodes, best first. Equal ratings share a rank (1, 2, 2, 4), and are listed in air order.
  * @param {Map<string, Entry>} ix @param {number | null} [season] @returns {{ episode: Episode, rating: number, rank: number }[]}
  */

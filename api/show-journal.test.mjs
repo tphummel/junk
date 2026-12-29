@@ -10,7 +10,7 @@ import { SHARED, SHOWS, syncCopies } from "../skill/new-show-journal/scripts/syn
 const logic = await import("../web/friends/logic.js");
 const {
   BY_ID, EPISODES, SEASONS, activity, buildBackup, changeMeta, cleanTag, code, dayOf, describe, formatDay, hasData, index, makeNote, makeViewing,
-  mergeJournals, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeViewing, parseBackup, parseTags, ranking, removed, search, stats, tagList, today, withTag,
+  mergeJournals, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeViewing, parseBackup, parseTags, pickRandom, ranking, removed, search, stats, tagList, today, withTag,
 } = logic;
 
 const DEVICE = { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "" };
@@ -195,6 +195,19 @@ test("index and stats: what the journal holds for each episode", () => {
   assert.equal(hasData(index(empty())), false);
   assert.equal(nextUnwatched(ix).id, "s01e02");
   assert.equal(nextUnwatched(index(empty())).id, "s01e01");
+});
+
+test("random: any episode, or only those with no viewing", () => {
+  const ix = index(sample());
+  assert.equal(pickRandom(ix, false, () => 0).id, "s01e01");
+  assert.equal(pickRandom(ix, false, () => 0.999999).id, EPISODES.at(-1).id);
+  assert.equal(pickRandom(ix, false, () => 1).id, EPISODES.at(-1).id, "never past the end");
+  assert.equal(pickRandom(ix, true, () => 0).id, "s01e02", "s01e01 has been watched");
+  for (let i = 0; i < 200; i++) assert.ok(!ix.get(pickRandom(ix, true).id).viewings.length);
+  const all = empty();
+  all.viewings = EPISODES.map((e) => makeViewing(e.id, null, NOW, DEV));
+  assert.equal(pickRandom(index(all), true), null);
+  assert.ok(pickRandom(index(all), false));
 });
 
 test("deleted viewings and notes are hidden", () => {

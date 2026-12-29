@@ -3,7 +3,7 @@
 // Reference copy: skill/new-show-journal/template/app.js; never edit a show's copy.
 import {
   APP, BY_ID, EPISODES, NOTE_MAX, RATING_MAX, SEASONS, SHOW, TAGS_PER_EPISODE, activity, buildBackup, changeMeta, cleanTag, code, dayOf, describe, formatDay,
-  hasData, index, makeNote, makeViewing, mergeJournals, neighbors, nextUnwatched, parseBackup, parseTags, ranking, removed, search, stats, tagList, today, withTag,
+  hasData, index, makeNote, makeViewing, mergeJournals, neighbors, nextUnwatched, parseBackup, parseTags, pickRandom, ranking, removed, search, stats, tagList, today, withTag,
 } from "./logic.js";
 import { PREFIX, clearJournal, loadJournal, lsGet, lsSet, lsStore, persist, saveRecords } from "./storage.js";
 import { backupAgo, backupDue, backupLastText, backupRemindAfter, deviceBackupName, loadDevice, saveBackupFile, saveDeviceLabel } from "./browser-data.js";
@@ -81,6 +81,10 @@ function homeView() {
   return `
     <h2>${next ? "Up next" : "All watched"}</h2>
     <p>${next ? `${epLink(next, true)} <span class="muted">${next === EPISODES[0] ? "The first episode." : "The first one you have not watched."}</span>` : `You have watched all ${s.episodes} episodes.`}</p>
+    <div class="actions">
+      <button type="button" data-act="random">Random episode</button>
+      <button type="button" data-act="random-unwatched"${s.watched === s.episodes ? " disabled" : ""}>Random unwatched</button>
+    </div>
     <p class="muted">${s.watched} of ${s.episodes} episodes watched, ${plural(s.rated, "rating")}, ${plural(s.notes, "note")}.</p>
     <h2>Seasons</h2>
     <ul class="episodes">${seasons}</ul>
@@ -339,6 +343,8 @@ const ACTIONS = {
     const n = ep && makeNote(ep, String(new FormData(form).get("text") ?? ""), Date.now(), device.id);
     if (n) await keep("notes", [n]);
   },
+  random: async () => openRandom(false),
+  "random-unwatched": async () => openRandom(true),
   "edit-note": async (el) => void (state.editing = el.dataset.id ?? null),
   "cancel-edit": async () => void (state.editing = null),
   "save-note": async (el, form) => {
@@ -376,6 +382,12 @@ const ACTIONS = {
   },
   "reminder-later": async () => lsSet("remindAfter", backupRemindAfter(Date.now())),
 };
+
+/** Open the page of a random episode. @param {boolean} unwatchedOnly */
+function openRandom(unwatchedOnly) {
+  const e = pickRandom(state.ix, unwatchedOnly);
+  if (e) location.hash = `#/ep/${e.id}`;
+}
 
 /** The episode whose page is open. */
 function currentEpisode() {
