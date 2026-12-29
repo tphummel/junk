@@ -43,10 +43,10 @@
     .face h3 span { font-weight: 400; font-size: 0.8em; }
 
     /* Front: the plays in order, best first, in two columns. */
-    .plays { margin: 0; padding: 0; list-style: none; flex: 1; font-size: 1.3em; line-height: 1.28; }
+    .plays { margin: 0; padding: 0; list-style: none; flex: 1; min-height: 0; columns: 2; column-gap: 1.2em; column-fill: balance; font-size: 1.02em; line-height: 1.2; }
     .plays li { display: flex; gap: 0.4em; break-inside: avoid; padding: 0.04em 0; }
-    .plays b { flex: none; width: 1.5em; text-align: right; font-weight: 600; }
-    .note { margin: 0.5em 0 0; font-size: 0.9em; color: var(--muted); }
+    .plays b { flex: none; width: 1.7em; text-align: right; font-weight: 600; }
+    .note { margin: 0.4em 0 0; font-size: 0.85em; line-height: 1.2; color: var(--muted); }
 
     /* Back: four sessions to a card, each with its own fields, tally boxes (one per five hands) and totals. */
     .field { display: flex; gap: 0.35em; align-items: flex-end; flex: 1; min-width: 0; white-space: nowrap; }
@@ -73,7 +73,7 @@
       .sheet { width: 11in; height: 8.5in; padding: 1.25in 0.5in; display: grid; grid-template-columns: 5in 5in; grid-template-rows: 3in 3in; break-after: page; }
       .sheet:last-of-type { break-after: auto; }
       .sheet .face:nth-child(n+2) { display: flex; }
-      .face { width: 5in; height: 3in; aspect-ratio: auto; border: 0.5pt dashed #666; padding: 0.16in 0.2in; font-size: 6.6pt; overflow: hidden; }
+      .face { width: 5in; height: 3in; aspect-ratio: auto; border: 0.5pt dashed #666; padding: 0.16in 0.2in; font-size: 6.2pt; overflow: hidden; }
       .face.back { font-size: 5.6pt; padding: 0.1in 0.2in; }
     }
   </style>
@@ -92,9 +92,9 @@
   <h2>Front</h2>
   <div class="sheet">
   <section class="face" aria-label="Front of the card: strategy">
-    <h3>Jacks or Better 9/6 <span>Simple strategy: keep the first that fits</span></h3>
+    <h3>Jacks or Better 9/6 <span>Keep the first play that fits, top to bottom</span></h3>
     <ol class="plays"></ol>
-    <p class="note">Gives up about 0.3% of return against the full strategy.</p>
+    <p class="note">3 to a straight flush (high card = J Q K). Type 1: no gap, or 1 gap with a high card, or 2 gaps with 2 high cards. Type 2: 1 gap and no high card, or 2 gaps with 1 high card, or A with two of 2-5, or 2-3-4. Type 3: 2 gaps and no high card.</p>
   </section>
   </div>
 
@@ -105,7 +105,7 @@
   </section>
   </div>
 
-  <small id="version">2026-12-26T15:06:56Z</small>
+  <small id="version">2026-12-29T16:20:54Z</small>
 </main>
 <template id="session">
   <div class="sess">
@@ -116,12 +116,14 @@
   </div>
 </template>
 <script type="module">
-  import { SIMPLE } from '/jacks-or-better/coach.js';
+  import { PLAYS } from '/jacks-or-better/coach.js';
   const list = document.querySelector('.plays');
-  SIMPLE.forEach((p, i) => {
+  PLAYS.forEach((p, i) => {
     const li = document.createElement('li');
     const n = document.createElement('b'); n.textContent = String(i + 1);
-    const t = document.createElement('span'); t.textContent = p.name;
+    const t = document.createElement('span'); t.textContent = p.name.replace(/^(3 to a straight flush) \(type (\d)\)$/, '$1, type $2').replace(/^Dealt (.*)$/, (m, x) => x[0].toUpperCase() + x.slice(1) + ', dealt');
+    const FIX = { 'High pair': 'Pair of jacks, queens, kings or aces', 'Low pair': 'Pair of 2s to 10s', '3 of a kind': 'Three of a kind' };
+    if (FIX[p.name]) t.textContent = FIX[p.name];
     li.append(n, t); list.append(li);
   });
   // Four sessions to the back of a card; the number sits on the first line of each.
