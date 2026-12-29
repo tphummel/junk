@@ -89,7 +89,7 @@ function render() {
       ${field("Location", "w9")}
       ${field("Money in", "w3")}${field("Money out", "w3")}${field("Hands", "w3")}
     </div>
-    <div class="tally"><span>Tally and notes. &nbsp; <i>/</i> win &nbsp; <i>\\</i> loss &nbsp; <i>–</i> push &nbsp; <i>★</i> blackjack. Circle a mark if you broke from the chart.</span>${'<div class="ln"></div>'.repeat(11)}</div>`;
+    <div class="tally"><span>Tally and notes. &nbsp; <i>/</i> win &nbsp; <i>\\</i> loss &nbsp; <i>–</i> push &nbsp; <i>★</i> blackjack. Circle a mark if you broke from the chart.</span>${'<div class="ln"></div>'.repeat(9)}</div>`;
   compose();
 }
 
