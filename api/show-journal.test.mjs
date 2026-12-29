@@ -82,13 +82,15 @@ for (const show of SHOWS) {
     }
   });
 
-  test(`${show}: the service worker caches every file the page loads`, () => {
+  test(`${show}: the service worker caches every file the page loads, and the page asks the network for nothing`, () => {
     const dir = `web/${show}`;
     const sw = readFileSync(`${dir}/sw.js`, "utf8");
-    const listed = [...sw.matchAll(/'\/([^']*)'/g)].map((m) => m[1]).filter((p) => p.startsWith(`${show}/`));
-    assert.ok(listed.length > 8);
-    for (const p of listed) if (p !== `${show}/`) assert.ok(existsSync(`web/${p}`), `${p} exists`);
-    for (const f of [...SHARED, "data.js", "browser-data.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"]) assert.ok(listed.includes(`${show}/${f}`), `${f} is cached`);
+    const list = sw.slice(sw.indexOf("const PRECACHE = ["), sw.indexOf("];", sw.indexOf("const PRECACHE")));
+    const listed = [...list.matchAll(/'([^']*)'/g)].map((m) => m[1]);
+    for (const p of listed) if (p !== "./") assert.ok(existsSync(`${dir}/${p}`), `${p} exists`);
+    for (const f of [...SHARED.filter((f) => f !== "sw.js"), "data.js", "browser-data.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"]) assert.ok(listed.includes(f), `${f} is cached`);
+    assert.ok(listed.includes("./"));
+    for (const f of ["app.js", "logic.js", "storage.js"]) assert.doesNotMatch(readFileSync(`${dir}/${f}`, "utf8"), /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//, `${f} makes no network request`);
     const html = readFileSync(`${dir}/index.html`, "utf8");
     assert.match(html, /<small id="version"[^>]*>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z<\/small>/);
     assert.match(html, /touch-action: manipulation/);

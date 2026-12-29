@@ -18,9 +18,9 @@ Only a show the owner says they return to, the few that earn a place of their ow
 | File in `web/<show>/` | Whose | Notes |
 | --- | --- | --- |
 | `data.js` | generated | The show, main cast, seasons and regular episodes from TVmaze. Never edited by hand. |
-| `app.js`, `logic.js`, `storage.js` | shared | Identical in every show; copied from [`template/`](template/). Never edited in a show. |
+| `app.js`, `logic.js`, `storage.js`, `sw.js` | shared | Identical in every show; copied from [`template/`](template/). Never edited in a show. |
 | `browser-data.js` | shared | Copied from `skill/browser-data/` (listed in its `COPIES`). |
-| `index.html`, `manifest.webmanifest`, `sw.js`, icons | the show's | Made once from [`template/`](template/); edited in place after. |
+| `index.html`, `manifest.webmanifest`, icons | the show's | Made once from [`template/`](template/); edited in place after. |
 
 ## Start a show
 
@@ -30,7 +30,7 @@ Only a show the owner says they return to, the few that earn a place of their ow
    ```sh
    node skill/new-show-journal/scripts/scaffold.mjs <show> "<Title>" <tvmaze-id> <emoji> [--seed #RRGGBB]
    ```
-   It writes `data.js`, `index.html` with a random-seed palette checked at 4.5:1 in both modes ([ADR 0003](../../adr/0003-look.md); the seed is recorded in the page), the manifest and the service worker, and adds the show to `SHOWS` in [`scripts/sync-copies.mjs`](scripts/sync-copies.mjs).
+   It writes `data.js`, `index.html` with a random-seed palette checked at 4.5:1 in both modes ([ADR 0003](../../adr/0003-look.md); the seed is recorded in the page), and the manifest, and adds the show to `SHOWS` in [`scripts/sync-copies.mjs`](scripts/sync-copies.mjs).
 4. **Copy the shared code, icons and register.**
    ```sh
    # add { to: "web/<show>/browser-data.js", mode: "file" } to COPIES in skill/browser-data/scripts/sync-copies.mjs, then:
@@ -83,6 +83,10 @@ export default {
 - The footer credits TVmaze and its licence (required by CC BY-SA 4.0). It is the only mention of where content came from.
 - No location is recorded; the Backup view says so.
 - Wording is about the show and the person's journal, never about how the page was built.
+
+## Offline
+
+The shared `sw.js` saves every file listed in its `PRECACHE` on the first visit and serves from those copies, refreshing in the background; an update shows on the next open. A new file the page loads must be added to `PRECACHE` in the template (a test checks the list), and `VERSION` raised when a file is removed or renamed. The page must make no network requests of its own; a test checks that.
 
 ## Known limits
 

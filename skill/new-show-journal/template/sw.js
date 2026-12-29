@@ -1,39 +1,41 @@
-// Offline support: cache the page's own files, never the requests the page sends.
-// Bump CACHE_NAME when a file is removed or renamed so the old entries are deleted on activate.
-const CACHE_NAME = '{{app}}-v1';
-const SCOPE_PATH = '/{{app}}/';
+// Offline support for a show journal (ADR 0011): every file the page needs is saved on the first visit, and the page is then
+// served from those copies without asking the network. A refresh runs in the background after each load, so an update shows
+// on the next open. Identical in every show: the folder is read from this file's own address.
+// Reference copy: skill/new-show-journal/template/sw.js; never edit a show's copy. Bump VERSION when a file is removed or
+// renamed, so the old copies are deleted on activate.
+const VERSION = 2;
+const SCOPE_PATH = new URL('./', self.location).pathname; // "/friends/"
+const CACHE_NAME = `${SCOPE_PATH.replace(/\//g, '')}-v${VERSION}`;
 
+// Every file the page loads, relative to this file. One missing file stops the worker from installing.
 const PRECACHE = [
-  '/{{app}}/',
-  '/{{app}}/app.js',
-  '/{{app}}/logic.js',
-  '/{{app}}/storage.js',
-  '/{{app}}/browser-data.js',
-  '/{{app}}/data.js',
-  '/{{app}}/manifest.webmanifest',
-  '/{{app}}/icon.svg',
-  '/{{app}}/icon-192.png',
-  '/{{app}}/icon-512.png',
-  '/{{app}}/apple-touch-icon.png',
+  './',
+  'app.js',
+  'logic.js',
+  'storage.js',
+  'browser-data.js',
+  'data.js',
+  'manifest.webmanifest',
+  'icon.svg',
+  'icon-192.png',
+  'icon-512.png',
+  'apple-touch-icon.png',
 ];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(PRECACHE)));
+  // `reload` skips the browser's HTTP cache, so the saved copies are the server's current files.
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(PRECACHE.map(p => new Request(p, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
-    )
+    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
   );
   self.clients.claim();
 });
 
-// Network first so updates show up; the cache is the offline fallback.
-// A page that calls APIs or user URLs must not have those cached: its own fetch() calls to other URLs (and to same-origin paths
-// outside /{{app}}/, such as /api/*) pass through untouched: never cached, never replayed.
+// Saved copy first; the network only refreshes it. Only GET requests under this folder are handled: anything else passes through.
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -41,14 +43,19 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin || !url.pathname.startsWith(SCOPE_PATH)) return;
 
   event.respondWith(
-    fetch(request)
-      .then(response => {
-        if (response && response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-        }
-        return response;
-      })
-      .catch(() => caches.match(request, { ignoreSearch: true }))
+    caches.open(CACHE_NAME).then(async cache => {
+      const saved = await cache.match(request, { ignoreSearch: true });
+      const refresh = fetch(request)
+        .then(response => {
+          if (response && response.ok) cache.put(request, response.clone());
+          return response;
+        })
+        .catch(() => null);
+      if (saved) {
+        event.waitUntil(refresh);
+        return saved;
+      }
+      return (await refresh) || Response.error();
+    })
   );
 });

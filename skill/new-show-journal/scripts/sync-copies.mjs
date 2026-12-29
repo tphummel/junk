@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 export const TEMPLATE = "skill/new-show-journal/template";
 /** The files every show carries unchanged. */
-export const SHARED = ["app.js", "logic.js", "storage.js"];
+export const SHARED = ["app.js", "logic.js", "storage.js", "sw.js"];
 /** Folder names under web/ of the shows that carry the code. */
 export const SHOWS = ["friends"];
 

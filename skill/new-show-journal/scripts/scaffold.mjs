@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Start a show journal: writes web/<app>/ (data from TVmaze, the shared code, index.html with a fresh palette, manifest and
-// service worker) and registers the show in sync-copies.mjs. Icons, the index entry and the browser-data copy are separate steps.
+// Start a show journal: writes web/<app>/ (data from TVmaze, the shared code, index.html with a fresh palette and manifest) and registers the show in sync-copies.mjs. Icons, the index entry and the browser-data copy are separate steps.
 //
 //   node skill/new-show-journal/scripts/scaffold.mjs <app> "<Title>" <tvmaze-show-id> <emoji> [--seed #RRGGBB]
 //
@@ -65,7 +64,7 @@ if (process.argv[1] && resolve(process.argv[1]) === new URL(import.meta.url).pat
     source_name: data.source.name, source_url: data.source.url, licence: data.source.licence, licence_url: data.source.licenceUrl,
     ...paletteFor(seed),
   };
-  for (const f of ["index.html", "manifest.webmanifest", "sw.js"]) writeFileSync(resolve(dir, f), fill(readFileSync(resolve(ROOT, TEMPLATE, f), "utf8"), vars));
+  for (const f of ["index.html", "manifest.webmanifest"]) writeFileSync(resolve(dir, f), fill(readFileSync(resolve(ROOT, TEMPLATE, f), "utf8"), vars));
   console.log(`wrote web/${app}/ (seed ${seed})`);
 
   if (!SHOWS.includes(app)) {
