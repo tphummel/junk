@@ -30,6 +30,7 @@ export const COPIES = [
   { to: "web/yahtzee/engine.js", mode: "block" },
   { to: "web/solitaire/index.html", mode: "block" },
   { to: "web/rps/index.html", mode: "block" },
+  { to: "web/us-states/browser-data.js", mode: "file" },
 ];
 
 const BLOCK = /\/\/ browser-data:begin\n[\s\S]*?\/\/ browser-data:end\n/;
