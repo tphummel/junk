@@ -42,6 +42,11 @@ a{color:#fff}
 #startOverlay{position:absolute;inset:0;display:flex;justify-content:center;align-items:flex-start;padding-top:calc(var(--ch)*1.2);z-index:100}
 #startOverlay[hidden]{display:none}
 #startOverlay button{font-size:22px;font-weight:600;padding:14px 36px;border-radius:12px;background:#ffeeb3;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+.regions{display:grid;grid-template-columns:repeat(7,var(--cw));gap:var(--gap);margin-bottom:4px;pointer-events:none;user-select:none;
+  font-size:max(9px,calc(var(--cw)*.15));letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.45);white-space:nowrap}
+.regions span{overflow:hidden;text-overflow:ellipsis}
+.regions .r-stock{grid-column:1}.regions .r-waste{grid-column:2/4}.regions .r-found{grid-column:4/8}.regions .r-tab{grid-column:1/8}
+.regions.tabl{margin-top:2px}
 .top,.tab{display:grid;grid-template-columns:repeat(7,var(--cw));gap:var(--gap)}
 .top{height:var(--ch);margin-bottom:calc(var(--gap)*2)}
 .waste{grid-column:2/4}
@@ -449,7 +454,7 @@ function cardHTML(c,style,extra='',idx){
 }
 const isSel=(addr,idx,n=1)=>sel&&sel.addr===addr&&idx>=sel.idx&&idx<sel.idx+sel.n;
 function render(){
-  let h='<div class="top">';
+  let h='<div class="regions" aria-hidden="true"><span class="r-stock">Stock</span><span class="r-waste">Waste</span><span class="r-found">Foundations · A to K by suit</span></div><div class="top">';
   h+=`<div class="pile slot stockc" data-pile="s" data-label="${g.stock.length?'':'↻'}" aria-label="Stock, ${g.stock.length} cards">${g.stock.length?`<div class="card down" style="top:0"><span class="count">${g.stock.length}</span></div>`:''}</div>`;
   h+='<div class="pile waste" data-pile="w">';
   const w=g.waste,start=Math.max(0,w.length-DRAW);
@@ -461,7 +466,7 @@ function render(){
     if(f.length)h+=cardHTML(f[f.length-1],'top:0',isSel('f'+s,f.length-1)?'sel':'',f.length-1);
     h+='</div>';
   }
-  h+='</div><div class="tab">';
+  h+='</div><div class="regions tabl" aria-hidden="true"><span class="r-tab">Tableau · build down, alternating colors</span></div><div class="tab">';
   g.tab.forEach((p,i)=>{
     let y=0;const addr='t'+i;let inner='';
     p.forEach((x,j)=>{
