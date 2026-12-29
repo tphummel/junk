@@ -373,15 +373,25 @@ function recordResult(S0=S,g0=g){
   const S=S0,g=g0;
   if(!S.e)return;
   const end=S.e[1],result=end==='win'?'won':'lost';
-  const id=`d-${S.d}-${dealOf()}-${S.s}`;
+  const deal=dealNumber(S.d); // from this game's own date: an earlier day's save is recorded while today's game is the live one
+  const id=`d-${S.d}-${deal}-${S.s}`;
   const h=loadHistory();
   if(h.some(x=>x.id===id))return;
   const at=(S.s==null?Date.now():S.s)+S.e[0];
-  h.push({id,mode:'daily',official:true,date:S.d,deal:dealOf(),result,end,
+  h.push({id,mode:'daily',official:true,date:S.d,deal,result,end,
     at:new Date(at).toISOString(),offset:-new Date(at).getTimezoneOffset(),deviceId:DEVICE.id,
     startedAt:S.s==null?null:iso(S.s),durationMs:S.e[0],moves:g.log.length,foundation:foundCount(g),
     autoMoves:logAutoCount(S.m),usedAuto:logAutoCount(S.m)>0,log:S.m});
   saveHistory(h);
+}
+// An earlier build recorded a finished game a second time under the next day's deal number. Drop the copy
+// (same start time, date and moves, but a deal that is not that date's) and keep the original.
+function repairHistory(){
+  const h=loadHistory();
+  const bad=x=>x.mode==='daily'&&validDate(x.date)&&x.deal!==dealNumber(x.date)&&x.startedAt&&
+    h.some(y=>y!==x&&y.mode==='daily'&&y.date===x.date&&y.startedAt===x.startedAt&&y.deal===dealNumber(y.date));
+  const keep=h.filter(x=>!bad(x));
+  if(keep.length!==h.length)saveHistory(keep);
 }
 const dailyPlayed=()=>loadHistory().some(x=>x.mode==='daily'&&x.date===pacificDate());
 function save(){
@@ -1085,10 +1095,11 @@ function importHistory(data){
     ids.add(e.id);h.push(e);added++;
   }
   if(items.length&&!recognised)throw new Error('format');
-  if(added)saveHistory(h);
+  if(added){saveHistory(h);repairHistory()}
   return {added,skipped};
 }
 $('statsBtn').addEventListener('click',()=>{const p=$('statsPanel');if(p.hidden){renderStats();p.hidden=false}else p.hidden=true});
+repairHistory();
 if(stalePrev){recordResult(stalePrev.S,stalePrev.g);stalePrev=null}
 recordResult(); // backfill a game that finished before history existed
 renderBackup();
