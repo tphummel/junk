@@ -121,6 +121,16 @@ test("the episode list: 236 episodes, in order, with neighbors", () => {
   assert.equal(neighbors(EPISODES.at(-1).id).next, null);
 });
 
+test("episodes are in air order, numbered in sequence from 1", () => {
+  EPISODES.forEach((e, i) => {
+    assert.equal(e.seq, i + 1);
+    if (i) assert.ok(EPISODES[i - 1].aired <= e.aired, `${e.id} airs on or after ${EPISODES[i - 1].id}`);
+  });
+  assert.equal(EPISODES[0].seq, 1);
+  assert.equal(BY_ID.get("s10e18").seq, 236);
+  assert.equal(BY_ID.get("s02e01").seq, 25);
+});
+
 test("dates: shown as written, and the day a record happened where the person was", () => {
   assert.match(formatDay("1994-09-22"), /1994/);
   assert.match(formatDay("1994-09-22"), /22/);

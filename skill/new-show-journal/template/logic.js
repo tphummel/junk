@@ -13,8 +13,8 @@ export const TAGS_PER_EPISODE = 30;
 export const RATING_MAX = 10;
 
 /**
- * A reference episode, from data.js. `season` is added here.
- * @typedef {{ id: string, number: number, title: string, aired: string, minutes: number | null, synopsis: string, guests: [string, string][], season: number }} Episode
+ * A reference episode, from data.js. `season` and `seq` (place in air order, from 1) are added here.
+ * @typedef {{ id: string, number: number, title: string, aired: string, minutes: number | null, synopsis: string, guests: [string, string][], season: number, seq: number }} Episode
  * The journal has three kinds of record, all keyed by `id` and merged by `updatedAt` (ADR 0005). `at` is when it happened (epoch
  * ms), `offset` the UTC offset in minutes there (east positive). Viewings and notes are removed by setting `deleted`, so an
  * import of an older backup cannot bring them back.
@@ -25,8 +25,11 @@ export const RATING_MAX = 10;
  * @typedef {{ meta: Meta | null, rating: number | null, tags: string[], viewings: Viewing[], notes: Note[] }} Entry  what the journal holds for one episode, deleted records left out
  */
 
-/** @type {Episode[]} every episode in air order */
-export const EPISODES = SHOW.seasons.flatMap((s) => s.episodes.map((e) => ({ ...e, season: s.number })));
+/** @type {Episode[]} every episode in air order: by air date, then season, then episode number */
+export const EPISODES = SHOW.seasons
+  .flatMap((s) => s.episodes.map((e) => ({ ...e, season: s.number, seq: 0 })))
+  .sort((a, b) => a.aired.localeCompare(b.aired) || a.season - b.season || a.number - b.number)
+  .map((e, i) => ({ ...e, seq: i + 1 }));
 /** @type {Map<string, Episode>} */
 export const BY_ID = new Map(EPISODES.map((e) => [e.id, e]));
 export const SEASONS = SHOW.seasons;

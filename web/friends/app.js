@@ -61,7 +61,7 @@ function episodeList(eps, o = {}) {
   return `<ul class="episodes">${eps
     .map((e) => {
       const en = /** @type {import("./logic.js").Entry} */ (state.ix.get(e.id));
-      return `<li>${epLink(e, o.code)}<span class="muted"> ${esc(formatDay(e.aired))}</span> ${marks(en)}</li>`;
+      return `<li>${o.code ? "" : `<span class="code">${e.number}</span> `}${epLink(e, o.code)}<span class="muted"> ${esc(formatDay(e.aired))}</span> ${marks(en)}</li>`;
     })
     .join("")}</ul>`;
 }
@@ -136,7 +136,7 @@ function episodeView(id) {
   return `
     <p class="crumbs">${link("", "Seasons")} / ${link(`season/${e.season}`, `Season ${e.season}`)}</p>
     <h2>${esc(e.title)}</h2>
-    <p class="muted">${code(e)}, aired ${esc(formatDay(e.aired))}${e.minutes ? `, ${e.minutes} minutes` : ""}</p>
+    <p class="muted">${code(e)}, episode ${e.seq} of ${EPISODES.length}, aired ${esc(formatDay(e.aired))}${e.minutes ? `, ${e.minutes} minutes` : ""}</p>
     <p>${esc(e.synopsis)}</p>
     <h3>Main cast</h3>
     <ul class="plain cast">${SHOW.cast.map((c) => `<li>${castLine(c)}</li>`).join("")}</ul>
