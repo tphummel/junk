@@ -1,1 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text x="50" y="50" font-size="85" text-anchor="middle" dominant-baseline="central">🖼️</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" fill="#7B67A8"/>
+  <defs>
+    <g id="half">
+      <path fill="#FBB826" d="M50 11C61 11 70 13 76 17C85 23 87 36 83 47C80 56 86 64 82 73C78 81 66 89 50 89Z"/>
+      <g fill="#FBB826"><circle cx="74" cy="21" r="9.500"/><circle cx="79" cy="79" r="9.500"/></g>
+      <path fill="none" stroke="#F2F25C" stroke-width="1.600" stroke-linecap="round" d="M50 17C60 17 67 18.500 72 22M80 30C82 38 80 46 78 52C76 60 80 66 77 73M50 83C60 83 68 80 73 76"/>
+      <g fill="none" stroke="#F2F25C" stroke-width="1.600" stroke-linecap="round">
+        <path d="M74 14.500A6.500 6.500 0 1 1 67.500 21A4.600 4.600 0 1 1 72.100 25.600A2.700 2.700 0 1 1 74.800 22.900"/>
+        <path d="M79 72.500A6.500 6.500 0 1 1 72.500 79A4.600 4.600 0 1 1 77.100 83.600A2.700 2.700 0 1 1 79.800 80.900"/>
+      </g>
+    </g>
+  </defs>
+  <g transform="translate(50 50) scale(.92) translate(-50 -50)">
+    <use href="#half"/>
+    <use href="#half" transform="translate(100 0) scale(-1 1)"/>
+    <rect x="31.500" y="27.500" width="37" height="45" fill="#7B67A8" stroke="#F2F25C" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="50" cy="50" r="3.400" fill="#595959" stroke="#E4E27A" stroke-width=".9"/>
+    <circle cx="50" cy="50" r="1.500" fill="#D6D6D6"/>
+    <circle cx="50" cy="50" r=".6" fill="#222"/>
+  </g>
+</svg>

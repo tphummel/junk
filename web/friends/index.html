@@ -29,7 +29,8 @@
     * { box-sizing: border-box; }
     body { margin: 0 auto; max-width: 44rem; padding: .5rem 1rem 4rem; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
     h1 { font-size: 1.6rem; margin: 1rem 0 .4rem; }
-    h1 a { text-decoration: none; }
+    h1 a { text-decoration: none; display: inline-flex; align-items: center; gap: .5rem; }
+    h1 img { border-radius: 6px; }
     h2 { font-size: 1.25rem; margin: 1.6rem 0 .4rem; color: var(--primary); }
     h3 { font-size: 1rem; margin: 1.2rem 0 .3rem; }
     h2.journal { border-top: 2px solid var(--primary); padding-top: 1rem; margin-top: 2rem; }
@@ -79,7 +80,7 @@
   <link rel="manifest" href="/friends/manifest.webmanifest">
 </head>
 <body>
-  <h1><a href="#/">🖼️ Friends</a></h1>
+  <h1><a href="#/"><img src="/friends/icon.svg" alt="" width="32" height="32"> Friends</a></h1>
   <nav aria-label="Sections">
     <a href="#/" data-nav="seasons">Seasons</a>
     <a href="#/journal" data-nav="journal">Journal</a>
@@ -99,7 +100,7 @@
   <input id="import-file" type="file" accept=".json,application/json" hidden>
 
   <footer class="muted">Episode details from <a href="https://www.tvmaze.com/shows/431/friends">TVmaze</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</footer>
-  <small id="version" class="muted">2026-12-30T06:33:10Z</small>
+  <small id="version" class="muted">2026-12-30T06:36:00Z</small>
   <script type="module" src="/friends/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
