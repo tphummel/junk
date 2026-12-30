@@ -27,8 +27,15 @@ body{margin:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(sa
 header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:center;padding:10px 16px}
 header h1{font-size:18px;margin:0}
 .stats{display:flex;gap:14px;font-variant-numeric:tabular-nums}
-.stats b{font-weight:600}
-.live{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;font-size:13px;opacity:.9;font-variant-numeric:tabular-nums}
+.stats b{font-weight:600;display:inline-block;min-width:3ch}
+.stats #time{min-width:5ch}
+.stats #date{min-width:10ch}
+.live{flex-basis:100%;display:flex;flex-wrap:wrap;gap:2px 8px;justify-content:center;font-size:13px;opacity:.9;font-variant-numeric:tabular-nums}
+/* Every stat always shows in a fixed-width cell, so the wrap points (and the header's height) never change as numbers grow. */
+.live>span{flex:0 0 auto;line-height:17px;width:8em;text-align:center;white-space:nowrap}
+.live>span.w{width:10.5em}.live>span.ww{width:12em}
+.live>#pace{flex:1 0 100%;width:auto;white-space:normal;line-height:17px;min-height:17px}
+@media(max-width:600px){.live>#pace{min-height:34px}}
 .live b{font-weight:600}
 .board.paused{filter:blur(10px);opacity:.5;pointer-events:none}
 button{font:inherit;border:0;border-radius:6px;padding:6px 12px;background:#fff;color:var(--ink);cursor:pointer}
@@ -518,19 +525,19 @@ function liveStats(){
 }
 function renderLive(){
   const t=liveStats();
-  const item=(l,v,tip)=>`<span${tip?` title="${tip}"`:''}>${l} <b>${v}</b></span>`;
+  const item=(l,v,tip,cls)=>`<span${cls?` class="${cls}"`:''}${tip?` title="${tip}"`:''}>${l} <b>${v}</b></span>`;
   const eff=solitaireEfficiency(g.log,elapsed());
   $('live').innerHTML=[
     item('Foundation',`${t.fc}/52`),
-    item('Suits',t.suits.map((n,i)=>`${SUITS[i]}${n}`).join(' ')),
+    item('Suits',t.suits.map((n,i)=>`${SUITS[i]}${n}`).join(' '),'','w'),
     item('Face-down',t.down),
     item('Empty cols',t.empty),
     item('Stock',t.stock),item('Waste',t.waste),
     item('Draws',t.draws),item('Recycles',t.recycles),
     item('Wasted draws',eff.wastedDraws,'Draws in a repeat trip through the stock where no waste card was played'),
     item('To foundation',t.toFound),
-    t.fromFound?item('Back from foundation',t.fromFound):'',
-    t.auto?item('Auto moves',t.auto):'',
+    item('Back from foundation',t.fromFound,'','ww'),
+    item('Auto moves',t.auto),
     '<span id="pace"></span>'
   ].join('');
   tick();
