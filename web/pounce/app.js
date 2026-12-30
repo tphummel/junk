@@ -688,7 +688,7 @@ function backupBanner() {
 }
 
 function backupJson() {
-  return JSON.stringify({ app: 'pounce', schema: SCHEMA, exportedAt: new Date().toISOString(), device: deviceInfo(device), settings: {}, players: db.players, sessions: db.sessions }, null, 2);
+  return JSON.stringify({ app: 'pounce', schema: SCHEMA, exportedAt: new Date().toISOString(), device: deviceInfo(device), settings: {}, players: db.players, sessions: db.sessions });
 }
 
 async function exportData() {

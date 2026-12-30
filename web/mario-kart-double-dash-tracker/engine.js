@@ -238,7 +238,7 @@
     return JSON.stringify({
       app: 'mario-kart-double-dash-tracker', schema: SCHEMA,
       exported: (now || new Date()).toISOString(), sessions,
-    }, null, 2);
+    });
   }
 
   // Parse an export file. Returns validated sessions or throws.

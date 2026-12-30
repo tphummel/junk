@@ -385,7 +385,7 @@ $("#new-folder").addEventListener("click", () => {
 
 $("#export").addEventListener("click", () => {
   flush();
-  const blob = new Blob([JSON.stringify(exportConfig(config), null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify(exportConfig(config))], { type: "application/json" });
   const a = h("a", { href: URL.createObjectURL(blob), download: `http-rocket-${new Date().toISOString().slice(0, 10)}.json` });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

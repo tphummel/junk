@@ -370,7 +370,7 @@ async function exportBackup() {
   const now = new Date();
   const text = JSON.stringify({
     app: APP, schema: SCHEMA, exportedAt: now.toISOString(), device: deviceInfo(device), settings: {}, log,
-  }, null, 2);
+  });
   const result = await saveBackupFile(deviceBackupName(APP, now.toISOString().slice(0, 10), device), text);
   if (result !== "cancelled") {
     write("lastBackupAt", now.toISOString());

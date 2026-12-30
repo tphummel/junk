@@ -170,7 +170,7 @@ const notice = (text) => ($("backup-notice").textContent = text);
 async function exportBackup(share = true) {
   const now = new Date();
   const file = { app: APP, schema: SCHEMA, exportedAt: now.toISOString(), device: deviceInfo(device), settings: {}, runs: state.runs };
-  const result = await saveBackupFile(deviceBackupName(APP, now.toISOString().slice(0, 10), device), JSON.stringify(file, null, 2), { share });
+  const result = await saveBackupFile(deviceBackupName(APP, now.toISOString().slice(0, 10), device), JSON.stringify(file), { share });
   state.shareClosed = result === "cancelled";
   if (result === "cancelled") notice("The share sheet closed. Some phones report that even after the file was saved. If you saved it, tap I saved it; otherwise use Download backup.");
   else {

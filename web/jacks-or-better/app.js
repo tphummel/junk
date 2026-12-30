@@ -889,7 +889,7 @@ addEventListener('pageshow', (e) => { if (e.persisted) endStaleSession(); });
 function backupFile() {
   const stamp = new Date().toISOString().slice(0, 10);
   const data = { app: APP, schema: SCHEMA, exportedAt: new Date().toISOString(), settings: { bet }, sessions, hands, buyins: buyIns };
-  return new File([JSON.stringify(data, null, 2)], `${NAME}-backup-${stamp}.json`, { type: 'application/json' });
+  return new File([JSON.stringify(data)], `${NAME}-backup-${stamp}.json`, { type: 'application/json' });
 }
 function download(file) {
   const url = URL.createObjectURL(file);

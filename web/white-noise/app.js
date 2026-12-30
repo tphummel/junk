@@ -355,7 +355,7 @@ function markBackup() {
 
 async function exportFile(share) {
   saveSession();
-  const json = JSON.stringify(buildBackup(settings, [...sessions.values()]), null, 2);
+  const json = JSON.stringify(buildBackup(settings, [...sessions.values()]));
   const name = backupName();
   if (share) {
     try {

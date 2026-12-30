@@ -656,7 +656,7 @@ function renderData() {
 
 /** Download a JSON backup and record today as the last backup day. */
 function exportBackup() {
-  const blob = new Blob([JSON.stringify(buildExport(state.events, state.settings), null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify(buildExport(state.events, state.settings))], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `toothup-${dayKey(Date.now())}.json`;

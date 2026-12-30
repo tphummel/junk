@@ -383,7 +383,7 @@ async function drive() {
 }
 
 async function exportBackup() {
-  const text = JSON.stringify(buildBackup(games, { name: settings.name }, now(), device), null, 2);
+  const text = JSON.stringify(buildBackup(games, { name: settings.name }, now(), device));
   const name = backupFileName(now(), device);
   const how = await saveBackupFile(name, text);
   if (how === "cancelled") return;

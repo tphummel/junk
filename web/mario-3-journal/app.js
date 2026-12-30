@@ -373,7 +373,7 @@ function buildBackup() {
 }
 async function exportBackup() {
   const now = new Date();
-  const result = await saveBackupFile(deviceBackupName(APP, now.toISOString().slice(0, 10), device), JSON.stringify(buildBackup(), null, 2));
+  const result = await saveBackupFile(deviceBackupName(APP, now.toISOString().slice(0, 10), device), JSON.stringify(buildBackup()));
   if (result !== "cancelled") { lsSet("lastBackupAt", now.toISOString()); flash(""); }
   renderBackup();
 }

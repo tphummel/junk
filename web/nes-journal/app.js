@@ -110,7 +110,7 @@ function download(text, name) {
 }
 
 async function exportBackup() {
-  const text = JSON.stringify(buildBackup(state.entries, { start: state.start }, Date.now()), null, 2);
+  const text = JSON.stringify(buildBackup(state.entries, { start: state.start }, Date.now()));
   const name = backupFileName(Date.now());
   try {
     const file = new File([text], name, { type: "application/json" });

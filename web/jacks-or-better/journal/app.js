@@ -527,7 +527,7 @@ $('save').addEventListener('click', () => {
 
 function backupFile() {
   const stamp = new Date().toISOString().slice(0, 10);
-  return new File([JSON.stringify(toBackup(sessions, entries, Date.now(), photos), null, 2)], `${NAME}-backup-${stamp}.json`, { type: 'application/json' });
+  return new File([JSON.stringify(toBackup(sessions, entries, Date.now(), photos))], `${NAME}-backup-${stamp}.json`, { type: 'application/json' });
 }
 function download(file) {
   const url = URL.createObjectURL(file);

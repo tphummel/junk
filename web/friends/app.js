@@ -497,7 +497,7 @@ const ACTIONS = {
   export: async () => {
     const now = Date.now();
     const name = deviceBackupName(APP, new Date(now).toISOString().slice(0, 10), device);
-    const result = await saveBackupFile(name, JSON.stringify(buildBackup(state.journal, device, now, state.settings), null, 2));
+    const result = await saveBackupFile(name, JSON.stringify(buildBackup(state.journal, device, now, state.settings)));
     if (result === "cancelled") return;
     lsSet("lastBackupAt", new Date().toISOString());
     state.notice = result === "shared" ? "Shared." : `Saved ${name}.`;

@@ -35,6 +35,7 @@ One JSON file, `<name>-backup-YYYY-MM-DD-<device>.json` (see "Device"):
 - `app`, `schema`, `exportedAt`, `device` and `settings` are fixed. The page's own data sits beside them under top-level keys it documents.
 - `schema` is an integer bumped when the shape changes. Keep a function that upgrades older schemas so old backups always import.
 - Times are ISO 8601 UTC strings (`exportedAt`, `lastBackupAt`); record times follow "Records" below. No page-specific binary formats.
+- Write full-data exports as compact JSON: `JSON.stringify(data)`, no `null, 2`. Only a single-item export (one game, round, card) may be indented.
 - Export is a button that builds a `Blob` and downloads it through `<a download>`. Where `navigator.share` accepts files (phones), offer that too.
 - A CSV export of records is an optional extra; JSON stays the backup of record.
 
