@@ -11,7 +11,7 @@ Decisions: [ADR 0011](../../adr/0011-show-journals.md). A show journal is a webp
 
 ## Is this show a journal?
 
-Only a show the owner says they return to, the few that earn a place of their own. A show watched once belongs in Yamtrack in the homelab. If it is not clear which this is, ask before building anything.
+Only a show the owner says they return to, the few that earn a service of their own. A show watched once belongs in Yamtrack in the homelab. If it is not clear which this is, ask before building anything.
 
 ## What a show gets
 
@@ -20,7 +20,7 @@ Only a show the owner says they return to, the few that earn a place of their ow
 | `data.js` | generated | The show, main cast, seasons and regular episodes from TVmaze. Never edited by hand. |
 | `app.js`, `logic.js`, `storage.js`, `sw.js` | shared | Identical in every show; copied from [`template/`](template/). Never edited in a show. |
 | `browser-data.js` | shared | Copied from `skill/browser-data/` (listed in its `COPIES`). |
-| `index.html`, `manifest.webmanifest`, icons | the show's | Made once from [`template/`](template/); edited in place after. |
+| `index.html`, `manifest.webmanifest`, icons | the show's | Made once from [`template/`](template/); edited in service after. |
 
 ## Start a show
 
@@ -74,14 +74,18 @@ export default {
 
 ## Backup file shape
 
-`{ app, schema: 1, exportedAt, device, settings: {}, episodes, viewings, notes }`. `episodes` holds one record per episode that has a rating or tags (`id` is the episode id). Viewings and notes have their own `id`, `episode`, `at`, `offset`, `updatedAt`, `deviceId` and, once removed, `deleted: true`. Everything merges by `id`, the later `updatedAt` wins.
+`{ app, schema: 1, exportedAt, device, settings, episodes, viewings, notes }`. `settings` is `{ services?: string[], defaultService?: string }`, left out when empty; they live in `localStorage` as `<app>:services` and `<app>:defaultService`. `episodes` holds one record per episode that has a rating or tags (`id` is the episode id). Viewings and notes have their own `id`, `episode`, `at`, `offset`, `updatedAt`, `deviceId` and, once removed, `deleted: true`; a viewing may also have a `service`. Everything merges by `id`, the later `updatedAt` wins.
+
+## Navigation
+
+Browse, Journal, Search and Settings, in that order. Browse is the seasons and episodes; Settings holds backup and the device name. Search holds every way of finding episodes: its filters live in the address (`#/search?tag=holiday&sort=best`), and tag chips, guest names and services link to it. The old `#/rankings`, `#/tags`, `#/tag/<tag>` and `#/service/<service>` addresses still open Search with the matching filters. Journal shows the list or the calendar of viewings. A new way to find or filter episodes is a new filter in `findEpisodes` (`logic.js`), not a new nav item.
 
 ## Interface rules for these pages
 
 - The look is the page's own palette and plain structure ([ADR 0004](../../adr/0004-interface.md)): headings, rules and space, no cards.
 - Emoji carry meaning and keep it: ✅ watched, ⭐ rated, 📝 has notes, each with words for screen readers. The show's emoji is the page icon and appears once in the header.
 - The footer credits TVmaze and its licence (required by CC BY-SA 4.0). It is the only mention of where content came from.
-- No location is recorded; the Backup view says so.
+- No location is recorded; the Settings view says so.
 - Wording is about the show and the person's journal, never about how the page was built.
 
 ## Offline
@@ -93,4 +97,5 @@ The shared `sw.js` saves every file listed in its `PRECACHE` on the first visit 
 - Only regular, numbered episodes are kept. Specials and a season zero are left out until a show needs them.
 - The main cast shown on an episode is the show's cast, not checked per episode.
 - Ratings are 1 to 10 per episode. A rank is the rating's order; there is no manual drag-to-order.
-- A viewing is a date. Who watched with you goes in a note or a tag.
+- A viewing is a date and an optional service. Who watched with you goes in a note or a tag.
+- A service can be removed only while no viewing uses it. Services that differ only in capital letters are one service.

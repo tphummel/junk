@@ -9,8 +9,9 @@ import { SHARED, SHOWS, syncCopies } from "../skill/new-show-journal/scripts/syn
 
 const logic = await import("../web/friends/logic.js");
 const {
-  BY_ID, EPISODES, SEASONS, activity, buildBackup, changeMeta, cleanTag, code, dayOf, describe, formatDay, hasData, index, makeNote, makeViewing,
-  mergeJournals, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeViewing, parseBackup, parseTags, pickRandom, ranking, removed, search, stats, tagList, today, withTag,
+  BY_ID, EPISODES, SEASONS, activity, buildBackup, changeMeta, cleanMonth, cleanService, cleanServices, cleanTag, code, dayOf, describe, formatDay, formatMonth, hasData, index, makeNote, makeViewing,
+  mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeSettings, normalizeViewing, parseBackup, parseFilters, parseTags, pickRandom, serviceCounts, serviceList, recurringGuests, removed, shiftMonth, stats, tagList, today, viewingsAt, viewingsByDay, withService,
+  emptyFilters, filtersQuery, findEpisodes, guestNamed, hasFilters,
 } = logic;
 
 const DEVICE = { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "" };
@@ -212,6 +213,95 @@ test("random: any episode, or only those with no viewing", () => {
   assert.ok(pickRandom(index(all), false));
 });
 
+test("calendar: months, shifting and the grid", () => {
+  assert.equal(cleanMonth("2026-12"), "2026-12");
+  for (const bad of ["2026-13", "2026-00", "26-12", "2026-1", "", null, 5]) assert.equal(cleanMonth(bad), null);
+  assert.equal(shiftMonth("2026-12", 1), "2027-01");
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+  assert.equal(shiftMonth("2026-03", 0), "2026-03");
+  assert.match(formatMonth("2026-12"), /2026/);
+
+  const empty7 = monthGrid(new Map(), "2026-02"); // February 2026 starts on a Sunday and has 28 days
+  assert.equal(empty7.weeks.length, 4);
+  assert.equal(empty7.weeks[0][0].date, 1);
+  assert.deepEqual([empty7.days, empty7.viewings], [0, 0]);
+  const dec = monthGrid(new Map(), "2026-12"); // starts on a Tuesday, 31 days
+  assert.deepEqual(dec.weeks[0].map((c) => c && c.date), [null, null, 1, 2, 3, 4, 5]);
+  assert.equal(dec.weeks.every((w) => w.length === 7), true);
+  assert.equal(dec.weeks.flat().filter(Boolean).length, 31);
+  assert.equal(monthGrid(new Map(), "2024-02").weeks.flat().filter(Boolean).length, 29, "leap year");
+});
+
+test("calendar: viewings are counted on the day they happened", () => {
+  const a = makeViewing("s01e01", "2026-12-05", NOW, DEV);
+  const b = makeViewing("s01e02", "2026-12-05", NOW, DEV);
+  const c = makeViewing("s01e01", "2026-12-05", NOW, DEV); // the same episode again, same day
+  const d = makeViewing("s01e03", "2026-11-30", NOW, DEV);
+  const e = makeViewing("s01e04", "2026-12-06", NOW, DEV);
+  const j = { ...empty(), viewings: [a, b, c, d, removed(e, NOW + 1)] };
+  const byDay = viewingsByDay(index(j));
+  assert.equal(byDay.get("2026-12-05").length, 3);
+  assert.equal(byDay.get("2026-11-30").length, 1);
+  assert.equal(byDay.has("2026-12-06"), false, "a removed viewing does not count");
+  const dec = monthGrid(byDay, "2026-12");
+  assert.equal(dec.weeks.flat().find((x) => x && x.date === 5).count, 3);
+  assert.equal(dec.weeks.flat().find((x) => x && x.date === 6).count, 0);
+  assert.deepEqual([dec.days, dec.viewings], [1, 3]);
+  assert.deepEqual([monthGrid(byDay, "2026-11").days, monthGrid(byDay, "2026-11").viewings], [1, 1]);
+});
+
+test("services: cleaned, and the same service whatever the capital letters", () => {
+  assert.equal(cleanService("  Living   room \n"), "Living room");
+  assert.equal(cleanService("x".repeat(80)).length, 40);
+  assert.equal(cleanService(5), "");
+  assert.deepEqual(cleanServices(["Living room", "living ROOM", "", "Bed", 7]), ["Living room", "Bed"]);
+  assert.deepEqual(normalizeSettings({ services: ["Bed"], defaultService: "bed" }), { services: ["Bed"], defaultService: "Bed" }, "the default takes the saved spelling");
+  assert.deepEqual(normalizeSettings({ defaultService: "Plane" }), { services: ["Plane"], defaultService: "Plane" }, "the default is always a service");
+  assert.deepEqual(normalizeSettings(null), { services: [], defaultService: "" });
+  assert.deepEqual(mergeSettings({ services: ["Bed"], defaultService: "" }, { services: ["Den", "bed"], defaultService: "Den" }), { services: ["Bed", "Den"], defaultService: "Den" });
+  assert.equal(mergeSettings({ services: ["Bed"], defaultService: "Bed" }, { services: ["Den"], defaultService: "Den" }).defaultService, "Bed", "this device's default stays");
+});
+
+test("services: a viewing keeps where it happened, and it can change", () => {
+  const v = makeViewing("s01e01", "2020-01-01", NOW, DEV, " Living room ");
+  assert.equal(v.service, "Living room");
+  assert.equal("service" in makeViewing("s01e01", null, NOW, DEV), false);
+  assert.equal("service" in makeViewing("s01e01", null, NOW, DEV, "   "), false);
+  assert.equal(normalizeViewing({ id: "v", episode: "s01e01", at: 5, service: " Den " }).service, "Den");
+  assert.equal("service" in normalizeViewing({ id: "v", episode: "s01e01", at: 5, service: 9 }), false);
+  const moved = withService(v, "Bed", NOW + 5);
+  assert.deepEqual([moved.service, moved.updatedAt, moved.id], ["Bed", NOW + 5, v.id]);
+  assert.equal("service" in withService(v, "", NOW + 6), false);
+});
+
+test("services: listed from the saved ones and those in use, counted, and found", () => {
+  const j = empty();
+  j.viewings = [makeViewing("s01e01", "2020-01-01", NOW, DEV, "Living room"), makeViewing("s01e02", "2020-01-02", NOW, DEV, "living room"), makeViewing("s01e03", "2020-01-03", NOW, DEV, "Plane"), makeViewing("s01e04", null, NOW, DEV)];
+  const ix = index(j);
+  assert.deepEqual(serviceList(ix, { services: ["Cabin", "plane"], defaultService: "" }), ["Cabin", "Living room", "plane"]);
+  assert.deepEqual([...serviceCounts(ix)], [["living room", 2], ["plane", 1]]);
+  assert.deepEqual(viewingsAt(ix, "LIVING ROOM").map((v) => v.episode), ["s01e02", "s01e01"], "newest first, whatever the capitals");
+  assert.equal(viewingsAt(ix, "Living room").length, 2);
+  assert.equal(viewingsAt(ix, "Nowhere").length, 0);
+  assert.ok(find(ix, { q: "plane" }).episodes.some((e) => e.id === "s01e03"), "search finds a service");
+  assert.deepEqual(find(ix, { service: "PLANE" }).episodes.map((e) => e.id), ["s01e03"], "the service filter ignores capitals");
+});
+
+test("backup: services and the default go in settings, and old files without them still import", () => {
+  const j = sample();
+  j.viewings[0] = withService(j.viewings[0], "Den", NOW);
+  const file = buildBackup(j, DEVICE, NOW, { services: ["Den", "Cabin"], defaultService: "Den" });
+  assert.deepEqual(file.settings, { services: ["Den", "Cabin"], defaultService: "Den" });
+  const back = parseBackup(JSON.stringify(file));
+  assert.deepEqual(back.settings, { services: ["Den", "Cabin"], defaultService: "Den" });
+  assert.equal(back.journal.viewings.find((v) => v.id === j.viewings[0].id).service, "Den");
+  const old = parseBackup(JSON.stringify({ app: "friends", schema: 1, settings: {}, episodes: [], viewings: [{ id: "a", episode: "s01e01", at: 5 }], notes: [] }));
+  assert.equal(old.ok, true);
+  assert.deepEqual(old.settings, { services: [], defaultService: "" });
+  assert.equal("service" in old.journal.viewings[0], false);
+  assert.deepEqual(parseBackup(JSON.stringify({ ...file, settings: { services: "x", defaultService: 5 } })).settings, { services: [], defaultService: "" });
+});
+
 test("deleted viewings and notes are hidden", () => {
   const j = sample();
   j.viewings[0] = removed(j.viewings[0], NOW + 1);
@@ -222,29 +312,93 @@ test("deleted viewings and notes are hidden", () => {
   assert.equal(activity(ix).length, 2);
 });
 
-test("ranking: best first, equal ratings share a rank, ties in air order", () => {
-  const r = ranking(index(sample()));
-  assert.deepEqual(r.map((x) => [x.episode.id, x.rating, x.rank]), [["s01e01", 9, 1], ["s01e03", 9, 1], ["s01e04", 7, 3]]);
-  assert.deepEqual(ranking(index(sample()), 2), []);
-});
+/** Filters with only the given fields set. @param {Map<string, any>} ix @param {Partial<ReturnType<typeof emptyFilters>>} f */
+const find = (ix, f) => findEpisodes(ix, { ...emptyFilters(), ...f });
+const ids = (r) => r.episodes.map((e) => e.id);
 
-test("tags: counted, most used first, and found by tag", () => {
+test("search: no filter lists every episode in air order", () => {
   const ix = index(sample());
-  assert.deepEqual(tagList(ix).map((t) => [t.tag, t.episodes.length]), [["classic", 2], ["pilot", 1]]);
-  assert.deepEqual(withTag(ix, "classic").map((e) => e.id), ["s01e01", "s01e04"]);
+  assert.equal(hasFilters(emptyFilters()), false);
+  assert.equal(find(ix, {}).episodes.length, 236);
+  assert.equal(hasFilters({ ...emptyFilters(), sort: "best" }), false, "the sort alone does not narrow");
 });
 
 test("search: every word must match title, synopsis, cast, code, tags or notes", () => {
   const ix = index(sample());
-  assert.ok(search(ix, "roommate").some((e) => e.id === "s01e01"));
-  assert.ok(search(ix, "ROOMMATE monica").length >= 1);
-  assert.deepEqual(search(ix, "thumb soda").map((e) => e.id), ["s01e03"], "finds the person's own note and the synopsis");
-  assert.ok(search(ix, "s3e5").every((e) => e.id === "s03e05") && search(ix, "s3e5").length === 1);
-  assert.equal(search(ix, "3x05")[0].id, "s03e05");
-  assert.ok(search(ix, "elliott gould").length > 1, "guest cast");
-  assert.deepEqual(search(ix, "pilot").map((e) => e.id).includes("s01e01"), true, "tags");
-  assert.deepEqual(search(ix, "   "), []);
-  assert.deepEqual(search(ix, "zzzqqq"), []);
+  assert.ok(ids(find(ix, { q: "roommate" })).includes("s01e01"));
+  assert.ok(find(ix, { q: "ROOMMATE monica" }).episodes.length >= 1);
+  assert.deepEqual(ids(find(ix, { q: "thumb soda" })), ["s01e03"], "finds the person's own note and the synopsis");
+  assert.deepEqual(ids(find(ix, { q: "s3e5" })), ["s03e05"]);
+  assert.equal(find(ix, { q: "3x05" }).episodes[0].id, "s03e05");
+  assert.ok(find(ix, { q: "elliott gould" }).episodes.length > 1, "guest cast");
+  assert.ok(ids(find(ix, { q: "pilot" })).includes("s01e01"), "tags");
+  assert.deepEqual(ids(find(ix, { q: "zzzqqq" })), []);
+  assert.equal(find(ix, { q: "   " }).episodes.length, 236, "blank words filter nothing");
+});
+
+test("search: filter by season, tag, watched, notes and rating", () => {
+  const ix = index(sample());
+  assert.equal(find(ix, { season: 2 }).episodes.length, 24);
+  assert.deepEqual(ids(find(ix, { tag: "classic" })), ["s01e01", "s01e04"]);
+  assert.deepEqual(ids(find(ix, { tag: "class" })), [], "a tag matches exactly");
+  assert.deepEqual(ids(find(ix, { watched: "yes" })), ["s01e01", "s01e03"]);
+  assert.equal(find(ix, { watched: "no" }).episodes.length, 234);
+  assert.deepEqual(ids(find(ix, { notes: true })), ["s01e03"]);
+  assert.deepEqual(ids(find(ix, { rating: "rated" })), ["s01e01", "s01e03", "s01e04"]);
+  assert.equal(find(ix, { rating: "unrated" }).episodes.length, 233);
+  assert.deepEqual(ids(find(ix, { rating: "8" })), ["s01e01", "s01e03"], "8 or higher");
+  assert.deepEqual(ids(find(ix, { rating: "10" })), []);
+  assert.deepEqual(ids(find(ix, { season: 1, tag: "classic", rating: "8" })), ["s01e01"], "filters combine");
+});
+
+test("search: sort by best rated ranks ties together, and the other sorts", () => {
+  const ix = index(sample());
+  const best = find(ix, { sort: "best" });
+  assert.deepEqual(ids(best).slice(0, 4), ["s01e01", "s01e03", "s01e04", "s01e02"], "equal ratings stay in air order, unrated follow");
+  assert.deepEqual([...best.ranks], [["s01e01", 1], ["s01e03", 1], ["s01e04", 3]]);
+  assert.equal(find(ix, { sort: "air" }).ranks.size, 0);
+  const ranked = find(ix, { sort: "best", rating: "rated", season: 1 });
+  assert.deepEqual(ids(ranked), ["s01e01", "s01e03", "s01e04"]);
+  assert.deepEqual(ids(find(ix, { sort: "most", watched: "yes" })), ["s01e01", "s01e03"], "two viewings before one");
+  assert.deepEqual(ids(find(ix, { sort: "recent", watched: "yes" })), ["s01e01", "s01e03"].sort((a, b) => Math.max(...ix.get(b).viewings.map((v) => v.at)) - Math.max(...ix.get(a).viewings.map((v) => v.at))));
+  const titles = find(ix, { sort: "title", season: 1 }).episodes.map((e) => e.title);
+  assert.deepEqual(titles, [...titles].sort((a, b) => a.localeCompare(b)));
+  assert.deepEqual(ids(find(ix, { sort: "recent" })).slice(0, 2).every((id) => ix.get(id).viewings.length), true, "watched first, unwatched after");
+});
+
+test("guest cast: a name lists every episode the guest is in", () => {
+  const g = guestNamed("elliott gould");
+  assert.equal(g.name, "Elliott Gould");
+  assert.ok(g.episodes.length >= 10);
+  assert.ok(g.characters.includes("Jack Geller"));
+  assert.equal(guestNamed("  Elliott GOULD ").name, "Elliott Gould");
+  assert.equal(guestNamed("Nobody Atall"), null);
+  const ix = index(empty());
+  assert.deepEqual(ids(find(ix, { cast: "Elliott Gould" })), g.episodes.map((e) => e.id));
+  assert.ok(find(ix, { cast: "Jack Geller" }).episodes.length >= 10, "a character name works too");
+  assert.deepEqual(ids(find(ix, { cast: "Elliott Gould", season: 1 })), g.episodes.filter((e) => e.season === 1).map((e) => e.id));
+  const top = recurringGuests(3);
+  assert.ok(top.length > 20 && top.every((x) => x.count >= 3));
+  assert.ok(top.every((x, i) => !i || top[i - 1].count >= x.count), "most episodes first");
+  assert.equal(top[0].count, guestNamed(top[0].name).episodes.length);
+});
+
+test("filters: read from an address and written back without the unset ones", () => {
+  const f = parseFilters(new URLSearchParams("q=jam&season=3&tag=%23Holiday&cast=Paul+Rudd&service=Den&watched=yes&rating=7&notes=1&sort=best"));
+  assert.deepEqual(f, { q: "jam", season: 3, tag: "holiday", cast: "Paul Rudd", service: "Den", watched: "yes", rating: "7", notes: true, sort: "best" });
+  assert.equal(filtersQuery(f), "q=jam&season=3&tag=holiday&cast=Paul+Rudd&service=Den&watched=yes&rating=7&notes=1&sort=best");
+  assert.deepEqual(parseFilters(new URLSearchParams(filtersQuery(f))), f, "round trips");
+  assert.equal(filtersQuery(emptyFilters()), "");
+  assert.deepEqual(parseFilters(new URLSearchParams("season=99&watched=maybe&rating=3&sort=bogus&notes=0")), emptyFilters(), "bad values are ignored");
+  assert.equal(parseFilters(new URLSearchParams("season=abc")).season, null);
+  const form = new FormData();
+  form.set("q", "x"); form.set("sort", "title");
+  assert.deepEqual([parseFilters(form).q, parseFilters(form).sort], ["x", "title"]);
+});
+
+test("tags: counted, most used first", () => {
+  const ix = index(sample());
+  assert.deepEqual(tagList(ix).map((t) => [t.tag, t.episodes.length]), [["classic", 2], ["pilot", 1]]);
 });
 
 test("merge: the newer copy wins, a deletion survives an older backup, and repeating changes nothing", () => {
