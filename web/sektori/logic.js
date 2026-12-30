@@ -23,7 +23,7 @@ export const COUNTS = [
   // travel distance sits here on the sheet; it has a decimal and is handled separately
   { key: "shieldLost", label: "Shield lost" },
   { key: "tokens", label: "Tokens" },
-  { key: "stakes", label: "Stakes" },
+  { key: "strikes", label: "Strikes" },
   { key: "pads", label: "Pads" },
   { key: "letters", label: "Letters collected" },
   { key: "rainbow", label: "Rainbow modes" },
