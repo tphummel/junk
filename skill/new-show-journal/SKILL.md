@@ -76,6 +76,10 @@ export default {
 
 `{ app, schema: 1, exportedAt, device, settings, episodes, viewings, notes }`. `settings` is `{ places?: string[], defaultPlace?: string }`, left out when empty; they live in `localStorage` as `<app>:places` and `<app>:defaultPlace`. `episodes` holds one record per episode that has a rating or tags (`id` is the episode id). Viewings and notes have their own `id`, `episode`, `at`, `offset`, `updatedAt`, `deviceId` and, once removed, `deleted: true`; a viewing may also have a `place`. Everything merges by `id`, the later `updatedAt` wins.
 
+## Navigation
+
+Seasons, Search, Journal and Backup. Search holds every way of finding episodes: its filters live in the address (`#/search?tag=holiday&sort=best`), and tag chips, guest names and places link to it. The old `#/rankings`, `#/tags`, `#/tag/<tag>` and `#/place/<place>` addresses still open Search with the matching filters. Journal shows the list or the calendar of viewings. A new way to find or filter episodes is a new filter in `findEpisodes` (`logic.js`), not a new nav item.
+
 ## Interface rules for these pages
 
 - The look is the page's own palette and plain structure ([ADR 0004](../../adr/0004-interface.md)): headings, rules and space, no cards.

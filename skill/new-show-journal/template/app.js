@@ -3,7 +3,8 @@
 // Reference copy: skill/new-show-journal/template/app.js; never edit a show's copy.
 import {
   APP, BY_ID, EPISODES, NOTE_MAX, RATING_MAX, SEASONS, SHOW, TAGS_PER_EPISODE, activity, buildBackup, changeMeta, cleanMonth, cleanPlace, cleanTag, code, dayOf, describe, formatDay, formatMonth,
-  hasData, index, makeNote, makeViewing, mergeJournals, mergeSettings, monthGrid, neighbors, normalizeSettings, placeCounts, placeKey, placeList, nextUnwatched, parseBackup, parseTags, pickRandom, ranking, removed, search, shiftMonth, stats, tagList, today, viewingsAt, viewingsByDay, withPlace, withTag,
+  emptyFilters, filtersQuery, findEpisodes, guestNamed, hasData, hasFilters, index, makeNote, makeViewing, mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeSettings, parseBackup, parseFilters, parseTags,
+  pickRandom, placeCounts, placeKey, placeList, recurringGuests, removed, shiftMonth, SORTS, stats, tagList, today, viewingsByDay, withPlace,
 } from "./logic.js";
 import { PREFIX, clearJournal, loadJournal, lsGet, lsSet, lsStore, persist, saveRecords } from "./storage.js";
 import { backupAgo, backupDue, backupLastText, backupRemindAfter, deviceBackupName, loadDevice, saveBackupFile, saveDeviceLabel } from "./browser-data.js";
@@ -18,7 +19,6 @@ const state = {
   /** @type {import("./logic.js").Journal} */ journal: { metas: [], viewings: [], notes: [] },
   /** @type {Map<string, import("./logic.js").Entry>} */ ix: index({ metas: [], viewings: [], notes: [] }),
   loaded: false,
-  q: "",
   notice: "",
   /** @type {string | null} the note being edited */ editing: null,
   /** @type {string | null} the day picked on the calendar, YYYY-MM-DD */ calDay: null,
@@ -93,18 +93,27 @@ function marks(en) {
   return out.length ? `<span class="marks">${out.join(" ")}</span>` : "";
 }
 
-/** @param {import("./logic.js").Episode[]} eps @param {{ code?: boolean }} [o] */
+/** An address for the Search view with these filters, ready for an href. @param {Partial<import("./logic.js").Filters>} f */
+const searchHref = (f) => {
+  const q = filtersQuery({ ...emptyFilters(), ...f });
+  return `#/search${q ? `?${esc(q)}` : ""}`;
+};
+
+/** @param {import("./logic.js").Episode[]} eps @param {{ code?: boolean, ranks?: Map<string, number> }} [o] `ranks` puts each rated episode's rank first */
 function episodeList(eps, o = {}) {
   return `<ul class="episodes">${eps
     .map((e) => {
       const en = /** @type {import("./logic.js").Entry} */ (state.ix.get(e.id));
-      return `<li>${o.code ? "" : `<span class="code">${e.number}</span> `}${epLink(e, o.code)}<span class="muted"> ${esc(formatDay(e.aired))}</span> ${marks(en)}</li>`;
+      const lead = o.ranks?.has(e.id) ? `<span class="code">#${o.ranks.get(e.id)}</span> ` : o.code ? "" : `<span class="code">${e.number}</span> `;
+      return `<li>${lead}${epLink(e, o.code)}<span class="muted"> ${esc(formatDay(e.aired))}</span> ${marks(en)}</li>`;
     })
     .join("")}</ul>`;
 }
 
 const seasonRange = (s) => `${formatDay(s.premiere)} to ${formatDay(s.finale)}`;
 const castLine = ([name, character]) => `${esc(name)}${character ? ` <span class="muted">as ${esc(character)}</span>` : ""}`;
+/** A guest, as a link to every episode they are in. */
+const guestLine = ([name, character]) => `<a href="${searchHref({ cast: name })}">${esc(name)}</a>${character ? ` <span class="muted">as ${esc(character)}</span>` : ""}`;
 
 // ---- views ----
 
@@ -162,7 +171,7 @@ function episodeView(id) {
     .join("");
 
   const tags = en.tags.length
-    ? `<ul class="tags">${en.tags.map((t) => `<li><a href="#/tag/${encodeURIComponent(t)}">${esc(t)}</a><button type="button" class="link" data-act="del-tag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">×</button></li>`).join("")}</ul>`
+    ? `<ul class="tags">${en.tags.map((t) => `<li><a href="${searchHref({ tag: t })}">${esc(t)}</a><button type="button" class="link" data-act="del-tag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">×</button></li>`).join("")}</ul>`
     : "";
   const known = tagList(state.ix).map((t) => `<option value="${esc(t.tag)}">`).join("");
 
@@ -181,7 +190,7 @@ function episodeView(id) {
     <p>${esc(e.synopsis)}</p>
     <h3>Main cast</h3>
     <ul class="plain cast">${SHOW.cast.map((c) => `<li>${castLine(c)}</li>`).join("")}</ul>
-    ${e.guests.length ? `<h3>Guest cast</h3><ul class="plain cast">${e.guests.map((g) => `<li>${castLine(g)}</li>`).join("")}</ul>` : ""}
+    ${e.guests.length ? `<h3>Guest cast</h3><ul class="plain cast">${e.guests.map((g) => `<li>${guestLine(g)}</li>`).join("")}</ul>` : ""}
 
     <h2 class="journal">Your journal</h2>
     <h3>Viewings</h3>
@@ -218,22 +227,19 @@ function episodeView(id) {
     <p class="pager">${prev ? `<a href="#/ep/${prev.id}">← ${esc(prev.title)}</a>` : ""} ${next ? `<a href="#/ep/${next.id}">${esc(next.title)} →</a>` : ""}</p>`;
 }
 
-/** @param {number | null} season */
-function rankingsView(season) {
-  const rows = ranking(state.ix, season);
-  const options = [`<option value="">All seasons</option>`, ...SEASONS.map((s) => `<option value="${s.number}"${s.number === season ? " selected" : ""}>Season ${s.number}</option>`)].join("");
-  return `
-    <h2>Rankings</h2>
-    <label for="season-filter">Show</label>
-    <select id="season-filter" data-change="season-filter">${options}</select>
-    ${
-      rows.length
-        ? `<ol class="ranked">${rows.map((r) => `<li value="${r.rank}">${epLink(r.episode, true)} <span class="marks">⭐ ${r.rating}</span></li>`).join("")}</ol>`
-        : `<p class="muted">No rated episodes${season ? ` in season ${season}` : ""}. Rate an episode from its page.</p>`
-    }`;
+/** What the Search view shows under the form: the matching episodes, or the lists to browse from when nothing is chosen. @param {import("./logic.js").Filters} f */
+function resultsHtml(f) {
+  if (!hasFilters(f) && f.sort === "air") return browseHtml();
+  const { episodes, ranks } = findEpisodes(state.ix, f);
+  const guest = f.cast ? guestNamed(f.cast) : null;
+  const who = guest ? `<p><strong>${esc(guest.name)}</strong> is in ${plural(guest.episodes.length, "episode")}${guest.characters.length ? `, as ${esc(guest.characters.join(", "))}` : ""}.</p>` : "";
+  return `${who}<p class="muted">${episodes.length ? `${plural(episodes.length, "episode")}.` : "No episodes match."}${f.sort === "best" && !f.rating ? " Unrated episodes are last." : ""}</p>
+    ${episodeList(episodes.slice(0, 200), { code: true, ranks })}
+    ${episodes.length > 200 ? `<p class="muted">Showing the first 200. Narrow it down with another filter.</p>` : ""}`;
 }
 
-function tagsView() {
+/** Tags, places and recurring guests: the ways in when no filter is set. */
+function browseHtml() {
   const tags = tagList(state.ix);
   const places = placeList(state.ix, state.settings);
   const counts = placeCounts(state.ix);
@@ -241,43 +247,57 @@ function tagsView() {
   const placeRows = places
     .map((p) => {
       const n = counts.get(placeKey(p)) ?? 0;
-      return `<li>${n ? `<a href="#/place/${encodeURIComponent(p)}">${esc(p)}</a>` : esc(p)} <span class="muted">${n ? plural(n, "viewing") : "unused"}</span>${
+      return `<li>${n ? `<a href="${searchHref({ place: p })}">${esc(p)}</a>` : esc(p)} <span class="muted">${n ? plural(n, "viewing") : "unused"}</span>${
         isDefault(p)
           ? ` <strong>Default</strong> <button type="button" class="link" data-act="default-place" data-place="">Clear default</button>`
           : ` <button type="button" class="link" data-act="default-place" data-place="${esc(p)}">Make default</button>`
       }${n ? "" : ` <button type="button" class="link" data-act="remove-place" data-place="${esc(p)}" aria-label="Remove ${esc(p)}">Remove</button>`}</li>`;
     })
     .join("");
+  const guests = recurringGuests(3);
   return `
-    <h2>Tags</h2>
-    ${tags.length ? `<ul class="plain">${tags.map((t) => `<li><a href="#/tag/${encodeURIComponent(t.tag)}">${esc(t.tag)}</a> <span class="muted">${t.episodes.length}</span></li>`).join("")}</ul>` : `<p class="muted">No tags yet. Add one from an episode page.</p>`}
-    <h2>Places</h2>
+    <h3>Tags</h3>
+    ${tags.length ? `<ul class="plain">${tags.map((t) => `<li><a href="${searchHref({ tag: t.tag })}">${esc(t.tag)}</a> <span class="muted">${t.episodes.length}</span></li>`).join("")}</ul>` : `<p class="muted">No tags yet. Add one from an episode page.</p>`}
+    <h3>Places</h3>
     ${places.length ? `<ul class="plain places">${placeRows}</ul>` : `<p class="muted">No places yet. Add one here or when you add a viewing.</p>`}
     <form data-act="add-place" class="row">
       <label for="new-place">Add a place</label>
       <input id="new-place" name="place" maxlength="40" autocomplete="off" placeholder="Living room" required>
       <button type="submit">Add</button>
-    </form>`;
+    </form>
+    <details>
+      <summary>Guests in 3 or more episodes</summary>
+      <ul class="plain cast">${guests.map((g) => `<li><a href="${searchHref({ cast: g.name })}">${esc(g.name)}</a> <span class="muted">${g.count}</span></li>`).join("")}</ul>
+    </details>`;
 }
 
-/** @param {string} place */
-function placeView(place) {
-  const list = viewingsAt(state.ix, place);
-  const name = placeList(state.ix, state.settings).find((p) => placeKey(p) === placeKey(place)) ?? place;
+/** @param {import("./logic.js").Filters} f */
+function searchView(f) {
+  const opt = (value, label, current) => `<option value="${esc(value)}"${String(current) === value ? " selected" : ""}>${esc(label)}</option>`;
+  const places = placeList(state.ix, state.settings);
+  if (f.place && !places.some((p) => placeKey(p) === placeKey(f.place))) places.push(f.place);
   return `
-    <p class="crumbs">${link("tags", "Places")}</p>
-    <h2>${esc(name)}</h2>
-    ${list.length ? `<ul class="plain feed">${list.map((v) => `<li><span class="muted">${esc(formatDay(dayOf(v)))}</span> ${epLink(/** @type {import("./logic.js").Episode} */ (BY_ID.get(v.episode)), true)}</li>`).join("")}</ul>` : `<p class="muted">Nothing watched here yet.</p>`}`;
+    <h2>Search</h2>
+    <form data-filters class="filters" role="search" aria-label="Search episodes">
+      <label class="wide"><span>Words</span><input type="search" name="q" value="${esc(f.q)}" placeholder="Title, synopsis, cast, tags, notes" autocomplete="off"></label>
+      <label><span>Season</span><select name="season"><option value="">Any</option>${SEASONS.map((s) => opt(String(s.number), `Season ${s.number}`, f.season ?? "")).join("")}</select></label>
+      <label><span>Watched</span><select name="watched">${opt("", "Any", f.watched)}${opt("yes", "Watched", f.watched)}${opt("no", "Not watched", f.watched)}</select></label>
+      <label><span>Rating</span><select name="rating">${opt("", "Any", f.rating)}${opt("rated", "Rated", f.rating)}${opt("unrated", "Not rated", f.rating)}${[5, 6, 7, 8, 9, 10].map((n) => opt(String(n), n === 10 ? "10" : `${n} or higher`, f.rating)).join("")}</select></label>
+      <label><span>Place</span><select name="place"><option value="">Any</option>${places.map((p) => opt(p, p, placeKey(f.place) === placeKey(p) ? p : "")).join("")}</select></label>
+      <label><span>Tag</span><input name="tag" list="tag-options" value="${esc(f.tag)}" autocomplete="off"></label>
+      <label><span>Guest cast</span><input name="cast" list="cast-options" value="${esc(f.cast)}" autocomplete="off" placeholder="Name or character"></label>
+      <label><span>Sort</span><select name="sort">${SORTS.map(([k, label]) => opt(k, label, f.sort)).join("")}</select></label>
+      <label class="check"><input type="checkbox" name="notes" value="1"${f.notes ? " checked" : ""}> <span>Has notes</span></label>
+      <datalist id="tag-options">${tagList(state.ix).map((t) => `<option value="${esc(t.tag)}">`).join("")}</datalist>
+      <datalist id="cast-options">${recurringGuests().map((g) => `<option value="${esc(g.name)}">`).join("")}</datalist>
+    </form>
+    <p><a href="#/search">Clear</a></p>
+    <div id="results" aria-live="polite">${resultsHtml(f)}</div>`;
 }
 
-/** @param {string} tag */
-function tagView(tag) {
-  const eps = withTag(state.ix, tag);
-  return `
-    <p class="crumbs">${link("tags", "Tags")}</p>
-    <h2>${esc(tag)}</h2>
-    ${eps.length ? episodeList(eps, { code: true }) : `<p class="muted">No episodes have this tag.</p>`}`;
-}
+/** Journal and Calendar are two views of the same record. @param {"list" | "calendar"} on */
+const journalSwitch = (on) =>
+  `<p class="switch" role="group" aria-label="Journal view"><a href="#/journal"${on === "list" ? ' aria-current="page"' : ""}>List</a> <a href="#/calendar"${on === "calendar" ? ' aria-current="page"' : ""}>Calendar</a></p>`;
 
 function journalView() {
   const items = activity(state.ix);
@@ -290,6 +310,7 @@ function journalView() {
   });
   return `
     <h2>Journal</h2>
+    ${journalSwitch("list")}
     ${rows.length ? `<ul class="plain feed">${rows.join("")}</ul>${items.length > 300 ? `<p class="muted">Showing the newest 300 of ${items.length}.</p>` : ""}` : `<p class="muted">Nothing yet. Add a viewing or a note from an episode page.</p>`}`;
 }
 
@@ -314,7 +335,8 @@ function calendarView(ym) {
     ? `<h3>${esc(formatDay(picked))}</h3>${list.length ? `<ul class="plain">${list.map((v) => `<li>${epLink(/** @type {import("./logic.js").Episode} */ (BY_ID.get(v.episode)), true)}${v.place ? ` <span class="muted">at ${esc(v.place)}</span>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No episodes watched.</p>`}`
     : `<p class="muted">Pick a day to see what you watched.</p>`;
   return `
-    <h2>Calendar</h2>
+    <h2>Journal</h2>
+    ${journalSwitch("calendar")}
     <div class="cal-nav">
       <a href="#/calendar/${shiftMonth(ym, -1)}" aria-label="Previous month">←</a>
       <strong>${esc(formatMonth(ym))}</strong>
@@ -324,16 +346,6 @@ function calendarView(ym) {
     <table class="cal" aria-label="${esc(formatMonth(ym))}"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
     <p class="muted">${grid.days ? `${plural(grid.days, "day")} with episodes, ${plural(grid.viewings, "viewing")}.` : "Nothing watched this month."} Filled days have a viewing; a small number means more than one.</p>
     ${day}`;
-}
-
-/** @param {string} q */
-function searchView(q) {
-  const found = search(state.ix, q);
-  return `
-    <h2>Search</h2>
-    <p class="muted">${plural(found.length, "episode")} match${found.length === 1 ? "es" : ""} “${esc(q.trim())}”.</p>
-    ${episodeList(found.slice(0, 100), { code: true })}
-    ${found.length > 100 ? `<p class="muted">Showing the first 100. Add a word to narrow it down.</p>` : ""}`;
 }
 
 function backupView() {
@@ -369,19 +381,21 @@ const notFound = () => `<h2>Not found</h2><p>${link("", "Back to the seasons")}.
 
 /** @returns {{ title: string, html: string }} */
 function route() {
-  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
+  const [path, query = ""] = location.hash.replace(/^#\/?/, "").split("?");
+  const parts = path.split("/").filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
   const [a, b] = parts;
-  if (state.q.trim()) return { title: "Search", html: searchView(state.q) };
   if (!a) return { title: "Seasons", html: homeView() };
   if (a === "season") return { title: `Season ${b}`, html: seasonView(Number(b)) };
   if (a === "ep") return { title: BY_ID.get(b)?.title ?? "Not found", html: episodeView(b) };
-  if (a === "rankings") return { title: "Rankings", html: rankingsView(b && Number.isInteger(Number(b)) ? Number(b) : null) };
-  if (a === "tags") return { title: "Tags", html: tagsView() };
-  if (a === "place") return { title: b, html: placeView(b) };
-  if (a === "tag") return { title: b, html: tagView(cleanTag(b)) };
+  if (a === "search") return { title: "Search", html: searchView(parseFilters(new URLSearchParams(query))) };
+  // Addresses from before Search took over rankings and tags still work.
+  if (a === "tags") return { title: "Search", html: searchView(emptyFilters()) };
+  if (a === "tag") return { title: "Search", html: searchView({ ...emptyFilters(), tag: cleanTag(b) }) };
+  if (a === "place") return { title: "Search", html: searchView({ ...emptyFilters(), place: cleanPlace(b) }) };
+  if (a === "rankings") return { title: "Search", html: searchView({ ...parseFilters(new URLSearchParams({ season: b ?? "" })), sort: "best", rating: "rated" }) };
   if (a === "calendar") {
     const ym = cleanMonth(b) ?? today(Date.now()).slice(0, 7);
-    return { title: "Calendar", html: calendarView(ym) };
+    return { title: "Journal", html: calendarView(ym) };
   }
   if (a === "journal") return { title: "Journal", html: journalView() };
   if (a === "backup") return { title: "Backup", html: backupView() };
@@ -393,8 +407,8 @@ function render() {
   const r = route();
   $("view").innerHTML = r.html;
   document.title = `${r.title} – ${SHOW.title}`;
-  const first = state.q.trim() ? "" : location.hash.replace(/^#\/?/, "").split("/")[0];
-  const current = { "": "seasons", season: "seasons", ep: "seasons", tag: "tags", place: "tags" }[first] ?? first;
+  const first = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
+  const current = { "": "seasons", season: "seasons", ep: "seasons", tags: "search", tag: "search", place: "search", rankings: "search", calendar: "journal" }[first] ?? first;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.getAttribute("data-nav") === current) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -566,7 +580,6 @@ view.addEventListener("submit", (ev) => {
 view.addEventListener("change", (ev) => {
   const el = /** @type {HTMLSelectElement} */ (ev.target);
   const kind = el.dataset.change;
-  if (kind === "season-filter") location.hash = el.value ? `#/rankings/${el.value}` : "#/rankings";
   if (kind !== "form-place" && kind !== "viewing-place") return;
   act(async () => {
     let value = el.value;
@@ -584,11 +597,17 @@ view.addEventListener("change", (ev) => {
 });
 $("reminder-export").addEventListener("click", () => act(ACTIONS.export));
 $("reminder-later").addEventListener("click", () => act(ACTIONS["reminder-later"]));
-$("search").addEventListener("submit", (ev) => ev.preventDefault());
-$("q").addEventListener("input", (ev) => {
-  state.q = /** @type {HTMLInputElement} */ (ev.target).value;
-  render();
-});
+// Changing a filter updates the address and the results, not the form, so typing is never interrupted.
+const onFilters = (ev) => {
+  const form = /** @type {HTMLElement} */ (ev.target).closest("form[data-filters]");
+  if (!(form instanceof HTMLFormElement)) return;
+  const f = parseFilters(new FormData(form));
+  const q = filtersQuery(f);
+  history.replaceState(null, "", `#/search${q ? `?${q}` : ""}`);
+  $("results").innerHTML = resultsHtml(f);
+};
+view.addEventListener("input", onFilters);
+view.addEventListener("change", onFilters);
 $("import-file").addEventListener("change", (ev) => {
   const input = /** @type {HTMLInputElement} */ (ev.target);
   const file = input.files?.[0];
@@ -602,8 +621,6 @@ document.body.addEventListener("drop", (ev) => {
   if (file) act(() => readImport(file));
 });
 addEventListener("hashchange", () => {
-  state.q = "";
-  /** @type {HTMLInputElement} */ ($("q")).value = "";
   state.notice = "";
   state.editing = null;
   render();

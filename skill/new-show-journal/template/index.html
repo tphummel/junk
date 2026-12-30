@@ -39,7 +39,16 @@
     nav { display: flex; flex-wrap: wrap; gap: .2rem .8rem; padding: .3rem 0; border-bottom: 1px solid var(--support); }
     nav a { text-decoration: none; padding: .35rem 0; }
     nav a[aria-current] { font-weight: 700; text-decoration: underline; text-underline-offset: .3rem; }
-    #search { margin: .7rem 0; }
+    form.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .6rem .8rem; margin: .8rem 0 .4rem; }
+    form.filters label { display: flex; flex-direction: column; gap: .2rem; }
+    form.filters label > span { color: var(--support); font-size: .9rem; }
+    form.filters .wide { grid-column: 1 / -1; }
+    form.filters .check { flex-direction: row; align-items: center; gap: .4rem; }
+    form.filters .check span { color: var(--text); font-size: 1rem; }
+    form.filters input[type="checkbox"] { width: 1.2rem; height: 1.2rem; }
+    summary { cursor: pointer; font-weight: 700; margin: 1.2rem 0 .3rem; }
+    .switch { display: flex; gap: 1rem; margin: .2rem 0 .6rem; }
+    .switch a[aria-current] { font-weight: 700; text-decoration: underline; text-underline-offset: .3rem; }
     input, select, textarea, button { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--support); border-radius: 6px; padding: .4rem .6rem; }
     input[type="search"] { width: 100%; }
     textarea { width: 100%; min-height: 6rem; display: block; }
@@ -95,13 +104,10 @@
   <h1><a href="#/">{{emoji}} {{title}}</a></h1>
   <nav aria-label="Sections">
     <a href="#/" data-nav="seasons">Seasons</a>
+    <a href="#/search" data-nav="search">Search</a>
     <a href="#/journal" data-nav="journal">Journal</a>
-    <a href="#/calendar" data-nav="calendar">Calendar</a>
-    <a href="#/rankings" data-nav="rankings">Rankings</a>
-    <a href="#/tags" data-nav="tags">Tags</a>
     <a href="#/backup" data-nav="backup">Backup</a>
   </nav>
-  <form id="search" role="search"><input id="q" type="search" placeholder="Search episodes, cast, tags and notes" aria-label="Search" autocomplete="off"></form>
 
   <div id="reminder" class="banner" role="alert" hidden>
     <span id="reminder-text"></span>

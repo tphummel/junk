@@ -10,7 +10,8 @@ import { SHARED, SHOWS, syncCopies } from "../skill/new-show-journal/scripts/syn
 const logic = await import("../web/friends/logic.js");
 const {
   BY_ID, EPISODES, SEASONS, activity, buildBackup, changeMeta, cleanMonth, cleanPlace, cleanPlaces, cleanTag, code, dayOf, describe, formatDay, formatMonth, hasData, index, makeNote, makeViewing,
-  mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeSettings, normalizeViewing, parseBackup, parseTags, pickRandom, placeCounts, placeList, ranking, removed, search, shiftMonth, stats, tagList, today, viewingsAt, viewingsByDay, withPlace, withTag,
+  mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeSettings, normalizeViewing, parseBackup, parseFilters, parseTags, pickRandom, placeCounts, placeList, recurringGuests, removed, shiftMonth, stats, tagList, today, viewingsAt, viewingsByDay, withPlace,
+  emptyFilters, filtersQuery, findEpisodes, guestNamed, hasFilters,
 } = logic;
 
 const DEVICE = { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "" };
@@ -282,7 +283,8 @@ test("places: listed from the saved ones and those in use, counted, and found", 
   assert.deepEqual(viewingsAt(ix, "LIVING ROOM").map((v) => v.episode), ["s01e02", "s01e01"], "newest first, whatever the capitals");
   assert.equal(viewingsAt(ix, "Living room").length, 2);
   assert.equal(viewingsAt(ix, "Nowhere").length, 0);
-  assert.ok(search(ix, "plane").some((e) => e.id === "s01e03"), "search finds a place");
+  assert.ok(find(ix, { q: "plane" }).episodes.some((e) => e.id === "s01e03"), "search finds a place");
+  assert.deepEqual(find(ix, { place: "PLANE" }).episodes.map((e) => e.id), ["s01e03"], "the place filter ignores capitals");
 });
 
 test("backup: places and the default go in settings, and old files without them still import", () => {
@@ -310,29 +312,93 @@ test("deleted viewings and notes are hidden", () => {
   assert.equal(activity(ix).length, 2);
 });
 
-test("ranking: best first, equal ratings share a rank, ties in air order", () => {
-  const r = ranking(index(sample()));
-  assert.deepEqual(r.map((x) => [x.episode.id, x.rating, x.rank]), [["s01e01", 9, 1], ["s01e03", 9, 1], ["s01e04", 7, 3]]);
-  assert.deepEqual(ranking(index(sample()), 2), []);
-});
+/** Filters with only the given fields set. @param {Map<string, any>} ix @param {Partial<ReturnType<typeof emptyFilters>>} f */
+const find = (ix, f) => findEpisodes(ix, { ...emptyFilters(), ...f });
+const ids = (r) => r.episodes.map((e) => e.id);
 
-test("tags: counted, most used first, and found by tag", () => {
+test("search: no filter lists every episode in air order", () => {
   const ix = index(sample());
-  assert.deepEqual(tagList(ix).map((t) => [t.tag, t.episodes.length]), [["classic", 2], ["pilot", 1]]);
-  assert.deepEqual(withTag(ix, "classic").map((e) => e.id), ["s01e01", "s01e04"]);
+  assert.equal(hasFilters(emptyFilters()), false);
+  assert.equal(find(ix, {}).episodes.length, 236);
+  assert.equal(hasFilters({ ...emptyFilters(), sort: "best" }), false, "the sort alone does not narrow");
 });
 
 test("search: every word must match title, synopsis, cast, code, tags or notes", () => {
   const ix = index(sample());
-  assert.ok(search(ix, "roommate").some((e) => e.id === "s01e01"));
-  assert.ok(search(ix, "ROOMMATE monica").length >= 1);
-  assert.deepEqual(search(ix, "thumb soda").map((e) => e.id), ["s01e03"], "finds the person's own note and the synopsis");
-  assert.ok(search(ix, "s3e5").every((e) => e.id === "s03e05") && search(ix, "s3e5").length === 1);
-  assert.equal(search(ix, "3x05")[0].id, "s03e05");
-  assert.ok(search(ix, "elliott gould").length > 1, "guest cast");
-  assert.deepEqual(search(ix, "pilot").map((e) => e.id).includes("s01e01"), true, "tags");
-  assert.deepEqual(search(ix, "   "), []);
-  assert.deepEqual(search(ix, "zzzqqq"), []);
+  assert.ok(ids(find(ix, { q: "roommate" })).includes("s01e01"));
+  assert.ok(find(ix, { q: "ROOMMATE monica" }).episodes.length >= 1);
+  assert.deepEqual(ids(find(ix, { q: "thumb soda" })), ["s01e03"], "finds the person's own note and the synopsis");
+  assert.deepEqual(ids(find(ix, { q: "s3e5" })), ["s03e05"]);
+  assert.equal(find(ix, { q: "3x05" }).episodes[0].id, "s03e05");
+  assert.ok(find(ix, { q: "elliott gould" }).episodes.length > 1, "guest cast");
+  assert.ok(ids(find(ix, { q: "pilot" })).includes("s01e01"), "tags");
+  assert.deepEqual(ids(find(ix, { q: "zzzqqq" })), []);
+  assert.equal(find(ix, { q: "   " }).episodes.length, 236, "blank words filter nothing");
+});
+
+test("search: filter by season, tag, watched, notes and rating", () => {
+  const ix = index(sample());
+  assert.equal(find(ix, { season: 2 }).episodes.length, 24);
+  assert.deepEqual(ids(find(ix, { tag: "classic" })), ["s01e01", "s01e04"]);
+  assert.deepEqual(ids(find(ix, { tag: "class" })), [], "a tag matches exactly");
+  assert.deepEqual(ids(find(ix, { watched: "yes" })), ["s01e01", "s01e03"]);
+  assert.equal(find(ix, { watched: "no" }).episodes.length, 234);
+  assert.deepEqual(ids(find(ix, { notes: true })), ["s01e03"]);
+  assert.deepEqual(ids(find(ix, { rating: "rated" })), ["s01e01", "s01e03", "s01e04"]);
+  assert.equal(find(ix, { rating: "unrated" }).episodes.length, 233);
+  assert.deepEqual(ids(find(ix, { rating: "8" })), ["s01e01", "s01e03"], "8 or higher");
+  assert.deepEqual(ids(find(ix, { rating: "10" })), []);
+  assert.deepEqual(ids(find(ix, { season: 1, tag: "classic", rating: "8" })), ["s01e01"], "filters combine");
+});
+
+test("search: sort by best rated ranks ties together, and the other sorts", () => {
+  const ix = index(sample());
+  const best = find(ix, { sort: "best" });
+  assert.deepEqual(ids(best).slice(0, 4), ["s01e01", "s01e03", "s01e04", "s01e02"], "equal ratings stay in air order, unrated follow");
+  assert.deepEqual([...best.ranks], [["s01e01", 1], ["s01e03", 1], ["s01e04", 3]]);
+  assert.equal(find(ix, { sort: "air" }).ranks.size, 0);
+  const ranked = find(ix, { sort: "best", rating: "rated", season: 1 });
+  assert.deepEqual(ids(ranked), ["s01e01", "s01e03", "s01e04"]);
+  assert.deepEqual(ids(find(ix, { sort: "most", watched: "yes" })), ["s01e01", "s01e03"], "two viewings before one");
+  assert.deepEqual(ids(find(ix, { sort: "recent", watched: "yes" })), ["s01e01", "s01e03"].sort((a, b) => Math.max(...ix.get(b).viewings.map((v) => v.at)) - Math.max(...ix.get(a).viewings.map((v) => v.at))));
+  const titles = find(ix, { sort: "title", season: 1 }).episodes.map((e) => e.title);
+  assert.deepEqual(titles, [...titles].sort((a, b) => a.localeCompare(b)));
+  assert.deepEqual(ids(find(ix, { sort: "recent" })).slice(0, 2).every((id) => ix.get(id).viewings.length), true, "watched first, unwatched after");
+});
+
+test("guest cast: a name lists every episode the guest is in", () => {
+  const g = guestNamed("elliott gould");
+  assert.equal(g.name, "Elliott Gould");
+  assert.ok(g.episodes.length >= 10);
+  assert.ok(g.characters.includes("Jack Geller"));
+  assert.equal(guestNamed("  Elliott GOULD ").name, "Elliott Gould");
+  assert.equal(guestNamed("Nobody Atall"), null);
+  const ix = index(empty());
+  assert.deepEqual(ids(find(ix, { cast: "Elliott Gould" })), g.episodes.map((e) => e.id));
+  assert.ok(find(ix, { cast: "Jack Geller" }).episodes.length >= 10, "a character name works too");
+  assert.deepEqual(ids(find(ix, { cast: "Elliott Gould", season: 1 })), g.episodes.filter((e) => e.season === 1).map((e) => e.id));
+  const top = recurringGuests(3);
+  assert.ok(top.length > 20 && top.every((x) => x.count >= 3));
+  assert.ok(top.every((x, i) => !i || top[i - 1].count >= x.count), "most episodes first");
+  assert.equal(top[0].count, guestNamed(top[0].name).episodes.length);
+});
+
+test("filters: read from an address and written back without the unset ones", () => {
+  const f = parseFilters(new URLSearchParams("q=jam&season=3&tag=%23Holiday&cast=Paul+Rudd&place=Den&watched=yes&rating=7&notes=1&sort=best"));
+  assert.deepEqual(f, { q: "jam", season: 3, tag: "holiday", cast: "Paul Rudd", place: "Den", watched: "yes", rating: "7", notes: true, sort: "best" });
+  assert.equal(filtersQuery(f), "q=jam&season=3&tag=holiday&cast=Paul+Rudd&place=Den&watched=yes&rating=7&notes=1&sort=best");
+  assert.deepEqual(parseFilters(new URLSearchParams(filtersQuery(f))), f, "round trips");
+  assert.equal(filtersQuery(emptyFilters()), "");
+  assert.deepEqual(parseFilters(new URLSearchParams("season=99&watched=maybe&rating=3&sort=bogus&notes=0")), emptyFilters(), "bad values are ignored");
+  assert.equal(parseFilters(new URLSearchParams("season=abc")).season, null);
+  const form = new FormData();
+  form.set("q", "x"); form.set("sort", "title");
+  assert.deepEqual([parseFilters(form).q, parseFilters(form).sort], ["x", "title"]);
+});
+
+test("tags: counted, most used first", () => {
+  const ix = index(sample());
+  assert.deepEqual(tagList(ix).map((t) => [t.tag, t.episodes.length]), [["classic", 2], ["pilot", 1]]);
 });
 
 test("merge: the newer copy wins, a deletion survives an older backup, and repeating changes nothing", () => {

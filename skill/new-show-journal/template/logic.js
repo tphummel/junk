@@ -277,16 +277,6 @@ export function pickRandom(ix, unwatchedOnly, random = Math.random) {
   return pool.length ? pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))] : null;
 }
 
-/**
- * Rated episodes, best first. Equal ratings share a rank (1, 2, 2, 4), and are listed in air order.
- * @param {Map<string, Entry>} ix @param {number | null} [season] @returns {{ episode: Episode, rating: number, rank: number }[]}
- */
-export function ranking(ix, season = null) {
-  const rated = EPISODES.filter((e) => (season === null || e.season === season) && /** @type {Entry} */ (ix.get(e.id)).rating !== null).map((e) => ({ episode: e, rating: /** @type {number} */ (/** @type {Entry} */ (ix.get(e.id)).rating) }));
-  rated.sort((a, b) => b.rating - a.rating); // stable: ties stay in air order
-  return rated.map((r, i) => ({ ...r, rank: i > 0 && rated[i - 1].rating === r.rating ? 0 : i + 1 })).map((r, i, all) => ({ ...r, rank: r.rank || all[i - 1].rank }));
-}
-
 /** Every tag in use with the episodes that have it, most used first. @param {Map<string, Entry>} ix @returns {{ tag: string, episodes: Episode[] }[]} */
 export function tagList(ix) {
   /** @type {Map<string, Episode[]>} */
@@ -295,28 +285,147 @@ export function tagList(ix) {
   return [...by.entries()].map(([tag, episodes]) => ({ tag, episodes })).sort((a, b) => b.episodes.length - a.episodes.length || a.tag.localeCompare(b.tag));
 }
 
-/** Episodes with this tag, in air order. @param {Map<string, Entry>} ix @param {string} tag */
-export const withTag = (ix, tag) => EPISODES.filter((e) => /** @type {Entry} */ (ix.get(e.id)).tags.includes(tag));
-
 /** Lower case, accents removed: what search compares. @param {string} s */
 export const fold = (s) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** @type {Map<string, string>} the reference text of each episode, folded once */
 const REFERENCE = new Map(EPISODES.map((e) => [e.id, fold([e.title, e.synopsis, code(e), `${e.season}x${String(e.number).padStart(2, "0")}`, e.id, e.aired, ...e.guests.flat()].join("\n"))]));
+/** @type {Map<string, string>} each episode's guest cast, names and characters, folded once */
+const GUEST_TEXT = new Map(EPISODES.map((e) => [e.id, fold(e.guests.flat().join("\n"))]));
+
+// ---- guest cast ----
+
+/** @type {Map<string, { name: string, episodes: { episode: Episode, character: string }[] }>} every guest by folded name */
+const GUESTS = new Map();
+for (const e of EPISODES) {
+  for (const [name, character] of e.guests) {
+    const key = fold(name);
+    const g = GUESTS.get(key) ?? { name, episodes: [] };
+    g.episodes.push({ episode: e, character });
+    GUESTS.set(key, g);
+  }
+}
+
+/** The guest with exactly this name (capitals and accents ignored) and the episodes they are in, or null. @param {string} name */
+export function guestNamed(name) {
+  const g = GUESTS.get(fold(name.trim()));
+  if (!g) return null;
+  const episodes = [...new Map(g.episodes.map((x) => [x.episode.id, x.episode])).values()];
+  return { name: g.name, episodes, characters: [...new Set(g.episodes.map((x) => x.character).filter(Boolean))] };
+}
+
+/** Guests in at least `min` episodes, most episodes first. @param {number} [min] @returns {{ name: string, count: number }[]} */
+export function recurringGuests(min = 2) {
+  return [...GUESTS.values()]
+    .map((g) => ({ name: g.name, count: new Set(g.episodes.map((x) => x.episode.id)).size }))
+    .filter((g) => g.count >= min)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+// ---- search ----
+
+export const SORTS = /** @type {const} */ ([
+  ["air", "Air order"],
+  ["best", "Best rated"],
+  ["title", "Title"],
+  ["recent", "Last watched"],
+  ["most", "Most watched"],
+]);
 
 /**
- * Episodes matching every word of the query, in air order: title, synopsis, guest cast and characters, code (`s3e5`, `3x05`),
- * air date, and the person's own tags, notes and places.
- * @param {Map<string, Entry>} ix @param {string} query
+ * What the Search view filters by. Empty text and null mean "any".
+ * `rating` is "", "rated", "unrated" or "5" to "10" (that rating or higher); `watched` is "", "yes" or "no".
+ * @typedef {{ q: string, season: number | null, tag: string, cast: string, place: string, watched: "" | "yes" | "no", rating: string, notes: boolean, sort: "air" | "best" | "title" | "recent" | "most" }} Filters
  */
-export function search(ix, query) {
-  const words = fold(query).split(/\s+/).filter(Boolean);
-  if (!words.length) return [];
-  return EPISODES.filter((e) => {
-    const en = /** @type {Entry} */ (ix.get(e.id));
-    const text = `${REFERENCE.get(e.id)}\n${fold([...en.tags, ...en.notes.map((n) => n.text), ...en.viewings.map((v) => v.place ?? "")].join("\n"))}`;
-    return words.every((w) => text.includes(w));
+
+/** @returns {Filters} */
+export const emptyFilters = () => ({ q: "", season: null, tag: "", cast: "", place: "", watched: "", rating: "", notes: false, sort: "air" });
+
+/** Filters from an address query or a form, dropping anything that is not valid. @param {URLSearchParams | FormData} params @returns {Filters} */
+export function parseFilters(params) {
+  const get = (k) => String(params.get(k) ?? "");
+  const season = Number(get("season"));
+  const rating = get("rating");
+  const sort = get("sort");
+  return {
+    q: get("q").slice(0, 200),
+    season: Number.isInteger(season) && season >= 1 && season <= SEASONS.length ? season : null,
+    tag: cleanTag(get("tag")),
+    cast: get("cast").trim().slice(0, 80),
+    place: cleanPlace(get("place")),
+    watched: get("watched") === "yes" || get("watched") === "no" ? /** @type {"yes" | "no"} */ (get("watched")) : "",
+    rating: rating === "rated" || rating === "unrated" || /^(5|6|7|8|9|10)$/.test(rating) ? rating : "",
+    notes: get("notes") === "1",
+    sort: SORTS.some(([k]) => k === sort) ? /** @type {Filters["sort"]} */ (sort) : "air",
+  };
+}
+
+/** The address query for these filters, leaving out anything unset. @param {Filters} f */
+export function filtersQuery(f) {
+  const p = new URLSearchParams();
+  if (f.q.trim()) p.set("q", f.q.trim());
+  if (f.season !== null) p.set("season", String(f.season));
+  if (f.tag) p.set("tag", f.tag);
+  if (f.cast) p.set("cast", f.cast);
+  if (f.place) p.set("place", f.place);
+  if (f.watched) p.set("watched", f.watched);
+  if (f.rating) p.set("rating", f.rating);
+  if (f.notes) p.set("notes", "1");
+  if (f.sort !== "air") p.set("sort", f.sort);
+  return p.toString();
+}
+
+/** Whether any filter narrows the episodes. The sort alone does not. @param {Filters} f */
+export const hasFilters = (f) => !!(f.q.trim() || f.season !== null || f.tag || f.cast || f.place || f.watched || f.rating || f.notes);
+
+/**
+ * The episodes that pass every filter, in the chosen order. `ranks` holds each rated episode's rank when sorting by best rated
+ * (equal ratings share a rank: 1, 2, 2, 4). Text and cast compare without capitals or accents; the text must have every word,
+ * in the title, synopsis, guest cast, code (`s3e5`, `3x05`), air date or the person's own tags, notes and places.
+ * @param {Map<string, Entry>} ix @param {Filters} f @returns {{ episodes: Episode[], ranks: Map<string, number> }}
+ */
+export function findEpisodes(ix, f) {
+  const words = fold(f.q).split(/\s+/).filter(Boolean);
+  const cast = fold(f.cast.trim());
+  const place = placeKey(f.place);
+  const entry = (e) => /** @type {Entry} */ (ix.get(e.id));
+  let list = EPISODES.filter((e) => {
+    const en = entry(e);
+    if (f.season !== null && e.season !== f.season) return false;
+    if (f.tag && !en.tags.includes(f.tag)) return false;
+    if (cast && !(GUEST_TEXT.get(e.id) ?? "").includes(cast)) return false;
+    if (place && !en.viewings.some((v) => v.place && placeKey(v.place) === place)) return false;
+    if (f.watched === "yes" && !en.viewings.length) return false;
+    if (f.watched === "no" && en.viewings.length) return false;
+    if (f.notes && !en.notes.length) return false;
+    if (f.rating === "rated" && en.rating === null) return false;
+    if (f.rating === "unrated" && en.rating !== null) return false;
+    if (/^\d+$/.test(f.rating) && (en.rating === null || en.rating < Number(f.rating))) return false;
+    if (words.length) {
+      const text = `${REFERENCE.get(e.id)}\n${fold([...en.tags, ...en.notes.map((n) => n.text), ...en.viewings.map((v) => v.place ?? "")].join("\n"))}`;
+      if (!words.every((w) => text.includes(w))) return false;
+    }
+    return true;
   });
+  const last = (e) => entry(e).viewings.reduce((m, v) => Math.max(m, v.at), 0);
+  // Array.prototype.sort is stable, so ties stay in air order.
+  if (f.sort === "best") list = [...list].sort((a, b) => (entry(b).rating ?? 0) - (entry(a).rating ?? 0));
+  else if (f.sort === "title") list = [...list].sort((a, b) => a.title.localeCompare(b.title));
+  else if (f.sort === "recent") list = [...list].sort((a, b) => last(b) - last(a));
+  else if (f.sort === "most") list = [...list].sort((a, b) => entry(b).viewings.length - entry(a).viewings.length);
+  /** @type {Map<string, number>} */
+  const ranks = new Map();
+  if (f.sort === "best") {
+    let rank = 0, prev = null;
+    list.forEach((e, i) => {
+      const r = entry(e).rating;
+      if (r === null) return;
+      if (r !== prev) rank = i + 1;
+      prev = r;
+      ranks.set(e.id, rank);
+    });
+  }
+  return { episodes: list, ranks };
 }
 
 // ---- calendar ----
