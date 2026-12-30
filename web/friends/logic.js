@@ -243,6 +243,59 @@ export function search(ix, query) {
   });
 }
 
+// ---- calendar ----
+
+/** A month as people type it in the address: YYYY-MM, or null if it is not one. @param {any} v */
+export const cleanMonth = (v) => (typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : null);
+
+/** The month `n` months from `ym`, as YYYY-MM. @param {string} ym @param {number} n */
+export function shiftMonth(ym, n) {
+  const d = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+/** "December 2026". @param {string} ym */
+export const formatMonth = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", month: "long", year: "numeric" });
+
+/** Every viewing, by the calendar day it happened on (YYYY-MM-DD), oldest first within a day. @param {Map<string, Entry>} ix @returns {Map<string, Viewing[]>} */
+export function viewingsByDay(ix) {
+  /** @type {Map<string, Viewing[]>} */
+  const byDay = new Map();
+  for (const en of ix.values()) {
+    for (const v of en.viewings) {
+      const day = dayOf(v);
+      byDay.set(day, [...(byDay.get(day) ?? []), v]);
+    }
+  }
+  for (const list of byDay.values()) list.sort((a, b) => a.at - b.at);
+  return byDay;
+}
+
+/**
+ * A month as weeks starting on Sunday. Days outside the month are null. `count` is the viewings on that day.
+ * @param {Map<string, Viewing[]>} byDay @param {string} ym YYYY-MM
+ * @returns {{ weeks: ({ day: string, date: number, count: number } | null)[][], days: number, viewings: number }}
+ */
+export function monthGrid(byDay, ym) {
+  const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
+  const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const length = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  /** @type {({ day: string, date: number, count: number } | null)[]} */
+  const cells = Array(lead).fill(null);
+  let days = 0, viewings = 0;
+  for (let date = 1; date <= length; date++) {
+    const day = `${ym}-${String(date).padStart(2, "0")}`;
+    const count = byDay.get(day)?.length ?? 0;
+    if (count) days++;
+    viewings += count;
+    cells.push({ day, date, count });
+  }
+  while (cells.length % 7) cells.push(null);
+  const weeks = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  return { weeks, days, viewings };
+}
+
 /** Viewings and notes of every episode, newest first. @param {Map<string, Entry>} ix @returns {({ kind: "viewing", record: Viewing } | { kind: "note", record: Note })[]} */
 export function activity(ix) {
   const all = [];

@@ -9,8 +9,8 @@ import { SHARED, SHOWS, syncCopies } from "../skill/new-show-journal/scripts/syn
 
 const logic = await import("../web/friends/logic.js");
 const {
-  BY_ID, EPISODES, SEASONS, activity, buildBackup, changeMeta, cleanTag, code, dayOf, describe, formatDay, hasData, index, makeNote, makeViewing,
-  mergeJournals, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeViewing, parseBackup, parseTags, pickRandom, ranking, removed, search, stats, tagList, today, withTag,
+  BY_ID, EPISODES, SEASONS, activity, buildBackup, changeMeta, cleanMonth, cleanTag, code, dayOf, describe, formatDay, formatMonth, hasData, index, makeNote, makeViewing,
+  mergeJournals, monthGrid, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeViewing, parseBackup, parseTags, pickRandom, ranking, removed, search, shiftMonth, stats, tagList, today, viewingsByDay, withTag,
 } = logic;
 
 const DEVICE = { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "" };
@@ -210,6 +210,43 @@ test("random: any episode, or only those with no viewing", () => {
   all.viewings = EPISODES.map((e) => makeViewing(e.id, null, NOW, DEV));
   assert.equal(pickRandom(index(all), true), null);
   assert.ok(pickRandom(index(all), false));
+});
+
+test("calendar: months, shifting and the grid", () => {
+  assert.equal(cleanMonth("2026-12"), "2026-12");
+  for (const bad of ["2026-13", "2026-00", "26-12", "2026-1", "", null, 5]) assert.equal(cleanMonth(bad), null);
+  assert.equal(shiftMonth("2026-12", 1), "2027-01");
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+  assert.equal(shiftMonth("2026-03", 0), "2026-03");
+  assert.match(formatMonth("2026-12"), /2026/);
+
+  const empty7 = monthGrid(new Map(), "2026-02"); // February 2026 starts on a Sunday and has 28 days
+  assert.equal(empty7.weeks.length, 4);
+  assert.equal(empty7.weeks[0][0].date, 1);
+  assert.deepEqual([empty7.days, empty7.viewings], [0, 0]);
+  const dec = monthGrid(new Map(), "2026-12"); // starts on a Tuesday, 31 days
+  assert.deepEqual(dec.weeks[0].map((c) => c && c.date), [null, null, 1, 2, 3, 4, 5]);
+  assert.equal(dec.weeks.every((w) => w.length === 7), true);
+  assert.equal(dec.weeks.flat().filter(Boolean).length, 31);
+  assert.equal(monthGrid(new Map(), "2024-02").weeks.flat().filter(Boolean).length, 29, "leap year");
+});
+
+test("calendar: viewings are counted on the day they happened", () => {
+  const a = makeViewing("s01e01", "2026-12-05", NOW, DEV);
+  const b = makeViewing("s01e02", "2026-12-05", NOW, DEV);
+  const c = makeViewing("s01e01", "2026-12-05", NOW, DEV); // the same episode again, same day
+  const d = makeViewing("s01e03", "2026-11-30", NOW, DEV);
+  const e = makeViewing("s01e04", "2026-12-06", NOW, DEV);
+  const j = { ...empty(), viewings: [a, b, c, d, removed(e, NOW + 1)] };
+  const byDay = viewingsByDay(index(j));
+  assert.equal(byDay.get("2026-12-05").length, 3);
+  assert.equal(byDay.get("2026-11-30").length, 1);
+  assert.equal(byDay.has("2026-12-06"), false, "a removed viewing does not count");
+  const dec = monthGrid(byDay, "2026-12");
+  assert.equal(dec.weeks.flat().find((x) => x && x.date === 5).count, 3);
+  assert.equal(dec.weeks.flat().find((x) => x && x.date === 6).count, 0);
+  assert.deepEqual([dec.days, dec.viewings], [1, 3]);
+  assert.deepEqual([monthGrid(byDay, "2026-11").days, monthGrid(byDay, "2026-11").viewings], [1, 1]);
 });
 
 test("deleted viewings and notes are hidden", () => {

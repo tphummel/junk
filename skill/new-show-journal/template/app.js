@@ -2,8 +2,8 @@
 // (ADR 0005). Logic is in logic.js, storage in storage.js, reference data in data.js, markup and styles in index.html.
 // Reference copy: skill/new-show-journal/template/app.js; never edit a show's copy.
 import {
-  APP, BY_ID, EPISODES, NOTE_MAX, RATING_MAX, SEASONS, SHOW, TAGS_PER_EPISODE, activity, buildBackup, changeMeta, cleanTag, code, dayOf, describe, formatDay,
-  hasData, index, makeNote, makeViewing, mergeJournals, neighbors, nextUnwatched, parseBackup, parseTags, pickRandom, ranking, removed, search, stats, tagList, today, withTag,
+  APP, BY_ID, EPISODES, NOTE_MAX, RATING_MAX, SEASONS, SHOW, TAGS_PER_EPISODE, activity, buildBackup, changeMeta, cleanMonth, cleanTag, code, dayOf, describe, formatDay, formatMonth,
+  hasData, index, makeNote, makeViewing, mergeJournals, monthGrid, neighbors, nextUnwatched, parseBackup, parseTags, pickRandom, ranking, removed, search, shiftMonth, stats, tagList, today, viewingsByDay, withTag,
 } from "./logic.js";
 import { PREFIX, clearJournal, loadJournal, lsGet, lsSet, lsStore, persist, saveRecords } from "./storage.js";
 import { backupAgo, backupDue, backupLastText, backupRemindAfter, deviceBackupName, loadDevice, saveBackupFile, saveDeviceLabel } from "./browser-data.js";
@@ -21,6 +21,7 @@ const state = {
   q: "",
   notice: "",
   /** @type {string | null} the note being edited */ editing: null,
+  /** @type {string | null} the day picked on the calendar, YYYY-MM-DD */ calDay: null,
   /** @type {{ journal: import("./logic.js").Journal, name: string, dropped: number } | null} */ pending: null,
 };
 
@@ -224,6 +225,39 @@ function journalView() {
     ${rows.length ? `<ul class="plain feed">${rows.join("")}</ul>${items.length > 300 ? `<p class="muted">Showing the newest 300 of ${items.length}.</p>` : ""}` : `<p class="muted">Nothing yet. Add a viewing or a note from an episode page.</p>`}`;
 }
 
+/** @param {string} ym the month shown, YYYY-MM */
+function calendarView(ym) {
+  const byDay = viewingsByDay(state.ix);
+  const grid = monthGrid(byDay, ym);
+  const todayStr = today(Date.now());
+  const picked = state.calDay && state.calDay.startsWith(ym) ? state.calDay : todayStr.startsWith(ym) ? todayStr : null;
+  const weekdays = Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(2023, 0, 1 + i)));
+  const head = weekdays.map((d) => `<th scope="col" abbr="${d.toLocaleDateString(undefined, { timeZone: "UTC", weekday: "long" })}">${d.toLocaleDateString(undefined, { timeZone: "UTC", weekday: "narrow" })}</th>`).join("");
+  const rows = grid.weeks
+    .map((w) => `<tr>${w.map((c) => {
+      if (!c) return "<td></td>";
+      const label = `${formatDay(c.day)}, ${c.count ? `${plural(c.count, "episode")} watched` : "nothing watched"}`;
+      const cls = ["day", c.count ? "has" : "", c.day === todayStr ? "today" : ""].filter(Boolean).join(" ");
+      return `<td><button type="button" class="${cls}" data-act="pick-day" data-day="${c.day}" aria-pressed="${c.day === picked}" aria-label="${esc(label)}">${c.date}${c.count > 1 ? `<span class="count" aria-hidden="true">${c.count}</span>` : ""}</button></td>`;
+    }).join("")}</tr>`)
+    .join("");
+  const list = picked ? byDay.get(picked) ?? [] : [];
+  const day = picked
+    ? `<h3>${esc(formatDay(picked))}</h3>${list.length ? `<ul class="plain">${list.map((v) => `<li>${epLink(/** @type {import("./logic.js").Episode} */ (BY_ID.get(v.episode)), true)}</li>`).join("")}</ul>` : `<p class="muted">No episodes watched.</p>`}`
+    : `<p class="muted">Pick a day to see what you watched.</p>`;
+  return `
+    <h2>Calendar</h2>
+    <div class="cal-nav">
+      <a href="#/calendar/${shiftMonth(ym, -1)}" aria-label="Previous month">←</a>
+      <strong>${esc(formatMonth(ym))}</strong>
+      <a href="#/calendar/${shiftMonth(ym, 1)}" aria-label="Next month">→</a>
+      ${todayStr.startsWith(ym) ? "" : `<a href="#/calendar">Today</a>`}
+    </div>
+    <table class="cal" aria-label="${esc(formatMonth(ym))}"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
+    <p class="muted">${grid.days ? `${plural(grid.days, "day")} with episodes, ${plural(grid.viewings, "viewing")}.` : "Nothing watched this month."} Filled days have a viewing; a small number means more than one.</p>
+    ${day}`;
+}
+
 /** @param {string} q */
 function searchView(q) {
   const found = search(state.ix, q);
@@ -276,6 +310,10 @@ function route() {
   if (a === "rankings") return { title: "Rankings", html: rankingsView(b && Number.isInteger(Number(b)) ? Number(b) : null) };
   if (a === "tags") return { title: "Tags", html: tagsView() };
   if (a === "tag") return { title: b, html: tagView(cleanTag(b)) };
+  if (a === "calendar") {
+    const ym = cleanMonth(b) ?? today(Date.now()).slice(0, 7);
+    return { title: "Calendar", html: calendarView(ym) };
+  }
   if (a === "journal") return { title: "Journal", html: journalView() };
   if (a === "backup") return { title: "Backup", html: backupView() };
   return { title: "Not found", html: notFound() };
@@ -345,6 +383,7 @@ const ACTIONS = {
   },
   random: async () => openRandom(false),
   "random-unwatched": async () => openRandom(true),
+  "pick-day": async (el) => void (state.calDay = el.dataset.day ?? null),
   "edit-note": async (el) => void (state.editing = el.dataset.id ?? null),
   "cancel-edit": async () => void (state.editing = null),
   "save-note": async (el, form) => {
