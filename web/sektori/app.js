@@ -144,7 +144,8 @@ function renderBackup() {
   $("last-backup").textContent = "Last backup: " + backupLastText(last, now);
   const due = backupDue({ hasData: state.runs.length > 0, lastBackupAt: last, remindAfter: lsGet("remindAfter"), now });
   $("reminder").hidden = !due;
-  if (due) $("reminder-text").textContent = `Last backup: ${backupAgo(last, now)}.${state.shareClosed ? " The share sheet closed before it was saved. Use Download backup below." : ""}`;
+  if (due) $("reminder-text").textContent = `Last backup: ${backupAgo(last, now)}.${state.shareClosed ? " The share sheet closed. If you saved the file, tap I saved it." : ""}`;
+  $("reminder-saved").hidden = $("saved-it").hidden = !state.shareClosed;
   $("device-label").value = device.label;
   $("device-code").textContent = "Device code " + device.id.slice(0, 6);
 }
@@ -171,7 +172,7 @@ async function exportBackup(share = true) {
   const file = { app: APP, schema: SCHEMA, exportedAt: now.toISOString(), device: deviceInfo(device), settings: {}, runs: state.runs };
   const result = await saveBackupFile(deviceBackupName(APP, now.toISOString().slice(0, 10), device), JSON.stringify(file, null, 2), { share });
   state.shareClosed = result === "cancelled";
-  if (result === "cancelled") notice("The share sheet closed before the backup was saved. Use Download backup to save a file instead.");
+  if (result === "cancelled") notice("The share sheet closed. Some phones report that even after the file was saved. If you saved it, tap I saved it; otherwise use Download backup.");
   else {
     lsSet("lastBackupAt", now.toISOString());
     notice(result === "shared" ? "Backup shared." : "Backup saved.");
@@ -242,6 +243,9 @@ $("rows").addEventListener("click", (e) => {
   $("log").scrollIntoView();
 });
 $("export").addEventListener("click", () => exportBackup());
+const savedIt = () => { state.shareClosed = false; lsSet("lastBackupAt", new Date().toISOString()); notice("Backup recorded."); renderBackup(); };
+$("saved-it").addEventListener("click", savedIt);
+$("reminder-saved").addEventListener("click", savedIt);
 $("download").addEventListener("click", () => exportBackup(false));
 $("reminder-export").addEventListener("click", () => exportBackup());
 $("reminder-later").addEventListener("click", () => { lsSet("remindAfter", backupRemindAfter(Date.now())); renderBackup(); });
