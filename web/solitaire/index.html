@@ -30,13 +30,14 @@ header h1{font-size:18px;margin:0}
 .stats b{font-weight:600;display:inline-block;min-width:3ch}
 .stats #time{min-width:5ch}
 .stats #date{min-width:10ch}
-.live{flex-basis:100%;display:flex;flex-wrap:wrap;gap:2px 8px;justify-content:center;font-size:13px;opacity:.9;font-variant-numeric:tabular-nums}
-/* Every stat always shows in a fixed-width cell, so the wrap points (and the header's height) never change as numbers grow. */
-.live>span{flex:0 0 auto;line-height:17px;width:8em;text-align:center;white-space:nowrap}
-.live>span.w{width:10.5em}.live>span.ww{width:12em}
-.live>#pace{flex:1 0 100%;width:auto;white-space:normal;line-height:17px;min-height:17px}
-@media(max-width:600px){.live>#pace{min-height:34px}}
-.live b{font-weight:600}
+.live{flex-basis:100%;display:flex;justify-content:center;font-size:13px;line-height:17px;font-variant-numeric:tabular-nums}
+.live table{border-collapse:collapse;width:min(100%,400px);table-layout:auto;background:rgba(0,0,0,.18);border-radius:8px;overflow:hidden}
+.live td{height:19px;padding:0 8px;white-space:nowrap;border-top:1px solid rgba(255,255,255,.1)}
+.live tr:first-child td{border-top:0}
+.live td.l{opacity:.7;text-align:left}
+.live td.v{font-weight:600;text-align:right;padding-left:2px}
+.live td.v+td.l{border-left:1px solid rgba(255,255,255,.1);padding-left:12px}
+.live td#pace{text-align:center;white-space:normal;height:36px;padding:0 8px;opacity:.9}
 .board.paused{filter:blur(10px);opacity:.5;pointer-events:none}
 button{font:inherit;border:0;border-radius:6px;padding:6px 12px;background:#fff;color:var(--ink);cursor:pointer}
 button.danger{background:#ffcdd2}
@@ -525,21 +526,18 @@ function liveStats(){
 }
 function renderLive(){
   const t=liveStats();
-  const item=(l,v,tip,cls)=>`<span${cls?` class="${cls}"`:''}${tip?` title="${tip}"`:''}>${l} <b>${v}</b></span>`;
   const eff=solitaireEfficiency(g.log,elapsed());
-  $('live').innerHTML=[
-    item('Foundation',`${t.fc}/52`),
-    item('Suits',t.suits.map((n,i)=>`${SUITS[i]}${n}`).join(' '),'','w'),
-    item('Face-down',t.down),
-    item('Empty cols',t.empty),
-    item('Stock',t.stock),item('Waste',t.waste),
-    item('Draws',t.draws),item('Recycles',t.recycles),
-    item('Wasted draws',eff.wastedDraws,'Draws in a repeat trip through the stock where no waste card was played'),
-    item('To foundation',t.toFound),
-    item('Back from foundation',t.fromFound,'','ww'),
-    item('Auto moves',t.auto),
-    '<span id="pace"></span>'
-  ].join('');
+  const cell=(l,v,tip)=>`<td class="l"${tip?` title="${tip}"`:''}>${l}</td><td class="v">${v}</td>`;
+  const row=(a,b)=>`<tr>${a}${b}</tr>`;
+  $('live').innerHTML=`<table><tbody>${[
+    row(cell('Foundation',`${t.fc}/52`),cell('Suits',t.suits.map((n,i)=>`${SUITS[i]}${n}`).join(' '))),
+    row(cell('Face-down',t.down),cell('Empty cols',t.empty)),
+    row(cell('Stock',t.stock),cell('Waste',t.waste)),
+    row(cell('Draws',t.draws),cell('Recycles',t.recycles)),
+    row(cell('Wasted draws',eff.wastedDraws,'Draws in a repeat trip through the stock where no waste card was played'),cell('To foundation',t.toFound)),
+    row(cell('From foundation',t.fromFound),cell('Auto moves',t.auto)),
+    '<tr><td colspan="4" id="pace"></td></tr>'
+  ].join('')}</tbody></table>`;
   tick();
 }
 const fmtTime=ms=>{const s=Math.floor(ms/1000);return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
