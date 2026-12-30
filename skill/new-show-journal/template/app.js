@@ -147,7 +147,7 @@ function seasonView(n) {
   const prev = SEASONS.find((s) => s.number === n - 1);
   const next = SEASONS.find((s) => s.number === n + 1);
   return `
-    <p class="crumbs">${link("", "Seasons")}</p>
+    <p class="crumbs">${link("", "Browse")}</p>
     <h2>Season ${n}</h2>
     <p class="muted">${plural(st.episodes, "episode")}, ${esc(seasonRange(sn))}. ${st.watched} watched, ${plural(st.rated, "rating")}.</p>
     ${episodeList(sn.episodes.map((e) => /** @type {import("./logic.js").Episode} */ (BY_ID.get(e.id))))}
@@ -184,7 +184,7 @@ function episodeView(id) {
     .join("");
 
   return `
-    <p class="crumbs">${link("", "Seasons")} / ${link(`season/${e.season}`, `Season ${e.season}`)}</p>
+    <p class="crumbs">${link("", "Browse")} / ${link(`season/${e.season}`, `Season ${e.season}`)}</p>
     <h2>${esc(e.title)}</h2>
     <p class="muted">${code(e)}, episode ${e.seq} of ${EPISODES.length}, aired ${esc(formatDay(e.aired))}${e.minutes ? `, ${e.minutes} minutes` : ""}</p>
     <p>${esc(e.synopsis)}</p>
@@ -348,14 +348,15 @@ function calendarView(ym) {
     ${day}`;
 }
 
-function backupView() {
+function settingsView() {
   const now = Date.now();
   const last = lsGet("lastBackupAt");
   const counts = describe(state.journal);
   const empty = !hasData(state.ix);
   const p = state.pending;
   return `
-    <h2>Backup</h2>
+    <h2>Settings</h2>
+    <h3>Backup</h3>
     <p class="muted">Your journal is kept in this browser. Export a copy to keep it safe or move it to another device. Nothing is uploaded, and no location is recorded.</p>
     <p>Last backup: ${esc(backupLastText(last, now))}.</p>
     <div class="actions">
@@ -369,22 +370,23 @@ function backupView() {
         ? `<div class="banner" role="group" aria-label="Import"><p>${esc(p.name)} holds ${esc(describe(p.journal))}.${p.dropped ? ` ${plural(p.dropped, "entry")} in it could not be read and will be skipped.` : ""} Merge adds what is missing and keeps the newer version of anything in both; it is safe to repeat. Replace deletes the journal on this device first.</p><div class="actions"><button type="button" class="primary" data-act="merge">Merge</button><button type="button" class="danger" data-act="replace">Replace</button><button type="button" data-act="import-cancel">Cancel</button></div></div>`
         : ""
     }
+    <h3>This device</h3>
     <form data-act="save-label" class="row">
-      <label for="device-label">This device</label>
+      <label for="device-label">Name</label>
       <input id="device-label" name="label" maxlength="40" value="${esc(device.label)}" autocomplete="off" placeholder="Kitchen iPad">
       <button type="submit">Save</button>
       <span class="muted">Code ${esc(device.id.slice(0, 6))}</span>
     </form>`;
 }
 
-const notFound = () => `<h2>Not found</h2><p>${link("", "Back to the seasons")}.</p>`;
+const notFound = () => `<h2>Not found</h2><p>${link("", "Back to browse")}.</p>`;
 
 /** @returns {{ title: string, html: string }} */
 function route() {
   const [path, query = ""] = location.hash.replace(/^#\/?/, "").split("?");
   const parts = path.split("/").filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
   const [a, b] = parts;
-  if (!a) return { title: "Seasons", html: homeView() };
+  if (!a) return { title: "Browse", html: homeView() };
   if (a === "season") return { title: `Season ${b}`, html: seasonView(Number(b)) };
   if (a === "ep") return { title: BY_ID.get(b)?.title ?? "Not found", html: episodeView(b) };
   if (a === "search") return { title: "Search", html: searchView(parseFilters(new URLSearchParams(query))) };
@@ -398,7 +400,7 @@ function route() {
     return { title: "Journal", html: calendarView(ym) };
   }
   if (a === "journal") return { title: "Journal", html: journalView() };
-  if (a === "backup") return { title: "Backup", html: backupView() };
+  if (a === "settings" || a === "backup") return { title: "Settings", html: settingsView() };
   return { title: "Not found", html: notFound() };
 }
 
@@ -408,7 +410,7 @@ function render() {
   $("view").innerHTML = r.html;
   document.title = `${r.title} – ${SHOW.title}`;
   const first = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
-  const current = { "": "seasons", season: "seasons", ep: "seasons", tags: "search", tag: "search", place: "search", rankings: "search", calendar: "journal" }[first] ?? first;
+  const current = { "": "browse", season: "browse", ep: "browse", tags: "search", tag: "search", place: "search", rankings: "search", calendar: "journal", backup: "settings" }[first] ?? first;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.getAttribute("data-nav") === current) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -534,7 +536,7 @@ async function readImport(file) {
     state.notice = parsed.error;
   } else {
     state.pending = { journal: parsed.journal, settings: parsed.settings, name: file.name, dropped: parsed.dropped };
-    if (!location.hash.startsWith("#/backup")) location.hash = "#/backup";
+    if (!location.hash.startsWith("#/settings")) location.hash = "#/settings";
   }
 }
 

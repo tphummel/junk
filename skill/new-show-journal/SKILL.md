@@ -78,14 +78,14 @@ export default {
 
 ## Navigation
 
-Seasons, Search, Journal and Backup. Search holds every way of finding episodes: its filters live in the address (`#/search?tag=holiday&sort=best`), and tag chips, guest names and places link to it. The old `#/rankings`, `#/tags`, `#/tag/<tag>` and `#/place/<place>` addresses still open Search with the matching filters. Journal shows the list or the calendar of viewings. A new way to find or filter episodes is a new filter in `findEpisodes` (`logic.js`), not a new nav item.
+Browse, Journal, Search and Settings, in that order. Browse is the seasons and episodes; Settings holds backup and the device name. Search holds every way of finding episodes: its filters live in the address (`#/search?tag=holiday&sort=best`), and tag chips, guest names and places link to it. The old `#/rankings`, `#/tags`, `#/tag/<tag>` and `#/place/<place>` addresses still open Search with the matching filters. Journal shows the list or the calendar of viewings. A new way to find or filter episodes is a new filter in `findEpisodes` (`logic.js`), not a new nav item.
 
 ## Interface rules for these pages
 
 - The look is the page's own palette and plain structure ([ADR 0004](../../adr/0004-interface.md)): headings, rules and space, no cards.
 - Emoji carry meaning and keep it: ✅ watched, ⭐ rated, 📝 has notes, each with words for screen readers. The show's emoji is the page icon and appears once in the header.
 - The footer credits TVmaze and its licence (required by CC BY-SA 4.0). It is the only mention of where content came from.
-- No location is recorded; the Backup view says so.
+- No location is recorded; the Settings view says so.
 - Wording is about the show and the person's journal, never about how the page was built.
 
 ## Offline
