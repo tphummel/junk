@@ -29,6 +29,7 @@ const SHEET = [
 const state = {
   /** @type {import("./logic.js").Run[]} */ runs: [],
   /** @type {string | null} the id of the game being edited */ editId: null,
+  shareClosed: false,
   /** @type {{ name: string, step: "choose" | "confirm", runs: import("./logic.js").Run[] } | null} */ importing: null,
 };
 
@@ -143,7 +144,7 @@ function renderBackup() {
   $("last-backup").textContent = "Last backup: " + backupLastText(last, now);
   const due = backupDue({ hasData: state.runs.length > 0, lastBackupAt: last, remindAfter: lsGet("remindAfter"), now });
   $("reminder").hidden = !due;
-  if (due) $("reminder-text").textContent = `Last backup: ${backupAgo(last, now)}.`;
+  if (due) $("reminder-text").textContent = `Last backup: ${backupAgo(last, now)}.${state.shareClosed ? " The share sheet closed before it was saved. Use Download backup below." : ""}`;
   $("device-label").value = device.label;
   $("device-code").textContent = "Device code " + device.id.slice(0, 6);
 }
@@ -164,11 +165,14 @@ function renderImport() {
 
 const notice = (text) => ($("backup-notice").textContent = text);
 
-async function exportBackup() {
+/** Share sheet where the browser has one, else a download. `share: false` always downloads. @param {boolean} [share] */
+async function exportBackup(share = true) {
   const now = new Date();
   const file = { app: APP, schema: SCHEMA, exportedAt: now.toISOString(), device: deviceInfo(device), settings: {}, runs: state.runs };
-  const result = await saveBackupFile(deviceBackupName(APP, now.toISOString().slice(0, 10), device), JSON.stringify(file, null, 2));
-  if (result !== "cancelled") {
+  const result = await saveBackupFile(deviceBackupName(APP, now.toISOString().slice(0, 10), device), JSON.stringify(file, null, 2), { share });
+  state.shareClosed = result === "cancelled";
+  if (result === "cancelled") notice("The share sheet closed before the backup was saved. Use Download backup to save a file instead.");
+  else {
     lsSet("lastBackupAt", now.toISOString());
     notice(result === "shared" ? "Backup shared." : "Backup saved.");
   }
@@ -237,8 +241,9 @@ $("rows").addEventListener("click", (e) => {
   renderTable();
   $("log").scrollIntoView();
 });
-$("export").addEventListener("click", exportBackup);
-$("reminder-export").addEventListener("click", exportBackup);
+$("export").addEventListener("click", () => exportBackup());
+$("download").addEventListener("click", () => exportBackup(false));
+$("reminder-export").addEventListener("click", () => exportBackup());
 $("reminder-later").addEventListener("click", () => { lsSet("remindAfter", backupRemindAfter(Date.now())); renderBackup(); });
 $("import").addEventListener("click", () => $("import-file").click());
 $("import-file").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) readImport(f); e.target.value = ""; });
@@ -247,7 +252,7 @@ $("import-panel").addEventListener("click", async (e) => {
   if (id === "merge") await doMerge();
   else if (id === "replace") { state.importing.step = "confirm"; renderImport(); return; }
   else if (id === "replace-go") await doReplace();
-  else if (id === "export-first") { await exportBackup(); return; }
+  else if (id === "export-first") { await exportBackup(false); return; }
   else if (id === "import-cancel") state.importing = null;
   else return;
   render();

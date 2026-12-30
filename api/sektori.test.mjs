@@ -8,8 +8,8 @@ const OFFSET = -480; // the notebook's owner was on Pacific time
 const DEVICE = "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10";
 
 // Columns in sheet order: date, time of day, score, game time, world seq, glimmer, stack up, evo, kills, mini boss, bonus wave,
-// art chain, travel distance, shield lost, tokens, stakes, pads, letters collected, rainbow modes, max chain, max strike combo.
-const COLUMNS = ["date", "time", "score", "gameTime", "worldSeq", "glimmer", "stackUp", "evo", "kills", "miniBoss", "bonusWave", "artChain", "travel", "shieldLost", "tokens", "stakes", "pads", "letters", "rainbow", "maxChain", "maxStrikeCombo"];
+// art chain, travel distance, shield lost, tokens, strikes, pads, letters collected, rainbow modes, max chain, max strike combo.
+const COLUMNS = ["date", "time", "score", "gameTime", "worldSeq", "glimmer", "stackUp", "evo", "kills", "miniBoss", "bonusWave", "artChain", "travel", "shieldLost", "tokens", "strikes", "pads", "letters", "rainbow", "maxChain", "maxStrikeCombo"];
 const ROWS = [
   "2026-11-05|12:48p|1,215,300|10m 12s|2/5|1,465|9|3|2,177|1|5|0|2,085.1|4|57|72|17|11|1|750|5",
   "2026-11-06|4:31p|3,035,730|19m 3s|3/5|2,993|17|12|4,450|2|8|1|4,737.5|10|104|154|62|17|2|745|5",
