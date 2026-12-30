@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{title}}</title>
+  <style>
+    html { touch-action: manipulation; }
+    :root {
+      color-scheme: light dark;
+      /* golden-angle seed: {{seed}} cw */
+      /* >= 4.5:1 on #FFFFFF (light) and #111111 (dark) */
+      --primary: {{light_primary}};
+      --support: {{light_support}};
+      --accent:  {{light_accent}};
+      --bg: #FFFFFF;
+      --text: #111111;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --primary: {{dark_primary}};
+        --support: {{dark_support}};
+        --accent:  {{dark_accent}};
+        --bg: #111111;
+        --text: #EEEEEE;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 44rem; padding: .5rem 1rem 4rem; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+    h1 { font-size: 1.6rem; margin: 1rem 0 .4rem; }
+    h1 a { text-decoration: none; }
+    h2 { font-size: 1.25rem; margin: 1.6rem 0 .4rem; color: var(--primary); }
+    h3 { font-size: 1rem; margin: 1.2rem 0 .3rem; }
+    h2.journal { border-top: 2px solid var(--primary); padding-top: 1rem; margin-top: 2rem; }
+    a { color: var(--primary); }
+    p { margin: .4rem 0; }
+    .muted { color: var(--support); }
+    nav { display: flex; flex-wrap: wrap; gap: .2rem 1rem; padding: .3rem 0; border-bottom: 1px solid var(--support); }
+    nav a { text-decoration: none; padding: .35rem 0; }
+    nav a[aria-current] { font-weight: 700; text-decoration: underline; text-underline-offset: .3rem; }
+    #search { margin: .7rem 0; }
+    input, select, textarea, button { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--support); border-radius: 6px; padding: .4rem .6rem; }
+    input[type="search"] { width: 100%; }
+    textarea { width: 100%; min-height: 6rem; display: block; }
+    button { cursor: pointer; }
+    button.primary { background: var(--primary); color: var(--bg); border-color: var(--primary); }
+    button.danger { color: var(--primary); border-color: var(--primary); }
+    button.link { border: 0; padding: .2rem .4rem; background: none; color: var(--primary); text-decoration: underline; }
+    button:disabled { opacity: .5; cursor: default; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    ul.plain, ul.episodes, ul.notes, ul.feed, ol.ranked { padding: 0; margin: .3rem 0; list-style: none; }
+    ul.episodes li, ul.feed li, ul.notes li, ol.ranked li { padding: .45rem 0; border-bottom: 1px solid var(--support); }
+    ul.plain li { padding: .1rem 0; }
+    ol.ranked { list-style: decimal; padding-left: 2rem; }
+    ul.cast { columns: 2 14rem; }
+    .code { color: var(--support); font-variant-numeric: tabular-nums; }
+    .marks { white-space: nowrap; }
+    .crumbs, .pager { color: var(--support); }
+    .pager { display: flex; justify-content: space-between; gap: 1rem; margin-top: 1.6rem; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .5rem 0; }
+    .row input[name="tags"] { flex: 1 1 14rem; }
+    .rates { display: flex; flex-wrap: wrap; gap: .4rem; }
+    .rate { min-width: 2.6rem; min-height: 2.6rem; text-align: center; }
+    .rate[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 700; }
+    ul.tags { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0; margin: .3rem 0; list-style: none; }
+    ul.tags li { border: 1px solid var(--support); border-radius: 999px; padding: .1rem .2rem .1rem .7rem; }
+    ul.tags a { text-decoration: none; }
+    .note { white-space: pre-wrap; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+    .banner { border: 2px solid var(--accent); border-radius: 8px; padding: .5rem .7rem; margin: 1rem 0; }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    footer { margin-top: 3rem; font-size: .9rem; }
+    [hidden] { display: none !important; }
+  </style>
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="/{{app}}/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/{{app}}/apple-touch-icon.png">
+  <link rel="manifest" href="/{{app}}/manifest.webmanifest">
+</head>
+<body>
+  <h1><a href="#/">{{emoji}} {{title}}</a></h1>
+  <nav aria-label="Sections">
+    <a href="#/" data-nav="seasons">Seasons</a>
+    <a href="#/journal" data-nav="journal">Journal</a>
+    <a href="#/rankings" data-nav="rankings">Rankings</a>
+    <a href="#/tags" data-nav="tags">Tags</a>
+    <a href="#/backup" data-nav="backup">Backup</a>
+  </nav>
+  <form id="search" role="search"><input id="q" type="search" placeholder="Search episodes, cast, tags and notes" aria-label="Search" autocomplete="off"></form>
+
+  <div id="reminder" class="banner" role="alert" hidden>
+    <span id="reminder-text"></span>
+    <div class="actions"><button id="reminder-export" type="button" class="primary">Export</button><button id="reminder-later" type="button">Remind me tomorrow</button></div>
+  </div>
+  <div id="notice" class="banner" role="status" hidden></div>
+
+  <main id="view"><p class="muted">Loading…</p></main>
+  <input id="import-file" type="file" accept=".json,application/json" hidden>
+
+  <footer class="muted">Episode details from <a href="{{source_url}}">{{source_name}}</a>, <a href="{{licence_url}}">{{licence}}</a>.</footer>
+  <small id="version" class="muted">{{version}}</small>
+  <script type="module" src="/{{app}}/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('/{{app}}/sw.js', { scope: '/{{app}}/' }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

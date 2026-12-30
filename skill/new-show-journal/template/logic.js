@@ -1,0 +1,310 @@
+// Show journal logic (ADR 0011): episode lookups, the journal's records, search, rankings, backup file format. Pure functions with
+// no DOM or storage access, so they can be tested. Reference copy: skill/new-show-journal/template/logic.js; each show carries an
+// identical copy (ADR 0002) made by skill/new-show-journal/scripts/sync-copies.mjs. Never edit a copy.
+import SHOW from "./data.js";
+import { backupProblem, deviceInfo, mergeById, newDeviceId } from "./browser-data.js";
+
+export { SHOW };
+export const APP = SHOW.app;
+export const SCHEMA = 1;
+export const NOTE_MAX = 20000;
+export const TAG_MAX = 40;
+export const TAGS_PER_EPISODE = 30;
+export const RATING_MAX = 10;
+
+/**
+ * A reference episode, from data.js. `season` and `seq` (place in air order, from 1) are added here.
+ * @typedef {{ id: string, number: number, title: string, aired: string, minutes: number | null, synopsis: string, guests: [string, string][], season: number, seq: number }} Episode
+ * The journal has three kinds of record, all keyed by `id` and merged by `updatedAt` (ADR 0005). `at` is when it happened (epoch
+ * ms), `offset` the UTC offset in minutes there (east positive). Viewings and notes are removed by setting `deleted`, so an
+ * import of an older backup cannot bring them back.
+ * @typedef {{ id: string, rating: number | null, tags: string[], updatedAt: number, deviceId?: string }} Meta  one per episode: its id is the episode id
+ * @typedef {{ id: string, episode: string, at: number, offset: number, updatedAt: number, deleted?: true, deviceId?: string }} Viewing
+ * @typedef {{ id: string, episode: string, text: string, at: number, offset: number, updatedAt: number, deleted?: true, deviceId?: string }} Note
+ * @typedef {{ metas: Meta[], viewings: Viewing[], notes: Note[] }} Journal
+ * @typedef {{ meta: Meta | null, rating: number | null, tags: string[], viewings: Viewing[], notes: Note[] }} Entry  what the journal holds for one episode, deleted records left out
+ */
+
+/** @type {Episode[]} every episode in air order: by air date, then season, then episode number */
+export const EPISODES = SHOW.seasons
+  .flatMap((s) => s.episodes.map((e) => ({ ...e, season: s.number, seq: 0 })))
+  .sort((a, b) => a.aired.localeCompare(b.aired) || a.season - b.season || a.number - b.number)
+  .map((e, i) => ({ ...e, seq: i + 1 }));
+/** @type {Map<string, Episode>} */
+export const BY_ID = new Map(EPISODES.map((e) => [e.id, e]));
+export const SEASONS = SHOW.seasons;
+
+/** "S1E4": the short name people use for an episode. @param {Episode} e */
+export const code = (e) => `S${e.season}E${e.number}`;
+
+/** The episode before and after this one in air order, or null at either end. @param {string} id */
+export function neighbors(id) {
+  const i = EPISODES.findIndex((e) => e.id === id);
+  return { prev: i > 0 ? EPISODES[i - 1] : null, next: i >= 0 && i < EPISODES.length - 1 ? EPISODES[i + 1] : null };
+}
+
+/** 1994-09-22 as "Sep 22, 1994". A date with no time is shown as written, whatever time zone this device is in. @param {string} day */
+export function formatDay(day) {
+  const t = Date.parse(`${day}T00:00:00Z`);
+  return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { timeZone: "UTC", dateStyle: "medium" }) : "";
+}
+
+/** The calendar day a record happened on, where the person was then: YYYY-MM-DD. @param {{ at: number, offset: number }} r */
+export const dayOf = (r) => new Date(r.at + r.offset * 60000).toISOString().slice(0, 10);
+
+/** The UTC offset in minutes (east positive) on this device at that moment. `|| 0` turns -0 into 0. @param {number} at */
+export const offsetAt = (at) => -new Date(at).getTimezoneOffset() || 0;
+
+/** Today's date on this device: YYYY-MM-DD. @param {number} now */
+export const today = (now) => dayOf({ at: now, offset: offsetAt(now) });
+
+// ---- tags ----
+
+/** One tag as stored: no leading #, lower case, single spaces, at most 40 characters; "" if nothing is left. @param {any} v */
+export function cleanTag(v) {
+  if (typeof v !== "string") return "";
+  const s = v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029,]/g, " ").replace(/^[#\s]+/, "").replace(/\s+/g, " ").toLowerCase().trim();
+  return Array.from(s).slice(0, TAG_MAX).join("").trim();
+}
+
+/** Tags typed as text, split on commas and line breaks, cleaned, without repeats. @param {string} text */
+export function parseTags(text) {
+  return [...new Set(String(text).split(/[,\n]/).map(cleanTag).filter(Boolean))];
+}
+
+// ---- records ----
+
+/** A new record id. @returns {string} */
+export const makeId = () => newDeviceId();
+
+const finite = (n) => typeof n === "number" && Number.isFinite(n);
+const optDevice = (d) => (typeof d === "string" && d ? { deviceId: d.slice(0, 64) } : {});
+
+/** @param {any} r @returns {Meta | null} */
+export function normalizeMeta(r) {
+  if (!r || typeof r !== "object" || !BY_ID.has(r.id) || !finite(r.updatedAt)) return null;
+  const rating = Number.isInteger(r.rating) && r.rating >= 1 && r.rating <= RATING_MAX ? r.rating : null;
+  const tags = Array.isArray(r.tags) ? [...new Set(r.tags.map(cleanTag).filter(Boolean))].slice(0, TAGS_PER_EPISODE) : [];
+  return { id: r.id, rating, tags, updatedAt: r.updatedAt, ...optDevice(r.deviceId) };
+}
+
+/** @param {any} r @returns {Viewing | null} */
+export function normalizeViewing(r) {
+  if (!r || typeof r !== "object" || typeof r.id !== "string" || !r.id || !BY_ID.has(r.episode) || !finite(r.at)) return null;
+  return {
+    id: r.id,
+    episode: r.episode,
+    at: r.at,
+    offset: finite(r.offset) ? r.offset : 0,
+    updatedAt: finite(r.updatedAt) ? r.updatedAt : r.at,
+    ...(r.deleted === true ? { deleted: /** @type {const} */ (true) } : {}),
+    ...optDevice(r.deviceId),
+  };
+}
+
+/** @param {any} r @returns {Note | null} */
+export function normalizeNote(r) {
+  if (!r || typeof r !== "object" || typeof r.id !== "string" || !r.id || !BY_ID.has(r.episode) || !finite(r.at) || typeof r.text !== "string") return null;
+  return {
+    id: r.id,
+    episode: r.episode,
+    text: r.text.slice(0, NOTE_MAX),
+    at: r.at,
+    offset: finite(r.offset) ? r.offset : 0,
+    updatedAt: finite(r.updatedAt) ? r.updatedAt : r.at,
+    ...(r.deleted === true ? { deleted: /** @type {const} */ (true) } : {}),
+    ...optDevice(r.deviceId),
+  };
+}
+
+/**
+ * A viewing on `day` (YYYY-MM-DD). Today's gets the current time; any other day is noon that day on this device.
+ * @param {string} episode @param {string | null} day @param {number} now @param {string} deviceId @returns {Viewing}
+ */
+export function makeViewing(episode, day, now, deviceId) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? "");
+  const past = m && day !== today(now) ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12).getTime() : now;
+  const at = Number.isFinite(past) ? past : now;
+  return { id: makeId(), episode, at, offset: offsetAt(at), updatedAt: now, deviceId };
+}
+
+/** @param {string} episode @param {string} text @param {number} now @param {string} deviceId @returns {Note | null} null when the text is empty */
+export function makeNote(episode, text, now, deviceId) {
+  const t = text.trim();
+  return t ? { id: makeId(), episode, text: t.slice(0, NOTE_MAX), at: now, offset: offsetAt(now), updatedAt: now, deviceId } : null;
+}
+
+/** The record with `deleted` set. @template {Viewing | Note} T @param {T} r @param {number} now @returns {T} */
+export const removed = (r, now) => ({ ...r, deleted: true, updatedAt: now });
+
+/** This episode's rating or tags changed. @param {Meta | null} old @param {string} id @param {{ rating?: number | null, tags?: string[] }} change @param {number} now @param {string} deviceId @returns {Meta} */
+export function changeMeta(old, id, change, now, deviceId) {
+  const next = normalizeMeta({ id, rating: old?.rating ?? null, tags: old?.tags ?? [], ...change, updatedAt: now, deviceId });
+  return /** @type {Meta} */ (next);
+}
+
+/** @template {{ id: string, updatedAt: number }} T @param {T[]} saved @param {T[]} incoming */
+export const mergeRecords = (saved, incoming) => mergeById(saved, incoming, (inc, old) => inc.updatedAt > old.updatedAt);
+
+/** @param {Journal} a @param {Journal} b */
+export const mergeJournals = (a, b) => ({
+  metas: mergeRecords(a.metas, b.metas).items,
+  viewings: mergeRecords(a.viewings, b.viewings).items,
+  notes: mergeRecords(a.notes, b.notes).items,
+});
+
+// ---- reading the journal ----
+
+/** What the journal holds for each episode. Every episode has an entry. @param {Journal} j @returns {Map<string, Entry>} */
+export function index(j) {
+  /** @type {Map<string, Entry>} */
+  const map = new Map(EPISODES.map((e) => [e.id, { meta: null, rating: null, tags: [], viewings: [], notes: [] }]));
+  for (const m of j.metas) {
+    const en = map.get(m.id);
+    if (en) Object.assign(en, { meta: m, rating: m.rating, tags: m.tags });
+  }
+  for (const v of j.viewings) if (!v.deleted) map.get(v.episode)?.viewings.push(v);
+  for (const n of j.notes) if (!n.deleted) map.get(n.episode)?.notes.push(n);
+  for (const en of map.values()) {
+    en.viewings.sort((a, b) => a.at - b.at);
+    en.notes.sort((a, b) => b.at - a.at);
+  }
+  return map;
+}
+
+/** Whether the journal holds anything the person wrote. @param {Map<string, Entry>} ix */
+export const hasData = (ix) => [...ix.values()].some((e) => e.viewings.length || e.notes.length || e.rating !== null || e.tags.length);
+
+/** @param {Map<string, Entry>} ix @param {number | null} [season] only this season */
+export function stats(ix, season = null) {
+  const eps = season === null ? EPISODES : EPISODES.filter((e) => e.season === season);
+  let watched = 0, viewings = 0, rated = 0, notes = 0;
+  for (const e of eps) {
+    const en = /** @type {Entry} */ (ix.get(e.id));
+    if (en.viewings.length) watched++;
+    viewings += en.viewings.length;
+    if (en.rating !== null) rated++;
+    notes += en.notes.length;
+  }
+  return { episodes: eps.length, watched, viewings, rated, notes };
+}
+
+/** The first episode, in air order, with no viewing; null when all are watched. @param {Map<string, Entry>} ix */
+export const nextUnwatched = (ix) => EPISODES.find((e) => !(/** @type {Entry} */ (ix.get(e.id)).viewings.length)) ?? null;
+
+/**
+ * A random episode, from all of them or only those with no viewing; null when there are none to pick from.
+ * @param {Map<string, Entry>} ix @param {boolean} unwatchedOnly @param {() => number} [random] a number from 0 up to, not including, 1
+ */
+export function pickRandom(ix, unwatchedOnly, random = Math.random) {
+  const pool = unwatchedOnly ? EPISODES.filter((e) => !(/** @type {Entry} */ (ix.get(e.id)).viewings.length)) : EPISODES;
+  return pool.length ? pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))] : null;
+}
+
+/**
+ * Rated episodes, best first. Equal ratings share a rank (1, 2, 2, 4), and are listed in air order.
+ * @param {Map<string, Entry>} ix @param {number | null} [season] @returns {{ episode: Episode, rating: number, rank: number }[]}
+ */
+export function ranking(ix, season = null) {
+  const rated = EPISODES.filter((e) => (season === null || e.season === season) && /** @type {Entry} */ (ix.get(e.id)).rating !== null).map((e) => ({ episode: e, rating: /** @type {number} */ (/** @type {Entry} */ (ix.get(e.id)).rating) }));
+  rated.sort((a, b) => b.rating - a.rating); // stable: ties stay in air order
+  return rated.map((r, i) => ({ ...r, rank: i > 0 && rated[i - 1].rating === r.rating ? 0 : i + 1 })).map((r, i, all) => ({ ...r, rank: r.rank || all[i - 1].rank }));
+}
+
+/** Every tag in use with the episodes that have it, most used first. @param {Map<string, Entry>} ix @returns {{ tag: string, episodes: Episode[] }[]} */
+export function tagList(ix) {
+  /** @type {Map<string, Episode[]>} */
+  const by = new Map();
+  for (const e of EPISODES) for (const t of /** @type {Entry} */ (ix.get(e.id)).tags) by.set(t, [...(by.get(t) ?? []), e]);
+  return [...by.entries()].map(([tag, episodes]) => ({ tag, episodes })).sort((a, b) => b.episodes.length - a.episodes.length || a.tag.localeCompare(b.tag));
+}
+
+/** Episodes with this tag, in air order. @param {Map<string, Entry>} ix @param {string} tag */
+export const withTag = (ix, tag) => EPISODES.filter((e) => /** @type {Entry} */ (ix.get(e.id)).tags.includes(tag));
+
+/** Lower case, accents removed: what search compares. @param {string} s */
+export const fold = (s) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** @type {Map<string, string>} the reference text of each episode, folded once */
+const REFERENCE = new Map(EPISODES.map((e) => [e.id, fold([e.title, e.synopsis, code(e), `${e.season}x${String(e.number).padStart(2, "0")}`, e.id, e.aired, ...e.guests.flat()].join("\n"))]));
+
+/**
+ * Episodes matching every word of the query, in air order: title, synopsis, guest cast and characters, code (`s3e5`, `3x05`),
+ * air date, and the person's own tags and notes.
+ * @param {Map<string, Entry>} ix @param {string} query
+ */
+export function search(ix, query) {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return EPISODES.filter((e) => {
+    const en = /** @type {Entry} */ (ix.get(e.id));
+    const text = `${REFERENCE.get(e.id)}\n${fold([...en.tags, ...en.notes.map((n) => n.text)].join("\n"))}`;
+    return words.every((w) => text.includes(w));
+  });
+}
+
+/** Viewings and notes of every episode, newest first. @param {Map<string, Entry>} ix @returns {({ kind: "viewing", record: Viewing } | { kind: "note", record: Note })[]} */
+export function activity(ix) {
+  const all = [];
+  for (const en of ix.values()) {
+    for (const v of en.viewings) all.push({ kind: /** @type {const} */ ("viewing"), record: v });
+    for (const n of en.notes) all.push({ kind: /** @type {const} */ ("note"), record: n });
+  }
+  return all.sort((a, b) => b.record.at - a.record.at);
+}
+
+// ---- backup file ----
+
+/** @param {Journal} j @param {{ id: string, label: string }} device @param {number} now */
+export const buildBackup = (j, device, now) => ({
+  app: APP,
+  schema: SCHEMA,
+  exportedAt: new Date(now).toISOString(),
+  device: deviceInfo(device),
+  settings: {},
+  episodes: j.metas,
+  viewings: j.viewings,
+  notes: j.notes,
+});
+
+/** Bring an older schema up to the current one. Empty until a schema 2 exists; old backups must always import (ADR 0005). @param {any} data */
+export const upgrade = (data) => data;
+
+/**
+ * Validate a backup file's text without writing anything. A record the page cannot read is dropped and counted.
+ * @param {string} text
+ * @returns {{ ok: true, journal: Journal, dropped: number } | { ok: false, error: string }}
+ */
+export function parseBackup(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "That file is not valid JSON." };
+  }
+  const problem = backupProblem(data, APP, SCHEMA, { label: `${SHOW.title} journal` });
+  if (problem) return { ok: false, error: problem };
+  data = upgrade(data);
+  const list = (k) => (Array.isArray(data[k]) ? data[k] : []);
+  const take = (rows, fn) => {
+    const kept = rows.map(fn).filter((r) => r !== null);
+    return { kept, dropped: rows.length - kept.length };
+  };
+  const metas = take(list("episodes"), normalizeMeta);
+  const viewings = take(list("viewings"), normalizeViewing);
+  const notes = take(list("notes"), normalizeNote);
+  return {
+    ok: true,
+    journal: { metas: mergeRecords([], metas.kept).items, viewings: mergeRecords([], viewings.kept).items, notes: mergeRecords([], notes.kept).items },
+    dropped: metas.dropped + viewings.dropped + notes.dropped,
+  };
+}
+
+/** What a backup holds, in words people use. @param {Journal} j */
+export function describe(j) {
+  const n = (c, w) => `${c} ${w}${c === 1 ? "" : "s"}`;
+  const watched = j.viewings.filter((v) => !v.deleted).length;
+  const notes = j.notes.filter((v) => !v.deleted).length;
+  const rated = j.metas.filter((m) => m.rating !== null).length;
+  return `${n(watched, "viewing")}, ${n(rated, "rating")}, ${n(notes, "note")}`;
+}
