@@ -74,7 +74,7 @@ export default {
 
 ## Backup file shape
 
-`{ app, schema: 1, exportedAt, device, settings: {}, episodes, viewings, notes }`. `episodes` holds one record per episode that has a rating or tags (`id` is the episode id). Viewings and notes have their own `id`, `episode`, `at`, `offset`, `updatedAt`, `deviceId` and, once removed, `deleted: true`. Everything merges by `id`, the later `updatedAt` wins.
+`{ app, schema: 1, exportedAt, device, settings, episodes, viewings, notes }`. `settings` is `{ places?: string[], defaultPlace?: string }`, left out when empty; they live in `localStorage` as `<app>:places` and `<app>:defaultPlace`. `episodes` holds one record per episode that has a rating or tags (`id` is the episode id). Viewings and notes have their own `id`, `episode`, `at`, `offset`, `updatedAt`, `deviceId` and, once removed, `deleted: true`; a viewing may also have a `place`. Everything merges by `id`, the later `updatedAt` wins.
 
 ## Interface rules for these pages
 
@@ -93,4 +93,5 @@ The shared `sw.js` saves every file listed in its `PRECACHE` on the first visit 
 - Only regular, numbered episodes are kept. Specials and a season zero are left out until a show needs them.
 - The main cast shown on an episode is the show's cast, not checked per episode.
 - Ratings are 1 to 10 per episode. A rank is the rating's order; there is no manual drag-to-order.
-- A viewing is a date. Who watched with you goes in a note or a tag.
+- A viewing is a date and an optional place. Who watched with you goes in a note or a tag.
+- A place can be removed only while no viewing uses it. Places that differ only in capital letters are one place.

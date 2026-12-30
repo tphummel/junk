@@ -2,8 +2,8 @@
 // (ADR 0005). Logic is in logic.js, storage in storage.js, reference data in data.js, markup and styles in index.html.
 // Reference copy: skill/new-show-journal/template/app.js; never edit a show's copy.
 import {
-  APP, BY_ID, EPISODES, NOTE_MAX, RATING_MAX, SEASONS, SHOW, TAGS_PER_EPISODE, activity, buildBackup, changeMeta, cleanMonth, cleanTag, code, dayOf, describe, formatDay, formatMonth,
-  hasData, index, makeNote, makeViewing, mergeJournals, monthGrid, neighbors, nextUnwatched, parseBackup, parseTags, pickRandom, ranking, removed, search, shiftMonth, stats, tagList, today, viewingsByDay, withTag,
+  APP, BY_ID, EPISODES, NOTE_MAX, RATING_MAX, SEASONS, SHOW, TAGS_PER_EPISODE, activity, buildBackup, changeMeta, cleanMonth, cleanPlace, cleanTag, code, dayOf, describe, formatDay, formatMonth,
+  hasData, index, makeNote, makeViewing, mergeJournals, mergeSettings, monthGrid, neighbors, normalizeSettings, placeCounts, placeKey, placeList, nextUnwatched, parseBackup, parseTags, pickRandom, ranking, removed, search, shiftMonth, stats, tagList, today, viewingsAt, viewingsByDay, withPlace, withTag,
 } from "./logic.js";
 import { PREFIX, clearJournal, loadJournal, lsGet, lsSet, lsStore, persist, saveRecords } from "./storage.js";
 import { backupAgo, backupDue, backupLastText, backupRemindAfter, deviceBackupName, loadDevice, saveBackupFile, saveDeviceLabel } from "./browser-data.js";
@@ -22,8 +22,44 @@ const state = {
   notice: "",
   /** @type {string | null} the note being edited */ editing: null,
   /** @type {string | null} the day picked on the calendar, YYYY-MM-DD */ calDay: null,
-  /** @type {{ journal: import("./logic.js").Journal, name: string, dropped: number } | null} */ pending: null,
+  /** @type {import("./logic.js").Settings} the places and the default one; saved in the browser and in backups */
+  settings: loadSettings(),
+  /** @type {string | null} the place chosen in the add-viewing form, until the viewing is added */ formPlace: null,
+  /** @type {{ journal: import("./logic.js").Journal, settings: import("./logic.js").Settings, name: string, dropped: number } | null} */ pending: null,
 };
+
+function loadSettings() {
+  let places = [];
+  try {
+    places = JSON.parse(lsGet("places") ?? "[]");
+  } catch {
+    /* unreadable: start with none */
+  }
+  return normalizeSettings({ places, defaultPlace: lsGet("defaultPlace") ?? "" });
+}
+
+/** Keep the settings in this browser. @param {import("./logic.js").Settings} next */
+function saveSettings(next) {
+  state.settings = normalizeSettings(next);
+  lsSet("places", JSON.stringify(state.settings.places));
+  lsSet("defaultPlace", state.settings.defaultPlace);
+}
+
+/** Make sure a place can be chosen again; returns how it is spelled. @param {string} name */
+function addPlace(name) {
+  const p = cleanPlace(name);
+  if (!p) return "";
+  const have = placeList(state.ix, state.settings).find((x) => placeKey(x) === placeKey(p));
+  if (!have) saveSettings({ ...state.settings, places: [...state.settings.places, p] });
+  return have ?? p;
+}
+
+/** A select of places. `selected` is the chosen one ("" for none). @param {string} selected @param {string} attrs */
+function placeSelect(selected, attrs) {
+  const places = placeList(state.ix, state.settings);
+  const options = places.map((p) => `<option value="${esc(p)}"${placeKey(p) === placeKey(selected) ? " selected" : ""}>${esc(p)}</option>`).join("");
+  return `<select ${attrs}><option value="">No place</option>${options}<option value="__new">New place…</option></select>`;
+}
 
 /** @param {() => unknown} fn Run a handler, then redraw. The notice lasts until the next action. */
 async function act(fn) {
@@ -118,7 +154,7 @@ function episodeView(id) {
   const todayStr = today(Date.now());
 
   const viewings = en.viewings.length
-    ? `<ul class="plain">${en.viewings.map((v) => `<li>${esc(formatDay(dayOf(v)))} <button type="button" class="link" data-act="del-viewing" data-id="${esc(v.id)}" aria-label="Remove the viewing on ${esc(formatDay(dayOf(v)))}">Remove</button></li>`).join("")}</ul>`
+    ? `<ul class="plain">${en.viewings.map((v) => `<li class="viewing">${esc(formatDay(dayOf(v)))} ${placeSelect(v.place ?? "", `data-change="viewing-place" data-id="${esc(v.id)}" aria-label="Where you watched on ${esc(formatDay(dayOf(v)))}"`)} <button type="button" class="link" data-act="del-viewing" data-id="${esc(v.id)}" aria-label="Remove the viewing on ${esc(formatDay(dayOf(v)))}">Remove</button></li>`).join("")}</ul>`
     : `<p class="muted">Not watched yet.</p>`;
 
   const ratingButtons = Array.from({ length: RATING_MAX }, (_, i) => i + 1)
@@ -153,6 +189,8 @@ function episodeView(id) {
     <form data-act="add-viewing" class="row">
       <label for="day">Watched on</label>
       <input id="day" type="date" name="day" value="${todayStr}" max="${todayStr}" required>
+      <label for="place">at</label>
+      ${placeSelect(state.formPlace ?? state.settings.defaultPlace, 'id="place" name="place" data-change="form-place"')}
       <button type="submit">Add viewing</button>
     </form>
 
@@ -197,9 +235,39 @@ function rankingsView(season) {
 
 function tagsView() {
   const tags = tagList(state.ix);
+  const places = placeList(state.ix, state.settings);
+  const counts = placeCounts(state.ix);
+  const isDefault = (p) => state.settings.defaultPlace !== "" && placeKey(p) === placeKey(state.settings.defaultPlace);
+  const placeRows = places
+    .map((p) => {
+      const n = counts.get(placeKey(p)) ?? 0;
+      return `<li>${n ? `<a href="#/place/${encodeURIComponent(p)}">${esc(p)}</a>` : esc(p)} <span class="muted">${n ? plural(n, "viewing") : "unused"}</span>${
+        isDefault(p)
+          ? ` <strong>Default</strong> <button type="button" class="link" data-act="default-place" data-place="">Clear default</button>`
+          : ` <button type="button" class="link" data-act="default-place" data-place="${esc(p)}">Make default</button>`
+      }${n ? "" : ` <button type="button" class="link" data-act="remove-place" data-place="${esc(p)}" aria-label="Remove ${esc(p)}">Remove</button>`}</li>`;
+    })
+    .join("");
   return `
     <h2>Tags</h2>
-    ${tags.length ? `<ul class="plain">${tags.map((t) => `<li><a href="#/tag/${encodeURIComponent(t.tag)}">${esc(t.tag)}</a> <span class="muted">${t.episodes.length}</span></li>`).join("")}</ul>` : `<p class="muted">No tags yet. Add one from an episode page.</p>`}`;
+    ${tags.length ? `<ul class="plain">${tags.map((t) => `<li><a href="#/tag/${encodeURIComponent(t.tag)}">${esc(t.tag)}</a> <span class="muted">${t.episodes.length}</span></li>`).join("")}</ul>` : `<p class="muted">No tags yet. Add one from an episode page.</p>`}
+    <h2>Places</h2>
+    ${places.length ? `<ul class="plain places">${placeRows}</ul>` : `<p class="muted">No places yet. Add one here or when you add a viewing.</p>`}
+    <form data-act="add-place" class="row">
+      <label for="new-place">Add a place</label>
+      <input id="new-place" name="place" maxlength="40" autocomplete="off" placeholder="Living room" required>
+      <button type="submit">Add</button>
+    </form>`;
+}
+
+/** @param {string} place */
+function placeView(place) {
+  const list = viewingsAt(state.ix, place);
+  const name = placeList(state.ix, state.settings).find((p) => placeKey(p) === placeKey(place)) ?? place;
+  return `
+    <p class="crumbs">${link("tags", "Places")}</p>
+    <h2>${esc(name)}</h2>
+    ${list.length ? `<ul class="plain feed">${list.map((v) => `<li><span class="muted">${esc(formatDay(dayOf(v)))}</span> ${epLink(/** @type {import("./logic.js").Episode} */ (BY_ID.get(v.episode)), true)}</li>`).join("")}</ul>` : `<p class="muted">Nothing watched here yet.</p>`}`;
 }
 
 /** @param {string} tag */
@@ -217,7 +285,7 @@ function journalView() {
     const e = /** @type {import("./logic.js").Episode} */ (BY_ID.get(a.record.episode));
     const day = esc(formatDay(dayOf(a.record)));
     return a.kind === "viewing"
-      ? `<li><span class="muted">${day}</span> ✅ Watched ${epLink(e, true)}</li>`
+      ? `<li><span class="muted">${day}</span> ✅ Watched ${epLink(e, true)}${a.record.place ? ` <span class="muted">at ${esc(a.record.place)}</span>` : ""}</li>`
       : `<li><span class="muted">${day}</span> 📝 ${epLink(e, true)}<div class="note">${esc(a.record.text)}</div></li>`;
   });
   return `
@@ -243,7 +311,7 @@ function calendarView(ym) {
     .join("");
   const list = picked ? byDay.get(picked) ?? [] : [];
   const day = picked
-    ? `<h3>${esc(formatDay(picked))}</h3>${list.length ? `<ul class="plain">${list.map((v) => `<li>${epLink(/** @type {import("./logic.js").Episode} */ (BY_ID.get(v.episode)), true)}</li>`).join("")}</ul>` : `<p class="muted">No episodes watched.</p>`}`
+    ? `<h3>${esc(formatDay(picked))}</h3>${list.length ? `<ul class="plain">${list.map((v) => `<li>${epLink(/** @type {import("./logic.js").Episode} */ (BY_ID.get(v.episode)), true)}${v.place ? ` <span class="muted">at ${esc(v.place)}</span>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No episodes watched.</p>`}`
     : `<p class="muted">Pick a day to see what you watched.</p>`;
   return `
     <h2>Calendar</h2>
@@ -309,6 +377,7 @@ function route() {
   if (a === "ep") return { title: BY_ID.get(b)?.title ?? "Not found", html: episodeView(b) };
   if (a === "rankings") return { title: "Rankings", html: rankingsView(b && Number.isInteger(Number(b)) ? Number(b) : null) };
   if (a === "tags") return { title: "Tags", html: tagsView() };
+  if (a === "place") return { title: b, html: placeView(b) };
   if (a === "tag") return { title: b, html: tagView(cleanTag(b)) };
   if (a === "calendar") {
     const ym = cleanMonth(b) ?? today(Date.now()).slice(0, 7);
@@ -325,7 +394,7 @@ function render() {
   $("view").innerHTML = r.html;
   document.title = `${r.title} – ${SHOW.title}`;
   const first = state.q.trim() ? "" : location.hash.replace(/^#\/?/, "").split("/")[0];
-  const current = { "": "seasons", season: "seasons", ep: "seasons", tag: "tags" }[first] ?? first;
+  const current = { "": "seasons", season: "seasons", ep: "seasons", tag: "tags", place: "tags" }[first] ?? first;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.getAttribute("data-nav") === current) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -351,7 +420,11 @@ async function updateMeta(episode, change) {
 const ACTIONS = {
   "add-viewing": async (f, form) => {
     const ep = currentEpisode();
-    if (ep) await keep("viewings", [makeViewing(ep, String(new FormData(form).get("day") ?? ""), Date.now(), device.id)]);
+    if (!ep) return;
+    const data = new FormData(form);
+    const place = String(data.get("place") ?? "");
+    await keep("viewings", [makeViewing(ep, String(data.get("day") ?? ""), Date.now(), device.id, place === "__new" ? "" : place)]);
+    state.formPlace = null;
   },
   "del-viewing": async (el) => {
     const v = state.journal.viewings.find((r) => r.id === el.dataset.id);
@@ -383,6 +456,11 @@ const ACTIONS = {
   },
   random: async () => openRandom(false),
   "random-unwatched": async () => openRandom(true),
+  "add-place": async (f, form) => {
+    addPlace(String(new FormData(form).get("place") ?? ""));
+  },
+  "default-place": async (el) => saveSettings({ ...state.settings, defaultPlace: el.dataset.place ?? "" }),
+  "remove-place": async (el) => saveSettings({ ...state.settings, places: state.settings.places.filter((p) => placeKey(p) !== placeKey(el.dataset.place ?? "")), defaultPlace: placeKey(state.settings.defaultPlace) === placeKey(el.dataset.place ?? "") ? "" : state.settings.defaultPlace }),
   "pick-day": async (el) => void (state.calDay = el.dataset.day ?? null),
   "edit-note": async (el) => void (state.editing = el.dataset.id ?? null),
   "cancel-edit": async () => void (state.editing = null),
@@ -403,7 +481,7 @@ const ACTIONS = {
   export: async () => {
     const now = Date.now();
     const name = deviceBackupName(APP, new Date(now).toISOString().slice(0, 10), device);
-    const result = await saveBackupFile(name, JSON.stringify(buildBackup(state.journal, device, now), null, 2));
+    const result = await saveBackupFile(name, JSON.stringify(buildBackup(state.journal, device, now, state.settings), null, 2));
     if (result === "cancelled") return;
     lsSet("lastBackupAt", new Date().toISOString());
     state.notice = result === "shared" ? "Shared." : `Saved ${name}.`;
@@ -441,7 +519,7 @@ async function readImport(file) {
     state.pending = null;
     state.notice = parsed.error;
   } else {
-    state.pending = { journal: parsed.journal, name: file.name, dropped: parsed.dropped };
+    state.pending = { journal: parsed.journal, settings: parsed.settings, name: file.name, dropped: parsed.dropped };
     if (!location.hash.startsWith("#/backup")) location.hash = "#/backup";
   }
 }
@@ -457,6 +535,8 @@ async function applyImport(replace) {
     lsSet("lastBackupAt", new Date().toISOString());
   }
   state.journal = mergeJournals(state.journal, imp.journal);
+  // Places from both are kept. Merge keeps this device's default place; replace takes the file's.
+  saveSettings(replace ? imp.settings : mergeSettings(state.settings, imp.settings));
   state.ix = index(state.journal);
   await saveRecords("episodes", state.journal.metas);
   await saveRecords("viewings", state.journal.viewings);
@@ -485,7 +565,22 @@ view.addEventListener("submit", (ev) => {
 });
 view.addEventListener("change", (ev) => {
   const el = /** @type {HTMLSelectElement} */ (ev.target);
-  if (el.dataset.change === "season-filter") location.hash = el.value ? `#/rankings/${el.value}` : "#/rankings";
+  const kind = el.dataset.change;
+  if (kind === "season-filter") location.hash = el.value ? `#/rankings/${el.value}` : "#/rankings";
+  if (kind !== "form-place" && kind !== "viewing-place") return;
+  act(async () => {
+    let value = el.value;
+    if (value === "__new") {
+      const name = cleanPlace(prompt("Name of the new place") ?? "");
+      if (name) value = addPlace(name);
+      else value = kind === "form-place" ? (state.formPlace ?? state.settings.defaultPlace) : (state.journal.viewings.find((r) => r.id === el.dataset.id)?.place ?? "");
+    }
+    if (kind === "form-place") state.formPlace = value;
+    else {
+      const v = state.journal.viewings.find((r) => r.id === el.dataset.id);
+      if (v && (v.place ?? "") !== value) await keep("viewings", [withPlace(v, value, Date.now())]);
+    }
+  });
 });
 $("reminder-export").addEventListener("click", () => act(ACTIONS.export));
 $("reminder-later").addEventListener("click", () => act(ACTIONS["reminder-later"]));

@@ -9,8 +9,8 @@ import { SHARED, SHOWS, syncCopies } from "../skill/new-show-journal/scripts/syn
 
 const logic = await import("../web/friends/logic.js");
 const {
-  BY_ID, EPISODES, SEASONS, activity, buildBackup, changeMeta, cleanMonth, cleanTag, code, dayOf, describe, formatDay, formatMonth, hasData, index, makeNote, makeViewing,
-  mergeJournals, monthGrid, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeViewing, parseBackup, parseTags, pickRandom, ranking, removed, search, shiftMonth, stats, tagList, today, viewingsByDay, withTag,
+  BY_ID, EPISODES, SEASONS, activity, buildBackup, changeMeta, cleanMonth, cleanPlace, cleanPlaces, cleanTag, code, dayOf, describe, formatDay, formatMonth, hasData, index, makeNote, makeViewing,
+  mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeSettings, normalizeViewing, parseBackup, parseTags, pickRandom, placeCounts, placeList, ranking, removed, search, shiftMonth, stats, tagList, today, viewingsAt, viewingsByDay, withPlace, withTag,
 } = logic;
 
 const DEVICE = { id: "0b9d7a54-1c1e-4f0c-8f1e-2b6f2a8c9d10", label: "" };
@@ -247,6 +247,57 @@ test("calendar: viewings are counted on the day they happened", () => {
   assert.equal(dec.weeks.flat().find((x) => x && x.date === 6).count, 0);
   assert.deepEqual([dec.days, dec.viewings], [1, 3]);
   assert.deepEqual([monthGrid(byDay, "2026-11").days, monthGrid(byDay, "2026-11").viewings], [1, 1]);
+});
+
+test("places: cleaned, and the same place whatever the capital letters", () => {
+  assert.equal(cleanPlace("  Living   room \n"), "Living room");
+  assert.equal(cleanPlace("x".repeat(80)).length, 40);
+  assert.equal(cleanPlace(5), "");
+  assert.deepEqual(cleanPlaces(["Living room", "living ROOM", "", "Bed", 7]), ["Living room", "Bed"]);
+  assert.deepEqual(normalizeSettings({ places: ["Bed"], defaultPlace: "bed" }), { places: ["Bed"], defaultPlace: "Bed" }, "the default takes the saved spelling");
+  assert.deepEqual(normalizeSettings({ defaultPlace: "Plane" }), { places: ["Plane"], defaultPlace: "Plane" }, "the default is always a place");
+  assert.deepEqual(normalizeSettings(null), { places: [], defaultPlace: "" });
+  assert.deepEqual(mergeSettings({ places: ["Bed"], defaultPlace: "" }, { places: ["Den", "bed"], defaultPlace: "Den" }), { places: ["Bed", "Den"], defaultPlace: "Den" });
+  assert.equal(mergeSettings({ places: ["Bed"], defaultPlace: "Bed" }, { places: ["Den"], defaultPlace: "Den" }).defaultPlace, "Bed", "this device's default stays");
+});
+
+test("places: a viewing keeps where it happened, and it can change", () => {
+  const v = makeViewing("s01e01", "2020-01-01", NOW, DEV, " Living room ");
+  assert.equal(v.place, "Living room");
+  assert.equal("place" in makeViewing("s01e01", null, NOW, DEV), false);
+  assert.equal("place" in makeViewing("s01e01", null, NOW, DEV, "   "), false);
+  assert.equal(normalizeViewing({ id: "v", episode: "s01e01", at: 5, place: " Den " }).place, "Den");
+  assert.equal("place" in normalizeViewing({ id: "v", episode: "s01e01", at: 5, place: 9 }), false);
+  const moved = withPlace(v, "Bed", NOW + 5);
+  assert.deepEqual([moved.place, moved.updatedAt, moved.id], ["Bed", NOW + 5, v.id]);
+  assert.equal("place" in withPlace(v, "", NOW + 6), false);
+});
+
+test("places: listed from the saved ones and those in use, counted, and found", () => {
+  const j = empty();
+  j.viewings = [makeViewing("s01e01", "2020-01-01", NOW, DEV, "Living room"), makeViewing("s01e02", "2020-01-02", NOW, DEV, "living room"), makeViewing("s01e03", "2020-01-03", NOW, DEV, "Plane"), makeViewing("s01e04", null, NOW, DEV)];
+  const ix = index(j);
+  assert.deepEqual(placeList(ix, { places: ["Cabin", "plane"], defaultPlace: "" }), ["Cabin", "Living room", "plane"]);
+  assert.deepEqual([...placeCounts(ix)], [["living room", 2], ["plane", 1]]);
+  assert.deepEqual(viewingsAt(ix, "LIVING ROOM").map((v) => v.episode), ["s01e02", "s01e01"], "newest first, whatever the capitals");
+  assert.equal(viewingsAt(ix, "Living room").length, 2);
+  assert.equal(viewingsAt(ix, "Nowhere").length, 0);
+  assert.ok(search(ix, "plane").some((e) => e.id === "s01e03"), "search finds a place");
+});
+
+test("backup: places and the default go in settings, and old files without them still import", () => {
+  const j = sample();
+  j.viewings[0] = withPlace(j.viewings[0], "Den", NOW);
+  const file = buildBackup(j, DEVICE, NOW, { places: ["Den", "Cabin"], defaultPlace: "Den" });
+  assert.deepEqual(file.settings, { places: ["Den", "Cabin"], defaultPlace: "Den" });
+  const back = parseBackup(JSON.stringify(file));
+  assert.deepEqual(back.settings, { places: ["Den", "Cabin"], defaultPlace: "Den" });
+  assert.equal(back.journal.viewings.find((v) => v.id === j.viewings[0].id).place, "Den");
+  const old = parseBackup(JSON.stringify({ app: "friends", schema: 1, settings: {}, episodes: [], viewings: [{ id: "a", episode: "s01e01", at: 5 }], notes: [] }));
+  assert.equal(old.ok, true);
+  assert.deepEqual(old.settings, { places: [], defaultPlace: "" });
+  assert.equal("place" in old.journal.viewings[0], false);
+  assert.deepEqual(parseBackup(JSON.stringify({ ...file, settings: { places: "x", defaultPlace: 5 } })).settings, { places: [], defaultPlace: "" });
 });
 
 test("deleted viewings and notes are hidden", () => {

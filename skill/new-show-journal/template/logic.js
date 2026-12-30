@@ -11,6 +11,8 @@ export const NOTE_MAX = 20000;
 export const TAG_MAX = 40;
 export const TAGS_PER_EPISODE = 30;
 export const RATING_MAX = 10;
+export const PLACE_MAX = 40;
+export const PLACES_MAX = 100;
 
 /**
  * A reference episode, from data.js. `season` and `seq` (place in air order, from 1) are added here.
@@ -19,7 +21,7 @@ export const RATING_MAX = 10;
  * ms), `offset` the UTC offset in minutes there (east positive). Viewings and notes are removed by setting `deleted`, so an
  * import of an older backup cannot bring them back.
  * @typedef {{ id: string, rating: number | null, tags: string[], updatedAt: number, deviceId?: string }} Meta  one per episode: its id is the episode id
- * @typedef {{ id: string, episode: string, at: number, offset: number, updatedAt: number, deleted?: true, deviceId?: string }} Viewing
+ * @typedef {{ id: string, episode: string, at: number, offset: number, updatedAt: number, place?: string, deleted?: true, deviceId?: string }} Viewing  `place` is where it was watched, one of the person's own places
  * @typedef {{ id: string, episode: string, text: string, at: number, offset: number, updatedAt: number, deleted?: true, deviceId?: string }} Note
  * @typedef {{ metas: Meta[], viewings: Viewing[], notes: Note[] }} Journal
  * @typedef {{ meta: Meta | null, rating: number | null, tags: string[], viewings: Viewing[], notes: Note[] }} Entry  what the journal holds for one episode, deleted records left out
@@ -72,6 +74,78 @@ export function parseTags(text) {
   return [...new Set(String(text).split(/[,\n]/).map(cleanTag).filter(Boolean))];
 }
 
+// ---- places ----
+
+/**
+ * The person's own settings, kept with the backup: the places they watch in and which one is chosen by default.
+ * @typedef {{ places: string[], defaultPlace: string }} Settings
+ */
+
+/** One place as stored: plain text, single spaces, at most 40 characters; "" if nothing is left. @param {any} v */
+export function cleanPlace(v) {
+  if (typeof v !== "string") return "";
+  const s = v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim();
+  return Array.from(s).slice(0, PLACE_MAX).join("").trim();
+}
+
+/** Places that differ only in capital letters are the same place. @param {string} p */
+export const placeKey = (p) => p.toLowerCase();
+
+/** Cleaned places without repeats; the first spelling of a place is kept. @param {any} list @returns {string[]} */
+export function cleanPlaces(list) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const p = cleanPlace(raw);
+    if (p && !seen.has(placeKey(p)) && out.length < PLACES_MAX) {
+      seen.add(placeKey(p));
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+/** @param {any} v @returns {Settings} the default is always one of the places */
+export function normalizeSettings(v) {
+  const places = cleanPlaces(v?.places);
+  const defaultPlace = cleanPlace(v?.defaultPlace);
+  const known = places.find((p) => placeKey(p) === placeKey(defaultPlace));
+  if (defaultPlace && !known) places.push(defaultPlace);
+  return { places, defaultPlace: known ?? defaultPlace };
+}
+
+/** Both devices' places; the default on this device stays, else the other's. @param {Settings} mine @param {Settings} theirs */
+export const mergeSettings = (mine, theirs) => normalizeSettings({ places: [...mine.places, ...theirs.places], defaultPlace: mine.defaultPlace || theirs.defaultPlace });
+
+/** Every place that can be chosen: the saved ones and any used by a viewing, saved spelling first, sorted. @param {Map<string, Entry>} ix @param {Settings} settings */
+export function placeList(ix, settings) {
+  const used = [];
+  for (const en of ix.values()) for (const v of en.viewings) if (v.place) used.push(v.place);
+  return cleanPlaces([...settings.places, settings.defaultPlace, ...used]).sort((a, b) => a.localeCompare(b));
+}
+
+/** How many viewings each place has, by place key. @param {Map<string, Entry>} ix @returns {Map<string, number>} */
+export function placeCounts(ix) {
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  for (const en of ix.values()) for (const v of en.viewings) if (v.place) counts.set(placeKey(v.place), (counts.get(placeKey(v.place)) ?? 0) + 1);
+  return counts;
+}
+
+/** The viewings at a place, newest first. @param {Map<string, Entry>} ix @param {string} place */
+export function viewingsAt(ix, place) {
+  const out = [];
+  for (const en of ix.values()) for (const v of en.viewings) if (v.place && placeKey(v.place) === placeKey(place)) out.push(v);
+  return out.sort((a, b) => b.at - a.at);
+}
+
+/** The viewing at another place, or with none (""). @param {Viewing} v @param {string} place @param {number} now @returns {Viewing} */
+export function withPlace(v, place, now) {
+  const { place: _old, ...rest } = v;
+  const p = cleanPlace(place);
+  return { ...rest, ...(p ? { place: p } : {}), updatedAt: now };
+}
+
 // ---- records ----
 
 /** A new record id. @returns {string} */
@@ -97,6 +171,7 @@ export function normalizeViewing(r) {
     at: r.at,
     offset: finite(r.offset) ? r.offset : 0,
     updatedAt: finite(r.updatedAt) ? r.updatedAt : r.at,
+    ...(cleanPlace(r.place) ? { place: cleanPlace(r.place) } : {}),
     ...(r.deleted === true ? { deleted: /** @type {const} */ (true) } : {}),
     ...optDevice(r.deviceId),
   };
@@ -119,13 +194,14 @@ export function normalizeNote(r) {
 
 /**
  * A viewing on `day` (YYYY-MM-DD). Today's gets the current time; any other day is noon that day on this device.
- * @param {string} episode @param {string | null} day @param {number} now @param {string} deviceId @returns {Viewing}
+ * @param {string} episode @param {string | null} day @param {number} now @param {string} deviceId @param {string} [place] @returns {Viewing}
  */
-export function makeViewing(episode, day, now, deviceId) {
+export function makeViewing(episode, day, now, deviceId, place = "") {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? "");
   const past = m && day !== today(now) ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12).getTime() : now;
   const at = Number.isFinite(past) ? past : now;
-  return { id: makeId(), episode, at, offset: offsetAt(at), updatedAt: now, deviceId };
+  const p = cleanPlace(place);
+  return { id: makeId(), episode, at, offset: offsetAt(at), updatedAt: now, ...(p ? { place: p } : {}), deviceId };
 }
 
 /** @param {string} episode @param {string} text @param {number} now @param {string} deviceId @returns {Note | null} null when the text is empty */
@@ -230,7 +306,7 @@ const REFERENCE = new Map(EPISODES.map((e) => [e.id, fold([e.title, e.synopsis, 
 
 /**
  * Episodes matching every word of the query, in air order: title, synopsis, guest cast and characters, code (`s3e5`, `3x05`),
- * air date, and the person's own tags and notes.
+ * air date, and the person's own tags, notes and places.
  * @param {Map<string, Entry>} ix @param {string} query
  */
 export function search(ix, query) {
@@ -238,7 +314,7 @@ export function search(ix, query) {
   if (!words.length) return [];
   return EPISODES.filter((e) => {
     const en = /** @type {Entry} */ (ix.get(e.id));
-    const text = `${REFERENCE.get(e.id)}\n${fold([...en.tags, ...en.notes.map((n) => n.text)].join("\n"))}`;
+    const text = `${REFERENCE.get(e.id)}\n${fold([...en.tags, ...en.notes.map((n) => n.text), ...en.viewings.map((v) => v.place ?? "")].join("\n"))}`;
     return words.every((w) => text.includes(w));
   });
 }
@@ -308,13 +384,13 @@ export function activity(ix) {
 
 // ---- backup file ----
 
-/** @param {Journal} j @param {{ id: string, label: string }} device @param {number} now */
-export const buildBackup = (j, device, now) => ({
+/** @param {Journal} j @param {{ id: string, label: string }} device @param {number} now @param {Settings} [settings] */
+export const buildBackup = (j, device, now, settings = { places: [], defaultPlace: "" }) => ({
   app: APP,
   schema: SCHEMA,
   exportedAt: new Date(now).toISOString(),
   device: deviceInfo(device),
-  settings: {},
+  settings: { ...(settings.places.length ? { places: settings.places } : {}), ...(settings.defaultPlace ? { defaultPlace: settings.defaultPlace } : {}) },
   episodes: j.metas,
   viewings: j.viewings,
   notes: j.notes,
@@ -326,7 +402,7 @@ export const upgrade = (data) => data;
 /**
  * Validate a backup file's text without writing anything. A record the page cannot read is dropped and counted.
  * @param {string} text
- * @returns {{ ok: true, journal: Journal, dropped: number } | { ok: false, error: string }}
+ * @returns {{ ok: true, journal: Journal, settings: Settings, dropped: number } | { ok: false, error: string }}
  */
 export function parseBackup(text) {
   let data;
@@ -349,6 +425,7 @@ export function parseBackup(text) {
   return {
     ok: true,
     journal: { metas: mergeRecords([], metas.kept).items, viewings: mergeRecords([], viewings.kept).items, notes: mergeRecords([], notes.kept).items },
+    settings: normalizeSettings(data.settings),
     dropped: metas.dropped + viewings.dropped + notes.dropped,
   };
 }

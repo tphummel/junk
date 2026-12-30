@@ -77,6 +77,9 @@
     button.day.today { border-color: var(--accent); border-width: 2px; }
     button.day[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
     button.day .count { position: absolute; top: 2px; right: 4px; font-size: .65rem; font-weight: 400; opacity: .8; }
+    li.viewing { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; padding: .2rem 0; }
+    li.viewing select, .row select { padding: .3rem .5rem; max-width: 100%; }
+    ul.places li { padding: .3rem 0; }
     .note { white-space: pre-wrap; }
     .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
     .banner { border: 2px solid var(--accent); border-radius: 8px; padding: .5rem .7rem; margin: 1rem 0; }
@@ -111,7 +114,7 @@
   <input id="import-file" type="file" accept=".json,application/json" hidden>
 
   <footer class="muted">Episode details from <a href="https://www.tvmaze.com/shows/431/friends">TVmaze</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</footer>
-  <small id="version" class="muted">2026-12-30T12:30:22Z</small>
+  <small id="version" class="muted">2026-12-30T12:35:26Z</small>
   <script type="module" src="/friends/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
