@@ -2,9 +2,9 @@
 // (ADR 0005). Logic is in logic.js, storage in storage.js, reference data in data.js, markup and styles in index.html.
 // Reference copy: skill/new-show-journal/template/app.js; never edit a show's copy.
 import {
-  APP, BY_ID, EPISODES, NOTE_MAX, RATING_MAX, SEASONS, SHOW, TAGS_PER_EPISODE, activity, buildBackup, changeMeta, cleanMonth, cleanPlace, cleanTag, code, dayOf, describe, formatDay, formatMonth,
+  APP, BY_ID, EPISODES, NOTE_MAX, RATING_MAX, SEASONS, SHOW, TAGS_PER_EPISODE, activity, buildBackup, changeMeta, cleanMonth, cleanService, cleanTag, code, dayOf, describe, formatDay, formatMonth,
   emptyFilters, filtersQuery, findEpisodes, guestNamed, hasData, hasFilters, index, makeNote, makeViewing, mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeSettings, parseBackup, parseFilters, parseTags,
-  pickRandom, placeCounts, placeKey, placeList, recurringGuests, removed, shiftMonth, SORTS, stats, tagList, today, viewingsByDay, withPlace,
+  pickRandom, serviceCounts, serviceKey, serviceList, recurringGuests, removed, shiftMonth, SORTS, stats, tagList, today, viewingsByDay, withService,
 } from "./logic.js";
 import { PREFIX, clearJournal, loadJournal, lsGet, lsSet, lsStore, persist, saveRecords } from "./storage.js";
 import { backupAgo, backupDue, backupLastText, backupRemindAfter, deviceBackupName, loadDevice, saveBackupFile, saveDeviceLabel } from "./browser-data.js";
@@ -22,43 +22,43 @@ const state = {
   notice: "",
   /** @type {string | null} the note being edited */ editing: null,
   /** @type {string | null} the day picked on the calendar, YYYY-MM-DD */ calDay: null,
-  /** @type {import("./logic.js").Settings} the places and the default one; saved in the browser and in backups */
+  /** @type {import("./logic.js").Settings} the services and the default one; saved in the browser and in backups */
   settings: loadSettings(),
-  /** @type {string | null} the place chosen in the add-viewing form, until the viewing is added */ formPlace: null,
+  /** @type {string | null} the service chosen in the add-viewing form, until the viewing is added */ formService: null,
   /** @type {{ journal: import("./logic.js").Journal, settings: import("./logic.js").Settings, name: string, dropped: number } | null} */ pending: null,
 };
 
 function loadSettings() {
-  let places = [];
+  let services = [];
   try {
-    places = JSON.parse(lsGet("places") ?? "[]");
+    services = JSON.parse(lsGet("services") ?? "[]");
   } catch {
     /* unreadable: start with none */
   }
-  return normalizeSettings({ places, defaultPlace: lsGet("defaultPlace") ?? "" });
+  return normalizeSettings({ services, defaultService: lsGet("defaultService") ?? "" });
 }
 
 /** Keep the settings in this browser. @param {import("./logic.js").Settings} next */
 function saveSettings(next) {
   state.settings = normalizeSettings(next);
-  lsSet("places", JSON.stringify(state.settings.places));
-  lsSet("defaultPlace", state.settings.defaultPlace);
+  lsSet("services", JSON.stringify(state.settings.services));
+  lsSet("defaultService", state.settings.defaultService);
 }
 
-/** Make sure a place can be chosen again; returns how it is spelled. @param {string} name */
-function addPlace(name) {
-  const p = cleanPlace(name);
+/** Make sure a service can be chosen again; returns how it is spelled. @param {string} name */
+function addService(name) {
+  const p = cleanService(name);
   if (!p) return "";
-  const have = placeList(state.ix, state.settings).find((x) => placeKey(x) === placeKey(p));
-  if (!have) saveSettings({ ...state.settings, places: [...state.settings.places, p] });
+  const have = serviceList(state.ix, state.settings).find((x) => serviceKey(x) === serviceKey(p));
+  if (!have) saveSettings({ ...state.settings, services: [...state.settings.services, p] });
   return have ?? p;
 }
 
-/** A select of places. `selected` is the chosen one ("" for none). @param {string} selected @param {string} attrs */
-function placeSelect(selected, attrs) {
-  const places = placeList(state.ix, state.settings);
-  const options = places.map((p) => `<option value="${esc(p)}"${placeKey(p) === placeKey(selected) ? " selected" : ""}>${esc(p)}</option>`).join("");
-  return `<select ${attrs}><option value="">No place</option>${options}<option value="__new">New place…</option></select>`;
+/** A select of services. `selected` is the chosen one ("" for none). @param {string} selected @param {string} attrs */
+function serviceSelect(selected, attrs) {
+  const services = serviceList(state.ix, state.settings);
+  const options = services.map((p) => `<option value="${esc(p)}"${serviceKey(p) === serviceKey(selected) ? " selected" : ""}>${esc(p)}</option>`).join("");
+  return `<select ${attrs}><option value="">No service</option>${options}<option value="__new">New service…</option></select>`;
 }
 
 /** @param {() => unknown} fn Run a handler, then redraw. The notice lasts until the next action. */
@@ -163,7 +163,7 @@ function episodeView(id) {
   const todayStr = today(Date.now());
 
   const viewings = en.viewings.length
-    ? `<ul class="plain">${en.viewings.map((v) => `<li class="viewing">${esc(formatDay(dayOf(v)))} ${placeSelect(v.place ?? "", `data-change="viewing-place" data-id="${esc(v.id)}" aria-label="Where you watched on ${esc(formatDay(dayOf(v)))}"`)} <button type="button" class="link" data-act="del-viewing" data-id="${esc(v.id)}" aria-label="Remove the viewing on ${esc(formatDay(dayOf(v)))}">Remove</button></li>`).join("")}</ul>`
+    ? `<ul class="plain">${en.viewings.map((v) => `<li class="viewing">${esc(formatDay(dayOf(v)))} ${serviceSelect(v.service ?? "", `data-change="viewing-service" data-id="${esc(v.id)}" aria-label="Service for the viewing on ${esc(formatDay(dayOf(v)))}"`)} <button type="button" class="link" data-act="del-viewing" data-id="${esc(v.id)}" aria-label="Remove the viewing on ${esc(formatDay(dayOf(v)))}">Remove</button></li>`).join("")}</ul>`
     : `<p class="muted">Not watched yet.</p>`;
 
   const ratingButtons = Array.from({ length: RATING_MAX }, (_, i) => i + 1)
@@ -198,8 +198,8 @@ function episodeView(id) {
     <form data-act="add-viewing" class="row">
       <label for="day">Watched on</label>
       <input id="day" type="date" name="day" value="${todayStr}" max="${todayStr}" required>
-      <label for="place">at</label>
-      ${placeSelect(state.formPlace ?? state.settings.defaultPlace, 'id="place" name="place" data-change="form-place"')}
+      <label for="service">on</label>
+      ${serviceSelect(state.formService ?? state.settings.defaultService, 'id="service" name="service" data-change="form-service"')}
       <button type="submit">Add viewing</button>
     </form>
 
@@ -238,31 +238,31 @@ function resultsHtml(f) {
     ${episodes.length > 200 ? `<p class="muted">Showing the first 200. Narrow it down with another filter.</p>` : ""}`;
 }
 
-/** Tags, places and recurring guests: the ways in when no filter is set. */
+/** Tags, services and recurring guests: the ways in when no filter is set. */
 function browseHtml() {
   const tags = tagList(state.ix);
-  const places = placeList(state.ix, state.settings);
-  const counts = placeCounts(state.ix);
-  const isDefault = (p) => state.settings.defaultPlace !== "" && placeKey(p) === placeKey(state.settings.defaultPlace);
-  const placeRows = places
+  const services = serviceList(state.ix, state.settings);
+  const counts = serviceCounts(state.ix);
+  const isDefault = (p) => state.settings.defaultService !== "" && serviceKey(p) === serviceKey(state.settings.defaultService);
+  const serviceRows = services
     .map((p) => {
-      const n = counts.get(placeKey(p)) ?? 0;
-      return `<li>${n ? `<a href="${searchHref({ place: p })}">${esc(p)}</a>` : esc(p)} <span class="muted">${n ? plural(n, "viewing") : "unused"}</span>${
+      const n = counts.get(serviceKey(p)) ?? 0;
+      return `<li>${n ? `<a href="${searchHref({ service: p })}">${esc(p)}</a>` : esc(p)} <span class="muted">${n ? plural(n, "viewing") : "unused"}</span>${
         isDefault(p)
-          ? ` <strong>Default</strong> <button type="button" class="link" data-act="default-place" data-place="">Clear default</button>`
-          : ` <button type="button" class="link" data-act="default-place" data-place="${esc(p)}">Make default</button>`
-      }${n ? "" : ` <button type="button" class="link" data-act="remove-place" data-place="${esc(p)}" aria-label="Remove ${esc(p)}">Remove</button>`}</li>`;
+          ? ` <strong>Default</strong> <button type="button" class="link" data-act="default-service" data-service="">Clear default</button>`
+          : ` <button type="button" class="link" data-act="default-service" data-service="${esc(p)}">Make default</button>`
+      }${n ? "" : ` <button type="button" class="link" data-act="remove-service" data-service="${esc(p)}" aria-label="Remove ${esc(p)}">Remove</button>`}</li>`;
     })
     .join("");
   const guests = recurringGuests(3);
   return `
     <h3>Tags</h3>
     ${tags.length ? `<ul class="plain">${tags.map((t) => `<li><a href="${searchHref({ tag: t.tag })}">${esc(t.tag)}</a> <span class="muted">${t.episodes.length}</span></li>`).join("")}</ul>` : `<p class="muted">No tags yet. Add one from an episode page.</p>`}
-    <h3>Places</h3>
-    ${places.length ? `<ul class="plain places">${placeRows}</ul>` : `<p class="muted">No places yet. Add one here or when you add a viewing.</p>`}
-    <form data-act="add-place" class="row">
-      <label for="new-place">Add a place</label>
-      <input id="new-place" name="place" maxlength="40" autocomplete="off" placeholder="Living room" required>
+    <h3>Services</h3>
+    ${services.length ? `<ul class="plain services">${serviceRows}</ul>` : `<p class="muted">No services yet. Add one here or when you add a viewing.</p>`}
+    <form data-act="add-service" class="row">
+      <label for="new-service">Add a service</label>
+      <input id="new-service" name="service" maxlength="40" autocomplete="off" placeholder="Netflix" required>
       <button type="submit">Add</button>
     </form>
     <details>
@@ -274,8 +274,8 @@ function browseHtml() {
 /** @param {import("./logic.js").Filters} f */
 function searchView(f) {
   const opt = (value, label, current) => `<option value="${esc(value)}"${String(current) === value ? " selected" : ""}>${esc(label)}</option>`;
-  const places = placeList(state.ix, state.settings);
-  if (f.place && !places.some((p) => placeKey(p) === placeKey(f.place))) places.push(f.place);
+  const services = serviceList(state.ix, state.settings);
+  if (f.service && !services.some((p) => serviceKey(p) === serviceKey(f.service))) services.push(f.service);
   return `
     <h2>Search</h2>
     <form data-filters class="filters" role="search" aria-label="Search episodes">
@@ -283,7 +283,7 @@ function searchView(f) {
       <label><span>Season</span><select name="season"><option value="">Any</option>${SEASONS.map((s) => opt(String(s.number), `Season ${s.number}`, f.season ?? "")).join("")}</select></label>
       <label><span>Watched</span><select name="watched">${opt("", "Any", f.watched)}${opt("yes", "Watched", f.watched)}${opt("no", "Not watched", f.watched)}</select></label>
       <label><span>Rating</span><select name="rating">${opt("", "Any", f.rating)}${opt("rated", "Rated", f.rating)}${opt("unrated", "Not rated", f.rating)}${[5, 6, 7, 8, 9, 10].map((n) => opt(String(n), n === 10 ? "10" : `${n} or higher`, f.rating)).join("")}</select></label>
-      <label><span>Place</span><select name="place"><option value="">Any</option>${places.map((p) => opt(p, p, placeKey(f.place) === placeKey(p) ? p : "")).join("")}</select></label>
+      <label><span>Service</span><select name="service"><option value="">Any</option>${services.map((p) => opt(p, p, serviceKey(f.service) === serviceKey(p) ? p : "")).join("")}</select></label>
       <label><span>Tag</span><input name="tag" list="tag-options" value="${esc(f.tag)}" autocomplete="off"></label>
       <label><span>Guest cast</span><input name="cast" list="cast-options" value="${esc(f.cast)}" autocomplete="off" placeholder="Name or character"></label>
       <label><span>Sort</span><select name="sort">${SORTS.map(([k, label]) => opt(k, label, f.sort)).join("")}</select></label>
@@ -305,7 +305,7 @@ function journalView() {
     const e = /** @type {import("./logic.js").Episode} */ (BY_ID.get(a.record.episode));
     const day = esc(formatDay(dayOf(a.record)));
     return a.kind === "viewing"
-      ? `<li><span class="muted">${day}</span> ✅ Watched ${epLink(e, true)}${a.record.place ? ` <span class="muted">at ${esc(a.record.place)}</span>` : ""}</li>`
+      ? `<li><span class="muted">${day}</span> ✅ Watched ${epLink(e, true)}${a.record.service ? ` <span class="muted">on ${esc(a.record.service)}</span>` : ""}</li>`
       : `<li><span class="muted">${day}</span> 📝 ${epLink(e, true)}<div class="note">${esc(a.record.text)}</div></li>`;
   });
   return `
@@ -332,7 +332,7 @@ function calendarView(ym) {
     .join("");
   const list = picked ? byDay.get(picked) ?? [] : [];
   const day = picked
-    ? `<h3>${esc(formatDay(picked))}</h3>${list.length ? `<ul class="plain">${list.map((v) => `<li>${epLink(/** @type {import("./logic.js").Episode} */ (BY_ID.get(v.episode)), true)}${v.place ? ` <span class="muted">at ${esc(v.place)}</span>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No episodes watched.</p>`}`
+    ? `<h3>${esc(formatDay(picked))}</h3>${list.length ? `<ul class="plain">${list.map((v) => `<li>${epLink(/** @type {import("./logic.js").Episode} */ (BY_ID.get(v.episode)), true)}${v.service ? ` <span class="muted">on ${esc(v.service)}</span>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No episodes watched.</p>`}`
     : `<p class="muted">Pick a day to see what you watched.</p>`;
   return `
     <h2>Journal</h2>
@@ -367,7 +367,7 @@ function settingsView() {
     <p class="muted">${empty ? "Nothing in the journal yet." : `In the journal: ${esc(counts)}.`} You can also drop a backup file onto this page.</p>
     ${
       p
-        ? `<div class="banner" role="group" aria-label="Import"><p>${esc(p.name)} holds ${esc(describe(p.journal))}.${p.dropped ? ` ${plural(p.dropped, "entry")} in it could not be read and will be skipped.` : ""} Merge adds what is missing and keeps the newer version of anything in both; it is safe to repeat. Replace deletes the journal on this device first.</p><div class="actions"><button type="button" class="primary" data-act="merge">Merge</button><button type="button" class="danger" data-act="replace">Replace</button><button type="button" data-act="import-cancel">Cancel</button></div></div>`
+        ? `<div class="banner" role="group" aria-label="Import"><p>${esc(p.name)} holds ${esc(describe(p.journal))}.${p.dropped ? ` ${plural(p.dropped, "entry")} in it could not be read and will be skipped.` : ""} Merge adds what is missing and keeps the newer version of anything in both; it is safe to repeat. Reservice deletes the journal on this device first.</p><div class="actions"><button type="button" class="primary" data-act="merge">Merge</button><button type="button" class="danger" data-act="replace">Reservice</button><button type="button" data-act="import-cancel">Cancel</button></div></div>`
         : ""
     }
     <h3>This device</h3>
@@ -393,7 +393,7 @@ function route() {
   // Addresses from before Search took over rankings and tags still work.
   if (a === "tags") return { title: "Search", html: searchView(emptyFilters()) };
   if (a === "tag") return { title: "Search", html: searchView({ ...emptyFilters(), tag: cleanTag(b) }) };
-  if (a === "place") return { title: "Search", html: searchView({ ...emptyFilters(), place: cleanPlace(b) }) };
+  if (a === "service") return { title: "Search", html: searchView({ ...emptyFilters(), service: cleanService(b) }) };
   if (a === "rankings") return { title: "Search", html: searchView({ ...parseFilters(new URLSearchParams({ season: b ?? "" })), sort: "best", rating: "rated" }) };
   if (a === "calendar") {
     const ym = cleanMonth(b) ?? today(Date.now()).slice(0, 7);
@@ -410,7 +410,7 @@ function render() {
   $("view").innerHTML = r.html;
   document.title = `${r.title} – ${SHOW.title}`;
   const first = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
-  const current = { "": "browse", season: "browse", ep: "browse", tags: "search", tag: "search", place: "search", rankings: "search", calendar: "journal", backup: "settings" }[first] ?? first;
+  const current = { "": "browse", season: "browse", ep: "browse", tags: "search", tag: "search", service: "search", rankings: "search", calendar: "journal", backup: "settings" }[first] ?? first;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.getAttribute("data-nav") === current) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -438,9 +438,9 @@ const ACTIONS = {
     const ep = currentEpisode();
     if (!ep) return;
     const data = new FormData(form);
-    const place = String(data.get("place") ?? "");
-    await keep("viewings", [makeViewing(ep, String(data.get("day") ?? ""), Date.now(), device.id, place === "__new" ? "" : place)]);
-    state.formPlace = null;
+    const service = String(data.get("service") ?? "");
+    await keep("viewings", [makeViewing(ep, String(data.get("day") ?? ""), Date.now(), device.id, service === "__new" ? "" : service)]);
+    state.formService = null;
   },
   "del-viewing": async (el) => {
     const v = state.journal.viewings.find((r) => r.id === el.dataset.id);
@@ -472,11 +472,11 @@ const ACTIONS = {
   },
   random: async () => openRandom(false),
   "random-unwatched": async () => openRandom(true),
-  "add-place": async (f, form) => {
-    addPlace(String(new FormData(form).get("place") ?? ""));
+  "add-service": async (f, form) => {
+    addService(String(new FormData(form).get("service") ?? ""));
   },
-  "default-place": async (el) => saveSettings({ ...state.settings, defaultPlace: el.dataset.place ?? "" }),
-  "remove-place": async (el) => saveSettings({ ...state.settings, places: state.settings.places.filter((p) => placeKey(p) !== placeKey(el.dataset.place ?? "")), defaultPlace: placeKey(state.settings.defaultPlace) === placeKey(el.dataset.place ?? "") ? "" : state.settings.defaultPlace }),
+  "default-service": async (el) => saveSettings({ ...state.settings, defaultService: el.dataset.service ?? "" }),
+  "remove-service": async (el) => saveSettings({ ...state.settings, services: state.settings.services.filter((p) => serviceKey(p) !== serviceKey(el.dataset.service ?? "")), defaultService: serviceKey(state.settings.defaultService) === serviceKey(el.dataset.service ?? "") ? "" : state.settings.defaultService }),
   "pick-day": async (el) => void (state.calDay = el.dataset.day ?? null),
   "edit-note": async (el) => void (state.editing = el.dataset.id ?? null),
   "cancel-edit": async () => void (state.editing = null),
@@ -551,7 +551,7 @@ async function applyImport(replace) {
     lsSet("lastBackupAt", new Date().toISOString());
   }
   state.journal = mergeJournals(state.journal, imp.journal);
-  // Places from both are kept. Merge keeps this device's default place; replace takes the file's.
+  // Services from both are kept. Merge keeps this device's default service; replace takes the file's.
   saveSettings(replace ? imp.settings : mergeSettings(state.settings, imp.settings));
   state.ix = index(state.journal);
   await saveRecords("episodes", state.journal.metas);
@@ -582,18 +582,18 @@ view.addEventListener("submit", (ev) => {
 view.addEventListener("change", (ev) => {
   const el = /** @type {HTMLSelectElement} */ (ev.target);
   const kind = el.dataset.change;
-  if (kind !== "form-place" && kind !== "viewing-place") return;
+  if (kind !== "form-service" && kind !== "viewing-service") return;
   act(async () => {
     let value = el.value;
     if (value === "__new") {
-      const name = cleanPlace(prompt("Name of the new place") ?? "");
-      if (name) value = addPlace(name);
-      else value = kind === "form-place" ? (state.formPlace ?? state.settings.defaultPlace) : (state.journal.viewings.find((r) => r.id === el.dataset.id)?.place ?? "");
+      const name = cleanService(prompt("Name of the new service") ?? "");
+      if (name) value = addService(name);
+      else value = kind === "form-service" ? (state.formService ?? state.settings.defaultService) : (state.journal.viewings.find((r) => r.id === el.dataset.id)?.service ?? "");
     }
-    if (kind === "form-place") state.formPlace = value;
+    if (kind === "form-service") state.formService = value;
     else {
       const v = state.journal.viewings.find((r) => r.id === el.dataset.id);
-      if (v && (v.place ?? "") !== value) await keep("viewings", [withPlace(v, value, Date.now())]);
+      if (v && (v.service ?? "") !== value) await keep("viewings", [withService(v, value, Date.now())]);
     }
   });
 });

@@ -11,17 +11,17 @@ export const NOTE_MAX = 20000;
 export const TAG_MAX = 40;
 export const TAGS_PER_EPISODE = 30;
 export const RATING_MAX = 10;
-export const PLACE_MAX = 40;
-export const PLACES_MAX = 100;
+export const SERVICE_MAX = 40;
+export const SERVICES_MAX = 100;
 
 /**
- * A reference episode, from data.js. `season` and `seq` (place in air order, from 1) are added here.
+ * A reference episode, from data.js. `season` and `seq` (service in air order, from 1) are added here.
  * @typedef {{ id: string, number: number, title: string, aired: string, minutes: number | null, synopsis: string, guests: [string, string][], season: number, seq: number }} Episode
  * The journal has three kinds of record, all keyed by `id` and merged by `updatedAt` (ADR 0005). `at` is when it happened (epoch
  * ms), `offset` the UTC offset in minutes there (east positive). Viewings and notes are removed by setting `deleted`, so an
  * import of an older backup cannot bring them back.
  * @typedef {{ id: string, rating: number | null, tags: string[], updatedAt: number, deviceId?: string }} Meta  one per episode: its id is the episode id
- * @typedef {{ id: string, episode: string, at: number, offset: number, updatedAt: number, place?: string, deleted?: true, deviceId?: string }} Viewing  `place` is where it was watched, one of the person's own places
+ * @typedef {{ id: string, episode: string, at: number, offset: number, updatedAt: number, service?: string, deleted?: true, deviceId?: string }} Viewing  `service` is what it was watched on (Netflix, a DVD box set), one of the person's own services
  * @typedef {{ id: string, episode: string, text: string, at: number, offset: number, updatedAt: number, deleted?: true, deviceId?: string }} Note
  * @typedef {{ metas: Meta[], viewings: Viewing[], notes: Note[] }} Journal
  * @typedef {{ meta: Meta | null, rating: number | null, tags: string[], viewings: Viewing[], notes: Note[] }} Entry  what the journal holds for one episode, deleted records left out
@@ -74,76 +74,76 @@ export function parseTags(text) {
   return [...new Set(String(text).split(/[,\n]/).map(cleanTag).filter(Boolean))];
 }
 
-// ---- places ----
+// ---- services ----
 
 /**
- * The person's own settings, kept with the backup: the places they watch in and which one is chosen by default.
- * @typedef {{ places: string[], defaultPlace: string }} Settings
+ * The person's own settings, kept with the backup: the services they watch on and which one is chosen by default.
+ * @typedef {{ services: string[], defaultService: string }} Settings
  */
 
-/** One place as stored: plain text, single spaces, at most 40 characters; "" if nothing is left. @param {any} v */
-export function cleanPlace(v) {
+/** One service as stored: plain text, single spaces, at most 40 characters; "" if nothing is left. @param {any} v */
+export function cleanService(v) {
   if (typeof v !== "string") return "";
   const s = v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim();
-  return Array.from(s).slice(0, PLACE_MAX).join("").trim();
+  return Array.from(s).slice(0, SERVICE_MAX).join("").trim();
 }
 
-/** Places that differ only in capital letters are the same place. @param {string} p */
-export const placeKey = (p) => p.toLowerCase();
+/** Services that differ only in capital letters are the same service. @param {string} p */
+export const serviceKey = (p) => p.toLowerCase();
 
-/** Cleaned places without repeats; the first spelling of a place is kept. @param {any} list @returns {string[]} */
-export function cleanPlaces(list) {
+/** Cleaned services without repeats; the first spelling of a service is kept. @param {any} list @returns {string[]} */
+export function cleanServices(list) {
   const seen = new Set();
   const out = [];
   for (const raw of Array.isArray(list) ? list : []) {
-    const p = cleanPlace(raw);
-    if (p && !seen.has(placeKey(p)) && out.length < PLACES_MAX) {
-      seen.add(placeKey(p));
+    const p = cleanService(raw);
+    if (p && !seen.has(serviceKey(p)) && out.length < SERVICES_MAX) {
+      seen.add(serviceKey(p));
       out.push(p);
     }
   }
   return out;
 }
 
-/** @param {any} v @returns {Settings} the default is always one of the places */
+/** @param {any} v @returns {Settings} the default is always one of the services */
 export function normalizeSettings(v) {
-  const places = cleanPlaces(v?.places);
-  const defaultPlace = cleanPlace(v?.defaultPlace);
-  const known = places.find((p) => placeKey(p) === placeKey(defaultPlace));
-  if (defaultPlace && !known) places.push(defaultPlace);
-  return { places, defaultPlace: known ?? defaultPlace };
+  const services = cleanServices(v?.services);
+  const defaultService = cleanService(v?.defaultService);
+  const known = services.find((p) => serviceKey(p) === serviceKey(defaultService));
+  if (defaultService && !known) services.push(defaultService);
+  return { services, defaultService: known ?? defaultService };
 }
 
-/** Both devices' places; the default on this device stays, else the other's. @param {Settings} mine @param {Settings} theirs */
-export const mergeSettings = (mine, theirs) => normalizeSettings({ places: [...mine.places, ...theirs.places], defaultPlace: mine.defaultPlace || theirs.defaultPlace });
+/** Both devices' services; the default on this device stays, else the other's. @param {Settings} mine @param {Settings} theirs */
+export const mergeSettings = (mine, theirs) => normalizeSettings({ services: [...mine.services, ...theirs.services], defaultService: mine.defaultService || theirs.defaultService });
 
-/** Every place that can be chosen: the saved ones and any used by a viewing, saved spelling first, sorted. @param {Map<string, Entry>} ix @param {Settings} settings */
-export function placeList(ix, settings) {
+/** Every service that can be chosen: the saved ones and any used by a viewing, saved spelling first, sorted. @param {Map<string, Entry>} ix @param {Settings} settings */
+export function serviceList(ix, settings) {
   const used = [];
-  for (const en of ix.values()) for (const v of en.viewings) if (v.place) used.push(v.place);
-  return cleanPlaces([...settings.places, settings.defaultPlace, ...used]).sort((a, b) => a.localeCompare(b));
+  for (const en of ix.values()) for (const v of en.viewings) if (v.service) used.push(v.service);
+  return cleanServices([...settings.services, settings.defaultService, ...used]).sort((a, b) => a.localeCompare(b));
 }
 
-/** How many viewings each place has, by place key. @param {Map<string, Entry>} ix @returns {Map<string, number>} */
-export function placeCounts(ix) {
+/** How many viewings each service has, by service key. @param {Map<string, Entry>} ix @returns {Map<string, number>} */
+export function serviceCounts(ix) {
   /** @type {Map<string, number>} */
   const counts = new Map();
-  for (const en of ix.values()) for (const v of en.viewings) if (v.place) counts.set(placeKey(v.place), (counts.get(placeKey(v.place)) ?? 0) + 1);
+  for (const en of ix.values()) for (const v of en.viewings) if (v.service) counts.set(serviceKey(v.service), (counts.get(serviceKey(v.service)) ?? 0) + 1);
   return counts;
 }
 
-/** The viewings at a place, newest first. @param {Map<string, Entry>} ix @param {string} place */
-export function viewingsAt(ix, place) {
+/** The viewings at a service, newest first. @param {Map<string, Entry>} ix @param {string} service */
+export function viewingsAt(ix, service) {
   const out = [];
-  for (const en of ix.values()) for (const v of en.viewings) if (v.place && placeKey(v.place) === placeKey(place)) out.push(v);
+  for (const en of ix.values()) for (const v of en.viewings) if (v.service && serviceKey(v.service) === serviceKey(service)) out.push(v);
   return out.sort((a, b) => b.at - a.at);
 }
 
-/** The viewing at another place, or with none (""). @param {Viewing} v @param {string} place @param {number} now @returns {Viewing} */
-export function withPlace(v, place, now) {
-  const { place: _old, ...rest } = v;
-  const p = cleanPlace(place);
-  return { ...rest, ...(p ? { place: p } : {}), updatedAt: now };
+/** The viewing at another service, or with none (""). @param {Viewing} v @param {string} service @param {number} now @returns {Viewing} */
+export function withService(v, service, now) {
+  const { service: _old, ...rest } = v;
+  const p = cleanService(service);
+  return { ...rest, ...(p ? { service: p } : {}), updatedAt: now };
 }
 
 // ---- records ----
@@ -171,7 +171,7 @@ export function normalizeViewing(r) {
     at: r.at,
     offset: finite(r.offset) ? r.offset : 0,
     updatedAt: finite(r.updatedAt) ? r.updatedAt : r.at,
-    ...(cleanPlace(r.place) ? { place: cleanPlace(r.place) } : {}),
+    ...(cleanService(r.service) ? { service: cleanService(r.service) } : {}),
     ...(r.deleted === true ? { deleted: /** @type {const} */ (true) } : {}),
     ...optDevice(r.deviceId),
   };
@@ -194,14 +194,14 @@ export function normalizeNote(r) {
 
 /**
  * A viewing on `day` (YYYY-MM-DD). Today's gets the current time; any other day is noon that day on this device.
- * @param {string} episode @param {string | null} day @param {number} now @param {string} deviceId @param {string} [place] @returns {Viewing}
+ * @param {string} episode @param {string | null} day @param {number} now @param {string} deviceId @param {string} [service] @returns {Viewing}
  */
-export function makeViewing(episode, day, now, deviceId, place = "") {
+export function makeViewing(episode, day, now, deviceId, service = "") {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? "");
   const past = m && day !== today(now) ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12).getTime() : now;
   const at = Number.isFinite(past) ? past : now;
-  const p = cleanPlace(place);
-  return { id: makeId(), episode, at, offset: offsetAt(at), updatedAt: now, ...(p ? { place: p } : {}), deviceId };
+  const p = cleanService(service);
+  return { id: makeId(), episode, at, offset: offsetAt(at), updatedAt: now, ...(p ? { service: p } : {}), deviceId };
 }
 
 /** @param {string} episode @param {string} text @param {number} now @param {string} deviceId @returns {Note | null} null when the text is empty */
@@ -335,11 +335,11 @@ export const SORTS = /** @type {const} */ ([
 /**
  * What the Search view filters by. Empty text and null mean "any".
  * `rating` is "", "rated", "unrated" or "5" to "10" (that rating or higher); `watched` is "", "yes" or "no".
- * @typedef {{ q: string, season: number | null, tag: string, cast: string, place: string, watched: "" | "yes" | "no", rating: string, notes: boolean, sort: "air" | "best" | "title" | "recent" | "most" }} Filters
+ * @typedef {{ q: string, season: number | null, tag: string, cast: string, service: string, watched: "" | "yes" | "no", rating: string, notes: boolean, sort: "air" | "best" | "title" | "recent" | "most" }} Filters
  */
 
 /** @returns {Filters} */
-export const emptyFilters = () => ({ q: "", season: null, tag: "", cast: "", place: "", watched: "", rating: "", notes: false, sort: "air" });
+export const emptyFilters = () => ({ q: "", season: null, tag: "", cast: "", service: "", watched: "", rating: "", notes: false, sort: "air" });
 
 /** Filters from an address query or a form, dropping anything that is not valid. @param {URLSearchParams | FormData} params @returns {Filters} */
 export function parseFilters(params) {
@@ -352,7 +352,7 @@ export function parseFilters(params) {
     season: Number.isInteger(season) && season >= 1 && season <= SEASONS.length ? season : null,
     tag: cleanTag(get("tag")),
     cast: get("cast").trim().slice(0, 80),
-    place: cleanPlace(get("place")),
+    service: cleanService(get("service")),
     watched: get("watched") === "yes" || get("watched") === "no" ? /** @type {"yes" | "no"} */ (get("watched")) : "",
     rating: rating === "rated" || rating === "unrated" || /^(5|6|7|8|9|10)$/.test(rating) ? rating : "",
     notes: get("notes") === "1",
@@ -367,7 +367,7 @@ export function filtersQuery(f) {
   if (f.season !== null) p.set("season", String(f.season));
   if (f.tag) p.set("tag", f.tag);
   if (f.cast) p.set("cast", f.cast);
-  if (f.place) p.set("place", f.place);
+  if (f.service) p.set("service", f.service);
   if (f.watched) p.set("watched", f.watched);
   if (f.rating) p.set("rating", f.rating);
   if (f.notes) p.set("notes", "1");
@@ -376,25 +376,25 @@ export function filtersQuery(f) {
 }
 
 /** Whether any filter narrows the episodes. The sort alone does not. @param {Filters} f */
-export const hasFilters = (f) => !!(f.q.trim() || f.season !== null || f.tag || f.cast || f.place || f.watched || f.rating || f.notes);
+export const hasFilters = (f) => !!(f.q.trim() || f.season !== null || f.tag || f.cast || f.service || f.watched || f.rating || f.notes);
 
 /**
  * The episodes that pass every filter, in the chosen order. `ranks` holds each rated episode's rank when sorting by best rated
  * (equal ratings share a rank: 1, 2, 2, 4). Text and cast compare without capitals or accents; the text must have every word,
- * in the title, synopsis, guest cast, code (`s3e5`, `3x05`), air date or the person's own tags, notes and places.
+ * in the title, synopsis, guest cast, code (`s3e5`, `3x05`), air date or the person's own tags, notes and services.
  * @param {Map<string, Entry>} ix @param {Filters} f @returns {{ episodes: Episode[], ranks: Map<string, number> }}
  */
 export function findEpisodes(ix, f) {
   const words = fold(f.q).split(/\s+/).filter(Boolean);
   const cast = fold(f.cast.trim());
-  const place = placeKey(f.place);
+  const service = serviceKey(f.service);
   const entry = (e) => /** @type {Entry} */ (ix.get(e.id));
   let list = EPISODES.filter((e) => {
     const en = entry(e);
     if (f.season !== null && e.season !== f.season) return false;
     if (f.tag && !en.tags.includes(f.tag)) return false;
     if (cast && !(GUEST_TEXT.get(e.id) ?? "").includes(cast)) return false;
-    if (place && !en.viewings.some((v) => v.place && placeKey(v.place) === place)) return false;
+    if (service && !en.viewings.some((v) => v.service && serviceKey(v.service) === service)) return false;
     if (f.watched === "yes" && !en.viewings.length) return false;
     if (f.watched === "no" && en.viewings.length) return false;
     if (f.notes && !en.notes.length) return false;
@@ -402,7 +402,7 @@ export function findEpisodes(ix, f) {
     if (f.rating === "unrated" && en.rating !== null) return false;
     if (/^\d+$/.test(f.rating) && (en.rating === null || en.rating < Number(f.rating))) return false;
     if (words.length) {
-      const text = `${REFERENCE.get(e.id)}\n${fold([...en.tags, ...en.notes.map((n) => n.text), ...en.viewings.map((v) => v.place ?? "")].join("\n"))}`;
+      const text = `${REFERENCE.get(e.id)}\n${fold([...en.tags, ...en.notes.map((n) => n.text), ...en.viewings.map((v) => v.service ?? "")].join("\n"))}`;
       if (!words.every((w) => text.includes(w))) return false;
     }
     return true;
@@ -494,12 +494,12 @@ export function activity(ix) {
 // ---- backup file ----
 
 /** @param {Journal} j @param {{ id: string, label: string }} device @param {number} now @param {Settings} [settings] */
-export const buildBackup = (j, device, now, settings = { places: [], defaultPlace: "" }) => ({
+export const buildBackup = (j, device, now, settings = { services: [], defaultService: "" }) => ({
   app: APP,
   schema: SCHEMA,
   exportedAt: new Date(now).toISOString(),
   device: deviceInfo(device),
-  settings: { ...(settings.places.length ? { places: settings.places } : {}), ...(settings.defaultPlace ? { defaultPlace: settings.defaultPlace } : {}) },
+  settings: { ...(settings.services.length ? { services: settings.services } : {}), ...(settings.defaultService ? { defaultService: settings.defaultService } : {}) },
   episodes: j.metas,
   viewings: j.viewings,
   notes: j.notes,
