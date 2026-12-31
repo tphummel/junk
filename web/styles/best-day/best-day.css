@@ -1,0 +1,441 @@
+/*
+ * best day: a style sheet inspired by the Best Day Brewing American Pils can and carton.
+ * Navy arch with a red and white keyline, a golden sun, soft slab caps, a gold script
+ * flourish and tight condensed fine print on white carton stock.
+ *
+ * Use (ADR 0003):  <link rel="stylesheet" href="/styles/best-day/best-day.css">
+ * Docs and live examples: /styles/best-day/
+ *
+ * Everything is prefixed: classes `bd-`, custom properties `--bd-`. The only
+ * element rules are under the opt-in `.bd` class, so linking the sheet changes
+ * nothing until a page asks for it. Light and dark mode follow the OS; set
+ * data-theme="light" or "dark" on <html> to force one.
+ *
+ * Effects: the only one is the sun's rays (.bd-sun), because the sun is the brand mark.
+ *
+ * Breaking changes (renaming or removing a class or token, changing what one
+ * means) go in a new file, best-day-2.css. Additive changes are fine here.
+ */
+
+/* ---- tokens ------------------------------------------------------------ */
+
+:root {
+  color-scheme: light dark;
+
+  /* palette, light (carton white). Contrast: text/bg 13.9, muted/bg 6.9, muted/surface 7.3,
+     red-ink/bg 5.3, red-ink/surface 5.7, gold-ink/bg 5.8, navy/bg 10.2, on-navy/navy 10.9,
+     on-navy-muted/navy 7.9, gold/navy 5.7, on-gold/gold 7.8, white/red 5.7, rule/bg 3.9, rule/surface 4.1 */
+  --bd-bg: #FBF8F1;
+  --bd-surface: #FFFFFF;
+  --bd-text: #14264F;
+  --bd-muted: #46567C;
+  --bd-navy: #1B3A7A;          /* the label: fills, with white or gold on top */
+  --bd-navy-deep: #12285A;     /* pressed states and edges */
+  --bd-red: #C8202F;           /* the keyline and sale flags: fills */
+  --bd-red-ink: #C8202F;       /* red as text or lines on bg and surface */
+  --bd-gold: #E9B52A;          /* the sun: fills */
+  --bd-gold-ink: #85590A;      /* gold as text on bg and surface */
+  --bd-on-navy: #FFFFFF;
+  --bd-on-navy-muted: #D3DCF0;
+  --bd-on-gold: #14264F;
+  --bd-on-red: #FFFFFF;
+  --bd-rule: #6B7DA8;          /* hairlines on bg and surface */
+  --bd-focus: #1B3A7A;
+
+  /* type */
+  --bd-font-display: "Cooper Black", "Cooper Std", "Windsor", "Rockwell Extra Bold", "Bookman Old Style", "Palatino Linotype", Georgia, serif;
+  --bd-font-body: "DIN Condensed", "Barlow Semi Condensed", "Roboto Condensed", "Arial Narrow", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --bd-font-script: "Snell Roundhand", "Apple Chancery", "Segoe Script", "Brush Script MT", Georgia, serif;
+  --bd-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bd-track-label: 0.08em;    /* condensed caps labels */
+
+  /* space */
+  --bd-space: 0.5rem;
+  --bd-radius: 0.4rem;
+  --bd-arch-rise: 9rem;        /* vertical radius of an arch top */
+
+  /* context: components read these, so the same markup works on the page
+     background and inside a .bd-panel */
+  --bd-fg: var(--bd-text);
+  --bd-fg-muted: var(--bd-muted);
+  --bd-line: var(--bd-rule);
+  --bd-heading: var(--bd-navy);
+  --bd-accent: var(--bd-gold-ink);
+  --bd-field: var(--bd-surface);     /* what sits under cells and inputs */
+}
+
+@media (prefers-color-scheme: dark) {
+  /* Contrast: text/bg 16.1, muted/bg 10.2, muted/surface 8.8, red-ink/bg 7.7, red-ink/surface 6.6,
+     gold-ink/bg 10.8, gold-ink/surface 9.2, rule/bg 5.6, rule/surface 4.8, on-gold/gold 7.8 */
+  :root:not([data-theme="light"]) {
+    --bd-bg: #0B1530;
+    --bd-surface: #13224A;
+    --bd-text: #F7F2E6;
+    --bd-muted: #B7C3E2;
+    --bd-red-ink: #FF8590;
+    --bd-gold-ink: #F0C24A;
+    --bd-rule: #7A8FC2;
+    --bd-focus: #F0C24A;
+    --bd-heading: #F7F2E6;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bd-bg: #0B1530;
+  --bd-surface: #13224A;
+  --bd-text: #F7F2E6;
+  --bd-muted: #B7C3E2;
+  --bd-red-ink: #FF8590;
+  --bd-gold-ink: #F0C24A;
+  --bd-rule: #7A8FC2;
+  --bd-focus: #F0C24A;
+  --bd-heading: #F7F2E6;
+}
+:root[data-theme="light"] { color-scheme: light; }
+
+/* ---- page: opt in with class="bd" on <body> ---------------------------- */
+
+.bd {
+  margin: 0;
+  background: var(--bd-bg);
+  color: var(--bd-fg);
+  font: 1.1rem/1.45 var(--bd-font-body);
+  -webkit-text-size-adjust: 100%;
+}
+.bd *, .bd *::before, .bd *::after { box-sizing: border-box; }
+.bd h1, .bd h2, .bd h3, .bd h4 {
+  font-family: var(--bd-font-display);
+  font-weight: 900;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--bd-heading);
+  margin: 0 0 0.5em;
+}
+.bd h1 { font-size: clamp(2.6rem, 9vw, 4.75rem); }
+.bd h2 { font-size: clamp(1.7rem, 4.5vw, 2.5rem); }
+.bd h3 { font-size: 1.3rem; }
+.bd h4 { font-size: 1rem; letter-spacing: var(--bd-track-label); }
+.bd a { color: var(--bd-red-ink); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+.bd a:hover { text-decoration-thickness: 2px; }
+.bd :focus-visible { outline: 3px solid var(--bd-focus); outline-offset: 2px; }
+.bd code, .bd kbd { font-family: var(--bd-font-mono); font-size: 0.85em; }
+
+/* ---- type -------------------------------------------------------------- */
+
+/* soft slab caps, the "BEST DAY BREWING" lettering */
+.bd-title {
+  font-family: var(--bd-font-display);
+  font-weight: 900;
+  text-transform: uppercase;
+  line-height: 0.95;
+  color: var(--bd-heading);
+  margin: 0;
+}
+.bd-title--xl { font-size: clamp(2.8rem, 11vw, 6rem); }
+.bd-title--lg { font-size: clamp(2rem, 6vw, 3.25rem); }
+.bd-title--md { font-size: clamp(1.4rem, 4vw, 2rem); }
+
+/* italic script, "Non-Alcoholic"; gold on navy, amber on white */
+.bd-script {
+  font-family: var(--bd-font-script);
+  font-style: italic;
+  font-weight: 700;
+  font-size: 1.5rem;
+  line-height: 1.1;
+  color: var(--bd-accent);
+}
+/* script with a rule under it, "Always" in the tagline */
+.bd-script--ruled { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.18em; }
+
+/* tight condensed caps: fine print and labels */
+.bd-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-transform: uppercase;
+  letter-spacing: var(--bd-track-label);
+  color: var(--bd-fg-muted);
+}
+
+/* "Always A Best Day": script plus heavy caps */
+.bd-tagline {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4em;
+  font-family: var(--bd-font-display);
+  font-weight: 900;
+  font-size: clamp(1.4rem, 4.5vw, 2.2rem);
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--bd-heading);
+}
+.bd-tagline .bd-script { font-size: 1.2em; text-transform: none; color: var(--bd-heading); }
+
+/* the roll call, "Brewed for doers, daydreamers, grill masters..." */
+.bd-roll {
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--bd-fg);
+  max-width: 40rem;
+}
+.bd-roll em { font-family: var(--bd-font-script); font-weight: 700; text-transform: none; color: var(--bd-accent); }
+
+.bd-copy { font-size: 1.05rem; line-height: 1.45; color: var(--bd-fg); max-width: 36rem; }
+.bd-copy--center { text-align: center; margin-inline: auto; }
+
+/* ---- sun: the brand mark ------------------------------------------------ */
+
+/* Rays are a conic stripe masked to a ring, the disc is the middle. This is the
+   one effect in the sheet, because the sun is what the label is. */
+.bd-sun {
+  --bd-sun-size: 7rem;
+  position: relative;
+  display: inline-block;
+  width: var(--bd-sun-size);
+  aspect-ratio: 1;
+  flex: none;
+  background: repeating-conic-gradient(from -2.5deg, var(--bd-gold) 0 5deg, transparent 5deg 10deg);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 0 64%, #000 65% 100%);
+  mask: radial-gradient(circle closest-side, transparent 0 64%, #000 65% 100%);
+}
+.bd-sun::after {
+  content: "";
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+  background: var(--bd-gold);
+}
+.bd-sun--sm { --bd-sun-size: 3rem; }
+.bd-sun--lg { --bd-sun-size: 11rem; }
+/* the disc is outside the mask on a wrapper, so a sun with content keeps it readable */
+.bd-sun-wrap { position: relative; display: inline-grid; place-items: center; }
+.bd-sun-wrap > .bd-sun { grid-area: 1 / 1; }
+.bd-sun-wrap > .bd-sun-text {
+  grid-area: 1 / 1;
+  position: relative;
+  z-index: 1;
+  max-width: 34%;
+  text-align: center;
+  font-family: var(--bd-font-display);
+  font-weight: 900;
+  line-height: 1;
+  color: var(--bd-on-gold);
+}
+
+/* ---- panel: the navy label with a red and white keyline ---------------- */
+
+.bd-panel {
+  --bd-fg: var(--bd-on-navy);
+  --bd-fg-muted: var(--bd-on-navy-muted);
+  --bd-line: var(--bd-on-navy-muted);
+  --bd-heading: var(--bd-on-navy);
+  --bd-accent: var(--bd-gold);
+  --bd-field: var(--bd-navy-deep);
+  position: relative;
+  padding: clamp(1.25rem, 4vw, 2.25rem);
+  color: var(--bd-fg);
+  background: var(--bd-navy);
+  border-radius: var(--bd-radius);
+  /* white ring then red ring, the can's keyline */
+  box-shadow: 0 0 0 3px var(--bd-surface), 0 0 0 6px var(--bd-red);
+  margin: 6px;
+}
+.bd-panel a { color: var(--bd-gold); }
+.bd-panel--center { text-align: center; }
+
+/* the arch: the carton's tall arched label. It rises to a half-round top. */
+.bd-arch {
+  border-radius: 50% 50% var(--bd-radius) var(--bd-radius) / var(--bd-arch-rise) var(--bd-arch-rise) var(--bd-radius) var(--bd-radius);
+  padding-top: calc(var(--bd-arch-rise) * 0.45);
+  text-align: center;
+}
+/* the oval: the can's rounded label */
+.bd-oval {
+  border-radius: 50% / 28%;
+  text-align: center;
+  padding-inline: clamp(1.5rem, 6vw, 3rem);
+}
+
+/* paper variant: carton white with a navy rule, for content that stays quiet */
+.bd-card {
+  padding: clamp(1rem, 3vw, 1.75rem);
+  background: var(--bd-surface);
+  color: var(--bd-fg);
+  border: 2px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+}
+
+/* ---- facts: the strip at the foot of the carton ------------------------- */
+
+/* "SIX 12 FL. OZ. CANS | NON-ALCOHOLIC | 33 CALORIES" */
+.bd-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding-top: 0.75rem;
+  border-top: 2px solid var(--bd-line);
+  color: var(--bd-fg);
+}
+.bd-fact { display: grid; gap: 0.1rem; min-width: 0; }
+.bd-fact--end { text-align: right; }
+.bd-fact-value {
+  font-family: var(--bd-font-display);
+  font-weight: 900;
+  font-size: 1.9rem;
+  line-height: 1;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--bd-heading);
+}
+.bd-fact-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: var(--bd-track-label);
+  color: var(--bd-fg-muted);
+}
+
+/* ---- table ------------------------------------------------------------- */
+
+.bd-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--bd-fg);
+  border: 2px solid var(--bd-line);
+}
+.bd-table caption {
+  caption-side: top;
+  padding: 0 0 0.5rem;
+  text-align: left;
+  font-family: var(--bd-font-display);
+  font-weight: 900;
+  font-size: 1.2rem;
+  text-transform: uppercase;
+  color: var(--bd-heading);
+}
+.bd-table th, .bd-table td { padding: 0.5rem 0.85rem; text-align: left; border-bottom: 1px solid var(--bd-line); }
+.bd-table thead th {
+  background: var(--bd-navy);
+  color: var(--bd-on-navy);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: var(--bd-track-label);
+  border-bottom: 3px solid var(--bd-red);
+}
+.bd-table tbody th { font-weight: 700; text-transform: uppercase; letter-spacing: var(--bd-track-label); }
+.bd-table td { font-variant-numeric: tabular-nums; }
+.bd-table .bd-num { text-align: right; }
+.bd-table-wrap { overflow-x: auto; }
+
+/* ---- controls ---------------------------------------------------------- */
+
+.bd-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.5rem;
+  font: 700 1rem/1 var(--bd-font-body);
+  text-transform: uppercase;
+  letter-spacing: var(--bd-track-label);
+  text-decoration: none;
+  cursor: pointer;
+  color: var(--bd-on-gold);
+  background: var(--bd-gold);
+  border: 2px solid var(--bd-navy);
+  border-radius: 999px;
+}
+.bd-button:hover { background: #F2C54E; }
+.bd-button:active { background: #D4A01C; }
+.bd-button[disabled], .bd-button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+
+.bd-button--navy { color: var(--bd-on-navy); background: var(--bd-navy); border-color: var(--bd-navy); }
+.bd-button--navy:hover { background: #2A4C97; }
+.bd-button--navy:active { background: var(--bd-navy-deep); }
+.bd-button--ghost { color: var(--bd-fg); background: transparent; border-color: var(--bd-line); }
+.bd-button--ghost:hover { background: transparent; border-color: var(--bd-fg); }
+.bd-button--ghost:active { background: transparent; opacity: 0.75; }
+/* on navy the gold edge disappears into nothing, so edge it in white */
+.bd-panel .bd-button { border-color: var(--bd-on-navy); }
+.bd-button--block { display: flex; width: 100%; }
+
+.bd-field { display: grid; gap: 0.3rem; }
+.bd-input, .bd-select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.85rem;
+  font: 1.1rem/1.3 var(--bd-font-body);
+  color: var(--bd-text);
+  background: var(--bd-surface);
+  border: 2px solid var(--bd-rule);
+  border-radius: var(--bd-radius);
+}
+.bd-input::placeholder { color: var(--bd-muted); opacity: 1; }
+.bd-input:focus-visible, .bd-select:focus-visible { outline: 3px solid var(--bd-focus); outline-offset: 1px; }
+.bd-input[aria-invalid="true"] { border-color: var(--bd-red-ink); box-shadow: inset 5px 0 0 var(--bd-red-ink); }
+/* inputs keep carton white and dark text on the navy panel too */
+.bd-panel .bd-input, .bd-panel .bd-select { color: #14264F; background: #FFFFFF; }
+.bd-panel .bd-input::placeholder { color: #46567C; }
+
+/* ---- badge, seal, divider ----------------------------------------------- */
+
+/* pill marking an exception or a category */
+.bd-badge {
+  display: inline-block;
+  padding: 0.1rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-transform: uppercase;
+  letter-spacing: var(--bd-track-label);
+  color: var(--bd-fg);
+  border: 2px solid var(--bd-line);
+  border-radius: 999px;
+}
+.bd-badge--gold { color: var(--bd-on-gold); background: var(--bd-gold); border-color: var(--bd-gold); }
+.bd-badge--red { color: var(--bd-on-red); background: var(--bd-red); border-color: var(--bd-red); }
+
+/* gold award disc, "Best in show and double gold winner" */
+.bd-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.15;
+  text-transform: uppercase;
+  color: var(--bd-heading);
+}
+.bd-seal::before {
+  content: "";
+  flex: none;
+  width: 2.4rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--bd-gold);
+  box-shadow: inset 0 0 0 3px var(--bd-gold), inset 0 0 0 4.5px var(--bd-bg);
+}
+
+/* red, white and navy bands, the keyline on its own */
+.bd-divider {
+  height: 0.9rem;
+  margin: 1.5rem 0;
+  border: 0;
+  background: linear-gradient(var(--bd-red) 0 33%, transparent 33% 50%, var(--bd-navy) 50% 100%);
+}
+:root[data-theme="dark"] .bd-divider { background: linear-gradient(var(--bd-red-ink) 0 33%, transparent 33% 50%, var(--bd-on-navy-muted) 50% 100%); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .bd-divider { background: linear-gradient(var(--bd-red-ink) 0 33%, transparent 33% 50%, var(--bd-on-navy-muted) 50% 100%); }
+}
+.bd-panel .bd-divider { background: linear-gradient(var(--bd-red) 0 33%, transparent 33% 50%, var(--bd-on-navy-muted) 50% 100%); }
+
+@media print {
+  .bd-panel, .bd-sun, .bd-button { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
