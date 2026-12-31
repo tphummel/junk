@@ -909,7 +909,7 @@ document.addEventListener("click", async (ev) => {
       break;
     case "export-raw":
       // Raw and unformatted on purpose: this works even if the drawing code is what failed.
-      download("metroid-3-raw-backup.json", JSON.stringify({ format: "metroid-3-raw", exportedAt: new Date().toISOString(), games: [...games.values()] }, null, 2));
+      download("metroid-3-raw-backup.json", JSON.stringify({ format: "metroid-3-raw", exportedAt: new Date().toISOString(), games: [...games.values()] }));
       break;
     case "clear-cache":
       // App files only (service worker and its cache). Your games are in IndexedDB and are not touched.

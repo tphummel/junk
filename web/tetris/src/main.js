@@ -221,7 +221,7 @@ function refreshTitle() {
 async function exportBackup() {
   const now = Date.now();
   const name = backupFileName(now, device);
-  const how = await saveBackupFile(name, scorecardJson(buildBackup(loadScores(storage), device, now)));
+  const how = await saveBackupFile(name, JSON.stringify(buildBackup(loadScores(storage), device, now)) + "\n");
   if (how === "cancelled") return;
   lsSet("lastBackupAt", new Date().toISOString());
   backupNote = how === "shared" ? "Shared the backup." : `Saved ${name}.`;

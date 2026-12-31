@@ -538,7 +538,7 @@ const stamp = () => new Date().toISOString().slice(0, 10)
 
 function exportJson () {
   const data = { format: FORMAT, version: VERSION, exportedAt: new Date().toISOString(), settings: state.settings, session: state.session, attempts: state.attempts }
-  download(`math-game-${stamp()}.json`, 'application/json', JSON.stringify(data, null, 2))
+  download(`math-game-${stamp()}.json`, 'application/json', JSON.stringify(data))
 }
 
 function exportCsv () {

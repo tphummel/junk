@@ -1,4 +1,4 @@
-const CACHE_NAME = 'solitaire-v10';
+const CACHE_NAME = 'solitaire-v11';
 const STATE_CACHE = 'solitaire-state';
 
 const PRECACHE = [

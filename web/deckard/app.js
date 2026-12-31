@@ -1219,7 +1219,7 @@ function renderStamp() {
 function setLastBackup() { state.lastBackupAt = Date.now(); lsSet(KEY.last, String(state.lastBackupAt)); }
 function backupFile() {
   const now = Date.now();
-  const json = JSON.stringify(buildExport(state.stamp, mergeDays([...state.days.values()], []), now), null, 2);
+  const json = JSON.stringify(buildExport(state.stamp, mergeDays([...state.days.values()], []), now));
   return new File([json], exportName(now), { type: "application/json" });
 }
 function exportBackup() {

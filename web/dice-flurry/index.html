@@ -374,7 +374,7 @@
       if (!rs.length) return;
       const now = new Date();
       const name = `${base}-${now.toISOString().slice(0, 10)}.json`;
-      const file = new File([JSON.stringify(buildBackup(sess, rs, now), null, 2)], name, { type: 'application/json' });
+      const file = new File([JSON.stringify(buildBackup(sess, rs, now))], name, { type: 'application/json' });
       const done = () => { if (full) { store.set(K.last, new Date().toISOString()); renderBackup(); } };
       if (navigator.canShare?.({ files: [file] })) {
         try { await navigator.share({ files: [file], title: name }); done(); return; }

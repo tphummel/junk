@@ -770,7 +770,7 @@
     $('exportAll').addEventListener('click', () => exportBackup());
     async function exportBackup() {
       const name = deviceBackupName('monopoly-asset-manager', new Date().toISOString().slice(0, 10), device);
-      const text = JSON.stringify(buildBackup(games, deviceInfo(device), Date.now()), null, 2);
+      const text = JSON.stringify(buildBackup(games, deviceInfo(device), Date.now()));
       if (await saveBackupFile(name, text) === 'cancelled') return;
       lsSet('lastBackupAt', new Date().toISOString()); showBackup();
     }

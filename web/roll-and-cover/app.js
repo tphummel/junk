@@ -306,7 +306,7 @@ $('sim').addEventListener('click', toggleSim);
 $('abandon').addEventListener('click', () => {
   if (confirm('Abandon this game? It will not be recorded.')) { stopSim(); state.current[state.mode] = { startedAt: null, rolls: [] }; save(); render(); }
 });
-$('exJson').addEventListener('click', () => download(`roll-and-cover-${stamp()}.json`, JSON.stringify(exportData(), null, 2), 'application/json'));
+$('exJson').addEventListener('click', () => download(`roll-and-cover-${stamp()}.json`, JSON.stringify(exportData()), 'application/json'));
 $('exCsv').addEventListener('click', () => download(`roll-and-cover-${stamp()}.csv`, toCsv(state.games), 'text/csv'));
 $('exCopy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(JSON.stringify(exportData())); say('Copied to clipboard.'); } catch { say('Copy failed; use Download instead.', true); }

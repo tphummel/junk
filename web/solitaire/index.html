@@ -1009,7 +1009,7 @@ function backupStatus(){return 'Last backup: '+backupLastText(lsGet(LAST_BACKUP_
 // Always a download: this page never offers the share sheet.
 async function exportHistory(){
   const backup={app:'solitaire',schema:1,exportedAt:new Date().toISOString(),device:deviceInfo(DEVICE),settings:{},games:loadHistory()};
-  await saveBackupFile(deviceBackupName('solitaire',pacificDate(),DEVICE),JSON.stringify(backup,null,2),{share:false});
+  await saveBackupFile(deviceBackupName('solitaire',pacificDate(),DEVICE),JSON.stringify(backup),{share:false});
   lsSet(LAST_BACKUP_KEY,new Date().toISOString());
   renderBackup();
 }

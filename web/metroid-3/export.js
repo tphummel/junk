@@ -51,7 +51,7 @@ export function download(filename, text, type = "application/json") {
 
 /** @param {Game[]} games @param {number} [now] */
 export function backupJson(games, now = Date.now()) {
-  return JSON.stringify(toExportJson(games, now), null, 2);
+  return JSON.stringify(toExportJson(games, now));
 }
 
 /** @param {Game} game */

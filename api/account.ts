@@ -502,7 +502,7 @@ app.get("/data/export", async (c) => {
   await event(c, auth.user.id, "data_exported", `${Object.keys(apps).length} app sections`, now);
   c.header("Content-Type", "application/json; charset=utf-8");
   c.header("Content-Disposition", `attachment; filename="account-backup-${new Date(now).toISOString().slice(0, 10)}.json"`);
-  return c.body(JSON.stringify(body, null, 2));
+  return c.body(JSON.stringify(body));
 });
 
 app.post("/data/delete", async (c) => {

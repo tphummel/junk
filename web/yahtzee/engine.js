@@ -556,7 +556,7 @@ function historyBackup() {
 // hand over the full history; only this full backup sets lastBackupAt. Always a download (this page never offers the share sheet).
 async function exportHistory() {
   const name = deviceBackupName('yahtzee', dateKey(new Date()), DEVICE);
-  await saveBackupFile(name, JSON.stringify(historyBackup(), null, 2), { share: false });
+  await saveBackupFile(name, JSON.stringify(historyBackup()), { share: false });
   lsSet(LAST_BACKUP_KEY, new Date().toISOString());
 }
 

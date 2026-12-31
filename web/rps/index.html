@@ -1004,7 +1004,7 @@ async function saveBackupFile(name, text, opts = {}) {
   })
   async function exportBackup () {
     const name = 'rps-backup-' + stamp() + '-' + deviceSlug(device) + '.json'
-    if (await saveBackupFile(name, JSON.stringify(allExport(), null, 2)) === 'cancelled') return
+    if (await saveBackupFile(name, JSON.stringify(allExport())) === 'cancelled') return
     lsSet('lastBackupAt', new Date().toISOString())
     render()
   }
