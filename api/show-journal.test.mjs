@@ -10,7 +10,7 @@ import { SHARED, SHOWS, syncCopies } from "../skill/new-show-journal/scripts/syn
 const logic = await import("../web/friends/logic.js");
 const {
   BY_ID, EPISODES, SEASONS, activity, buildBackup, changeMeta, cleanMonth, cleanService, cleanServices, cleanTag, code, dayOf, describe, formatDay, formatMonth, hasData, index, makeNote, makeViewing,
-  mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeSettings, normalizeViewing, migrateRatings, parseBackup, parseFilters, parseTags, pickRandom, serviceCounts, serviceList, recurringGuests, removed, shiftMonth, stats, tagList, today, viewingsAt, viewingsByDay, withRating, withService,
+  mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeSettings, normalizeViewing, parseBackup, parseFilters, parseTags, pickRandom, serviceCounts, serviceList, recurringGuests, removed, shiftMonth, stats, tagList, today, viewingsAt, viewingsByDay, withRating, withService,
   emptyFilters, filtersQuery, findEpisodes, guestNamed, hasFilters,
 } = logic;
 
@@ -168,7 +168,7 @@ test("notes: empty text makes nothing", () => {
 test("records that cannot be read are dropped, the rest normalized", () => {
   assert.equal(normalizeMeta({ id: "s99e99", updatedAt: 1 }), null);
   assert.deepEqual(normalizeMeta({ id: "s01e01", rating: 11, tags: ["A", "a", 5], updatedAt: 1 }), { id: "s01e01", tags: ["a"], updatedAt: 1 }, "a rating out of range is dropped");
-  assert.equal(normalizeMeta({ id: "s01e01", rating: 8, tags: [], updatedAt: 1 }).rating, 8, "an old rating is kept until it is migrated");
+  assert.equal("rating" in normalizeMeta({ id: "s01e01", rating: 8, tags: [], updatedAt: 1 }), false, "an episode has no rating of its own");
   assert.equal(normalizeViewing({ id: "v", episode: "s01e01", at: 5, rating: 7 }).rating, 7);
   for (const bad of [0, 11, 7.5, "7", null]) assert.equal("rating" in normalizeViewing({ id: "v", episode: "s01e01", at: 5, rating: bad }), false);
   assert.equal(normalizeViewing({ id: "v", episode: "nope", at: 1 }), null);
@@ -298,11 +298,6 @@ test("backup: services and the default go in settings, and old files without the
   const back = parseBackup(JSON.stringify(file));
   assert.deepEqual(back.settings, { services: ["Den", "Cabin"], defaultService: "Den" });
   assert.equal(back.journal.viewings.find((v) => v.id === j.viewings[0].id).service, "Den");
-  const oldRated = parseBackup(JSON.stringify({ app: "friends", schema: 1, episodes: [{ id: "s01e01", rating: 8, tags: [], updatedAt: 1 }], viewings: [{ id: "a", episode: "s01e01", at: 5 }], notes: [] }), NOW, DEV);
-  assert.equal(oldRated.ok, true);
-  assert.equal(oldRated.journal.viewings[0].rating, 8, "a schema 1 file's rating moves onto its viewing on import");
-  assert.equal(oldRated.journal.metas.some((m) => "rating" in m), false);
-  assert.equal(describe(oldRated.journal), "1 viewing, 1 rating, 0 notes");
   const old = parseBackup(JSON.stringify({ app: "friends", schema: 1, settings: {}, episodes: [], viewings: [{ id: "a", episode: "s01e01", at: 5 }], notes: [] }));
   assert.equal(old.ok, true);
   assert.deepEqual(old.settings, { services: [], defaultService: "" });
@@ -329,43 +324,7 @@ test("rating belongs to a viewing; an episode's rating is its latest rated viewi
   assert.equal(makeViewing("s01e01", null, NOW, DEV, "", 8).rating, 8);
   assert.equal("rating" in makeViewing("s01e01", null, NOW, DEV, "", 0), false);
   assert.equal("rating" in makeViewing("s01e01", null, NOW, DEV), false);
-  assert.equal(changeMeta({ id: "s01e01", tags: ["a"], rating: 8, updatedAt: 1 }, "s01e01", { tags: ["b"] }, NOW, DEV).rating, undefined, "a meta never carries a rating again");
-});
-
-test("migrate: an old per-episode rating moves onto a viewing, once", () => {
-  const later = NOW + 5;
-  const old = {
-    metas: [
-      { id: "s01e01", rating: 8, tags: ["x"], updatedAt: 100 }, // watched twice: goes on the latest
-      { id: "s01e02", rating: 5, tags: [], updatedAt: 200 }, // rated, never logged: gets a viewing
-      { id: "s01e03", rating: 4, tags: [], updatedAt: 300 }, // already has a rated viewing: that one wins
-      { id: "s01e04", tags: ["y"], updatedAt: 400 }, // nothing to move
-    ],
-    viewings: [
-      { id: "a", episode: "s01e01", at: 10, offset: 0, updatedAt: 10 },
-      { id: "b", episode: "s01e01", at: 20, offset: 0, updatedAt: 20 },
-      { id: "c", episode: "s01e03", at: 30, offset: 0, updatedAt: 30, rating: 9 },
-      { id: "d", episode: "s01e01", at: 99, offset: 0, updatedAt: 99, deleted: true }, // a removed viewing does not count
-    ],
-    notes: [],
-  };
-  const { journal, changed } = migrateRatings(old, later, DEV);
-  assert.equal(changed, true);
-  assert.deepEqual(journal.viewings.filter((v) => v.episode === "s01e01").map((v) => [v.id, v.rating]), [["a", undefined], ["b", 8], ["d", undefined]]);
-  const made = journal.viewings.find((v) => v.episode === "s01e02");
-  assert.deepEqual([made.id, made.at, made.rating, made.updatedAt, made.deviceId], ["rating-s01e02", 200, 5, later, DEV], "dated when it was rated");
-  assert.equal(journal.viewings.find((v) => v.id === "c").rating, 9);
-  assert.equal(journal.viewings.some((v) => v.episode === "s01e03" && v.id !== "c"), false, "no extra viewing when one is already rated");
-  assert.equal(journal.metas.some((m) => "rating" in m), false);
-  assert.deepEqual(journal.metas.map((m) => [m.id, m.tags, m.updatedAt === later || m.id === "s01e04"]), [["s01e01", ["x"], true], ["s01e02", [], true], ["s01e03", [], true], ["s01e04", ["y"], true]]);
-  const ix = index(journal);
-  assert.deepEqual(["s01e01", "s01e02", "s01e03"].map((id) => ix.get(id).rating), [8, 5, 9]);
-  const again = migrateRatings(journal, later + 1, DEV);
-  assert.equal(again.changed, false);
-  assert.equal(again.journal, journal, "a second run changes nothing");
-  // a restored old backup on a migrated device: the same ids, so nothing is duplicated
-  const merged = mergeJournals(journal, migrateRatings(old, later + 2, "other-device").journal);
-  assert.equal(merged.viewings.filter((v) => v.episode === "s01e02").length, 1);
+  assert.equal(changeMeta({ id: "s01e01", tags: ["a"], updatedAt: 1 }, "s01e01", { tags: ["b"] }, NOW, DEV).rating, undefined, "a meta never carries a rating");
 });
 
 test("deleted viewings and notes are hidden", () => {
@@ -485,7 +444,7 @@ test("backup: round trips, and bad files change nothing", () => {
   const j = sample();
   const file = buildBackup(j, DEVICE, NOW);
   assert.equal(file.app, "friends");
-  assert.equal(file.schema, 2);
+  assert.equal(file.schema, 1);
   assert.deepEqual(file.device, { id: DEV });
   assert.deepEqual(file.settings, {});
   const back = parseBackup(JSON.stringify(file));

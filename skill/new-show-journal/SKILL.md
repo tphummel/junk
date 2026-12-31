@@ -74,7 +74,7 @@ export default {
 
 ## Backup file shape
 
-`{ app, schema: 2, exportedAt, device, settings, episodes, viewings, notes }`. `settings` is `{ services?: string[], defaultService?: string }`, left out when empty; they live in `localStorage` as `<app>:services` and `<app>:defaultService`. `episodes` holds one record per episode that has tags (`id` is the episode id). Schema 1 also had a `rating` there; `parseBackup` and the page's start-up move it onto a viewing with `migrateRatings`. Viewings and notes have their own `id`, `episode`, `at`, `offset`, `updatedAt`, `deviceId` and, once removed, `deleted: true`; a viewing may also have a `rating` (1 to 10) and a `service`. Everything merges by `id`, the later `updatedAt` wins.
+`{ app, schema: 1, exportedAt, device, settings, episodes, viewings, notes }`. `settings` is `{ services?: string[], defaultService?: string }`, left out when empty; they live in `localStorage` as `<app>:services` and `<app>:defaultService`. `episodes` holds one record per episode that has tags (`id` is the episode id). Viewings and notes have their own `id`, `episode`, `at`, `offset`, `updatedAt`, `deviceId` and, once removed, `deleted: true`; a viewing may also have a `rating` (1 to 10) and a `service`. Everything merges by `id`, the later `updatedAt` wins.
 
 ## Navigation
 

@@ -6,7 +6,7 @@ import { backupProblem, deviceInfo, mergeById, newDeviceId } from "./browser-dat
 
 export { SHOW };
 export const APP = SHOW.app;
-export const SCHEMA = 2;
+export const SCHEMA = 1;
 export const NOTE_MAX = 20000;
 export const TAG_MAX = 40;
 export const TAGS_PER_EPISODE = 30;
@@ -20,7 +20,7 @@ export const SERVICES_MAX = 100;
  * The journal has three kinds of record, all keyed by `id` and merged by `updatedAt` (ADR 0005). `at` is when it happened (epoch
  * ms), `offset` the UTC offset in minutes there (east positive). Viewings and notes are removed by setting `deleted`, so an
  * import of an older backup cannot bring them back.
- * @typedef {{ id: string, tags: string[], updatedAt: number, deviceId?: string, rating?: number }} Meta  one per episode: its id is the episode id. `rating` only appears in data from before ratings moved to viewings; `migrateRatings` removes it
+ * @typedef {{ id: string, tags: string[], updatedAt: number, deviceId?: string }} Meta  one per episode: its id is the episode id
  * @typedef {{ id: string, episode: string, at: number, offset: number, updatedAt: number, rating?: number, service?: string, deleted?: true, deviceId?: string }} Viewing  `rating` is 1 to 10, how this viewing was; `service` is what it was watched on (Netflix, a DVD box set), one of the person's own services
  * @typedef {{ id: string, episode: string, text: string, at: number, offset: number, updatedAt: number, deleted?: true, deviceId?: string }} Note
  * @typedef {{ metas: Meta[], viewings: Viewing[], notes: Note[] }} Journal
@@ -168,7 +168,7 @@ export const cleanRating = (r) => (Number.isInteger(r) && r >= 1 && r <= RATING_
 export function normalizeMeta(r) {
   if (!r || typeof r !== "object" || !BY_ID.has(r.id) || !finite(r.updatedAt)) return null;
   const tags = Array.isArray(r.tags) ? [...new Set(r.tags.map(cleanTag).filter(Boolean))].slice(0, TAGS_PER_EPISODE) : [];
-  return { id: r.id, tags, updatedAt: r.updatedAt, ...optDevice(r.deviceId), ...(cleanRating(r.rating) !== null ? { rating: /** @type {number} */ (cleanRating(r.rating)) } : {}) };
+  return { id: r.id, tags, updatedAt: r.updatedAt, ...optDevice(r.deviceId) };
 }
 
 /** @param {any} r @returns {Viewing | null} */
@@ -503,34 +503,6 @@ export function activity(ix) {
   return all.sort((a, b) => b.record.at - a.record.at);
 }
 
-// ---- ratings from before they moved to viewings ----
-
-/**
- * Move each episode's old rating onto a viewing. It goes on the latest viewing; an episode with no viewing gets one, dated
- * when the rating was set, since a rating means it was seen. An episode that already has a rated viewing keeps those and drops
- * the old rating. Running it again changes nothing, and the made-up viewing has a fixed id, so two devices agree on it.
- * @param {Journal} j @param {number} now @param {string} deviceId @returns {{ journal: Journal, changed: boolean }}
- */
-export function migrateRatings(j, now, deviceId) {
-  if (!j.metas.some((m) => m.rating !== undefined)) return { journal: j, changed: false };
-  const viewings = [...j.viewings];
-  const metas = j.metas.map((m) => {
-    if (m.rating === undefined) return m;
-    const live = viewings.filter((v) => v.episode === m.id && !v.deleted);
-    if (!live.some((v) => v.rating !== undefined)) {
-      const latest = live.reduce((a, b) => (!a || b.at >= a.at ? b : a), /** @type {Viewing | undefined} */ (undefined));
-      if (latest) viewings[viewings.indexOf(latest)] = withRating(latest, m.rating, now);
-      else {
-        const made = normalizeViewing({ id: `rating-${m.id}`, episode: m.id, at: m.updatedAt, offset: offsetAt(m.updatedAt), updatedAt: now, rating: m.rating, deviceId });
-        if (made) viewings.push(made);
-      }
-    }
-    const { rating: _old, ...rest } = m;
-    return { ...rest, updatedAt: now };
-  });
-  return { journal: { ...j, metas, viewings }, changed: true };
-}
-
 // ---- backup file ----
 
 /** @param {Journal} j @param {{ id: string, label: string }} device @param {number} now @param {Settings} [settings] */
@@ -545,17 +517,16 @@ export const buildBackup = (j, device, now, settings = { services: [], defaultSe
   notes: j.notes,
 });
 
-/** Bring an older schema up to the current one. Schema 1 had one rating per episode in `episodes`; `parseBackup` moves those onto viewings with `migrateRatings`. Old backups must always import (ADR 0005). @param {any} data */
+/** Bring an older schema up to the current one. Empty until a schema 2 exists; old backups must always import (ADR 0005). @param {any} data */
 export const upgrade = (data) => data;
 
 /**
 
- * Validate a backup file's text without writing anything. A record the page cannot read is dropped and counted. Ratings in an
- * older file are moved onto viewings, so `now` and `deviceId` mark that change.
- * @param {string} text @param {number} [now] @param {string} [deviceId]
+ * Validate a backup file's text without writing anything. A record the page cannot read is dropped and counted.
+ * @param {string} text
  * @returns {{ ok: true, journal: Journal, settings: Settings, dropped: number } | { ok: false, error: string }}
  */
-export function parseBackup(text, now = Date.now(), deviceId = "") {
+export function parseBackup(text) {
   let data;
   try {
     data = JSON.parse(text);
@@ -573,14 +544,9 @@ export function parseBackup(text, now = Date.now(), deviceId = "") {
   const metas = take(list("episodes"), normalizeMeta);
   const viewings = take(list("viewings"), normalizeViewing);
   const notes = take(list("notes"), normalizeNote);
-  const { journal } = migrateRatings(
-    { metas: mergeRecords([], metas.kept).items, viewings: mergeRecords([], viewings.kept).items, notes: mergeRecords([], notes.kept).items },
-    now,
-    deviceId,
-  );
   return {
     ok: true,
-    journal,
+    journal: { metas: mergeRecords([], metas.kept).items, viewings: mergeRecords([], viewings.kept).items, notes: mergeRecords([], notes.kept).items },
     settings: normalizeSettings(data.settings),
     dropped: metas.dropped + viewings.dropped + notes.dropped,
   };

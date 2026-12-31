@@ -3,10 +3,10 @@
 // Reference copy: skill/new-show-journal/template/app.js; never edit a show's copy.
 import {
   APP, BY_ID, EPISODES, NOTE_MAX, RATING_MAX, SEASONS, SHOW, TAGS_PER_EPISODE, activity, buildBackup, changeMeta, cleanMonth, cleanService, cleanTag, code, dayOf, describe, formatDay, formatMonth,
-  emptyFilters, filtersQuery, findEpisodes, guestNamed, hasData, hasFilters, index, makeNote, makeViewing, mergeJournals, mergeSettings, migrateRatings, monthGrid, neighbors, nextUnwatched, normalizeSettings, parseBackup, parseFilters, parseTags,
+  emptyFilters, filtersQuery, findEpisodes, guestNamed, hasData, hasFilters, index, makeNote, makeViewing, mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeSettings, parseBackup, parseFilters, parseTags,
   pickRandom, serviceCounts, serviceKey, serviceList, recurringGuests, removed, shiftMonth, SORTS, stats, tagList, today, viewingsByDay, withRating, withService,
 } from "./logic.js";
-import { PREFIX, clearJournal, loadJournal, lsGet, lsSet, lsStore, persist, saveJournal, saveRecords } from "./storage.js";
+import { PREFIX, clearJournal, loadJournal, lsGet, lsSet, lsStore, persist, saveRecords } from "./storage.js";
 import { backupAgo, backupDue, backupLastText, backupRemindAfter, deviceBackupName, loadDevice, saveBackupFile, saveDeviceLabel } from "./browser-data.js";
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -528,7 +528,7 @@ function currentEpisode() {
 
 /** @param {File} file */
 async function readImport(file) {
-  const parsed = parseBackup(await file.text(), Date.now(), device.id);
+  const parsed = parseBackup(await file.text());
   if (!parsed.ok) {
     state.pending = null;
     state.notice = parsed.error;
@@ -636,10 +636,7 @@ addEventListener("hashchange", () => {
 });
 
 // Render once the saved journal is loaded, so the first screen is right.
-loadJournal().then(async (saved) => {
-  // Ratings used to belong to the episode; move any left over onto viewings (once).
-  const { journal: j, changed } = migrateRatings(saved, Date.now(), device.id);
-  if (changed) await saveJournal(j);
+loadJournal().then((j) => {
   state.journal = j;
   state.ix = index(j);
   state.loaded = true;
