@@ -10,7 +10,7 @@ import { SHARED, SHOWS, syncCopies } from "../skill/new-show-journal/scripts/syn
 const logic = await import("../web/friends/logic.js");
 const {
   BY_ID, EPISODES, SEASONS, activity, buildBackup, changeMeta, cleanMonth, cleanService, cleanServices, cleanTag, code, dayOf, describe, formatDay, formatMonth, hasData, index, makeNote, makeViewing,
-  mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeSettings, normalizeViewing, parseBackup, parseFilters, parseTags, pickRandom, serviceCounts, serviceList, recurringGuests, removed, shiftMonth, stats, tagList, today, viewingsAt, viewingsByDay, withService,
+  mergeJournals, mergeSettings, monthGrid, neighbors, nextUnwatched, normalizeMeta, normalizeNote, normalizeSettings, normalizeViewing, parseBackup, parseFilters, parseTags, pickRandom, serviceCounts, serviceList, recurringGuests, removed, shiftMonth, stats, tagList, today, viewingsAt, viewingsByDay, withRating, withService,
   emptyFilters, filtersQuery, findEpisodes, guestNamed, hasFilters,
 } = logic;
 
@@ -167,7 +167,10 @@ test("notes: empty text makes nothing", () => {
 
 test("records that cannot be read are dropped, the rest normalized", () => {
   assert.equal(normalizeMeta({ id: "s99e99", updatedAt: 1 }), null);
-  assert.deepEqual(normalizeMeta({ id: "s01e01", rating: 11, tags: ["A", "a", 5], updatedAt: 1 }), { id: "s01e01", rating: null, tags: ["a"], updatedAt: 1 });
+  assert.deepEqual(normalizeMeta({ id: "s01e01", rating: 11, tags: ["A", "a", 5], updatedAt: 1 }), { id: "s01e01", tags: ["a"], updatedAt: 1 }, "a rating out of range is dropped");
+  assert.equal("rating" in normalizeMeta({ id: "s01e01", rating: 8, tags: [], updatedAt: 1 }), false, "an episode has no rating of its own");
+  assert.equal(normalizeViewing({ id: "v", episode: "s01e01", at: 5, rating: 7 }).rating, 7);
+  for (const bad of [0, 11, 7.5, "7", null]) assert.equal("rating" in normalizeViewing({ id: "v", episode: "s01e01", at: 5, rating: bad }), false);
   assert.equal(normalizeViewing({ id: "v", episode: "nope", at: 1 }), null);
   assert.equal(normalizeViewing({ id: "v", episode: "s01e01" }), null);
   assert.equal(normalizeViewing({ id: "v", episode: "s01e01", at: 5 }).updatedAt, 5);
@@ -177,14 +180,14 @@ test("records that cannot be read are dropped, the rest normalized", () => {
 
 /** A journal with a few things in it. */
 function sample() {
-  const v1 = makeViewing("s01e01", "2020-01-01", NOW, DEV);
-  const v2 = makeViewing("s01e01", "2021-01-01", NOW, DEV);
-  const v3 = makeViewing("s01e03", "2020-01-02", NOW, DEV);
+  const v1 = makeViewing("s01e01", "2020-01-01", NOW, DEV, "", 6);
+  const v2 = makeViewing("s01e01", "2021-01-01", NOW, DEV, "", 9); // the later viewing is the one that counts
+  const v3 = makeViewing("s01e03", "2020-01-02", NOW, DEV, "", 9);
+  const v4 = makeViewing("s01e04", "2020-01-03", NOW, DEV, "", 7);
   const n1 = makeNote("s01e03", "Phoebe finds a thumb in her soda", NOW, DEV);
-  const m1 = changeMeta(null, "s01e01", { rating: 9, tags: ["pilot", "classic"] }, NOW, DEV);
-  const m3 = changeMeta(null, "s01e03", { rating: 9 }, NOW, DEV);
-  const m4 = changeMeta(null, "s01e04", { rating: 7, tags: ["classic"] }, NOW, DEV);
-  return { metas: [m1, m3, m4], viewings: [v1, v2, v3], notes: [n1] };
+  const m1 = changeMeta(null, "s01e01", { tags: ["pilot", "classic"] }, NOW, DEV);
+  const m4 = changeMeta(null, "s01e04", { tags: ["classic"] }, NOW, DEV);
+  return { metas: [m1, m4], viewings: [v1, v2, v3, v4], notes: [n1] };
 }
 
 test("index and stats: what the journal holds for each episode", () => {
@@ -192,7 +195,7 @@ test("index and stats: what the journal holds for each episode", () => {
   assert.equal(ix.size, 236);
   assert.equal(ix.get("s01e01").viewings.length, 2);
   assert.ok(ix.get("s01e01").viewings[0].at < ix.get("s01e01").viewings[1].at, "viewings are oldest first");
-  assert.deepEqual(stats(ix), { episodes: 236, watched: 2, viewings: 3, rated: 3, notes: 1 });
+  assert.deepEqual(stats(ix), { episodes: 236, watched: 3, viewings: 4, rated: 3, notes: 1 });
   assert.equal(stats(ix, 2).watched, 0);
   assert.equal(hasData(ix), true);
   assert.equal(hasData(index(empty())), false);
@@ -302,6 +305,28 @@ test("backup: services and the default go in settings, and old files without the
   assert.deepEqual(parseBackup(JSON.stringify({ ...file, settings: { services: "x", defaultService: 5 } })).settings, { services: [], defaultService: "" });
 });
 
+test("rating belongs to a viewing; an episode's rating is its latest rated viewing", () => {
+  const j = sample();
+  const ix = index(j);
+  assert.deepEqual(ix.get("s01e01").viewings.map((v) => v.rating), [6, 9]);
+  assert.equal(ix.get("s01e01").rating, 9, "the later viewing counts");
+  assert.equal(ix.get("s01e02").rating, null);
+  // rate a viewing, clear another
+  const [first, second] = ix.get("s01e01").viewings;
+  let next = { ...j, viewings: j.viewings.map((v) => (v.id === second.id ? withRating(v, null, NOW + 1) : v)) };
+  assert.equal(index(next).get("s01e01").rating, 6, "unrated later viewing: the latest rating there is");
+  next = { ...j, viewings: j.viewings.map((v) => (v.id === first.id ? withRating(v, 3, NOW + 1) : v)) };
+  assert.equal(index(next).get("s01e01").rating, 9, "re-rating an earlier viewing does not change the latest");
+  next = { ...j, viewings: j.viewings.map((v) => (v.id === second.id ? removed(v, NOW + 1) : v)) };
+  assert.equal(index(next).get("s01e01").rating, 6, "removing the latest viewing brings back the one before");
+  assert.equal(withRating(first, 11, NOW).rating, undefined, "out of range clears");
+  assert.equal(withRating(first, 8, NOW).updatedAt, NOW);
+  assert.equal(makeViewing("s01e01", null, NOW, DEV, "", 8).rating, 8);
+  assert.equal("rating" in makeViewing("s01e01", null, NOW, DEV, "", 0), false);
+  assert.equal("rating" in makeViewing("s01e01", null, NOW, DEV), false);
+  assert.equal(changeMeta({ id: "s01e01", tags: ["a"], updatedAt: 1 }, "s01e01", { tags: ["b"] }, NOW, DEV).rating, undefined, "a meta never carries a rating");
+});
+
 test("deleted viewings and notes are hidden", () => {
   const j = sample();
   j.viewings[0] = removed(j.viewings[0], NOW + 1);
@@ -309,7 +334,7 @@ test("deleted viewings and notes are hidden", () => {
   const ix = index(j);
   assert.equal(ix.get("s01e01").viewings.length, 1);
   assert.equal(ix.get("s01e03").notes.length, 0);
-  assert.equal(activity(ix).length, 2);
+  assert.equal(activity(ix).length, 3);
 });
 
 /** Filters with only the given fields set. @param {Map<string, any>} ix @param {Partial<ReturnType<typeof emptyFilters>>} f */
@@ -341,12 +366,13 @@ test("search: filter by season, tag, watched, notes and rating", () => {
   assert.equal(find(ix, { season: 2 }).episodes.length, 24);
   assert.deepEqual(ids(find(ix, { tag: "classic" })), ["s01e01", "s01e04"]);
   assert.deepEqual(ids(find(ix, { tag: "class" })), [], "a tag matches exactly");
-  assert.deepEqual(ids(find(ix, { watched: "yes" })), ["s01e01", "s01e03"]);
-  assert.equal(find(ix, { watched: "no" }).episodes.length, 234);
+  assert.deepEqual(ids(find(ix, { watched: "yes" })), ["s01e01", "s01e03", "s01e04"]);
+  assert.equal(find(ix, { watched: "no" }).episodes.length, 233);
   assert.deepEqual(ids(find(ix, { notes: true })), ["s01e03"]);
   assert.deepEqual(ids(find(ix, { rating: "rated" })), ["s01e01", "s01e03", "s01e04"]);
   assert.equal(find(ix, { rating: "unrated" }).episodes.length, 233);
-  assert.deepEqual(ids(find(ix, { rating: "8" })), ["s01e01", "s01e03"], "8 or higher");
+  assert.deepEqual(ids(find(ix, { rating: "8" })), ["s01e01", "s01e03"], "8 or higher, by the latest viewing: s01e01 was 6 and then 9");
+  assert.deepEqual(ids(find(ix, { rating: "7" })), ["s01e01", "s01e03", "s01e04"]);
   assert.deepEqual(ids(find(ix, { rating: "10" })), []);
   assert.deepEqual(ids(find(ix, { season: 1, tag: "classic", rating: "8" })), ["s01e01"], "filters combine");
 });
@@ -359,8 +385,8 @@ test("search: sort by best rated ranks ties together, and the other sorts", () =
   assert.equal(find(ix, { sort: "air" }).ranks.size, 0);
   const ranked = find(ix, { sort: "best", rating: "rated", season: 1 });
   assert.deepEqual(ids(ranked), ["s01e01", "s01e03", "s01e04"]);
-  assert.deepEqual(ids(find(ix, { sort: "most", watched: "yes" })), ["s01e01", "s01e03"], "two viewings before one");
-  assert.deepEqual(ids(find(ix, { sort: "recent", watched: "yes" })), ["s01e01", "s01e03"].sort((a, b) => Math.max(...ix.get(b).viewings.map((v) => v.at)) - Math.max(...ix.get(a).viewings.map((v) => v.at))));
+  assert.deepEqual(ids(find(ix, { sort: "most", watched: "yes" })), ["s01e01", "s01e03", "s01e04"], "two viewings before one");
+  assert.deepEqual(ids(find(ix, { sort: "recent", watched: "yes" })), ["s01e01", "s01e03", "s01e04"].sort((a, b) => Math.max(...ix.get(b).viewings.map((v) => v.at)) - Math.max(...ix.get(a).viewings.map((v) => v.at))));
   const titles = find(ix, { sort: "title", season: 1 }).episodes.map((e) => e.title);
   assert.deepEqual(titles, [...titles].sort((a, b) => a.localeCompare(b)));
   assert.deepEqual(ids(find(ix, { sort: "recent" })).slice(0, 2).every((id) => ix.get(id).viewings.length), true, "watched first, unwatched after");
@@ -405,10 +431,10 @@ test("merge: the newer copy wins, a deletion survives an older backup, and repea
   const a = sample();
   const older = structuredClone(a);
   a.viewings[0] = removed(a.viewings[0], NOW + 10);
-  a.metas[0] = changeMeta(a.metas[0], "s01e01", { rating: 4 }, NOW + 10, DEV);
+  a.viewings[1] = withRating(a.viewings[1], 4, NOW + 10);
   const merged = mergeJournals(a, older);
   assert.equal(merged.viewings.find((v) => v.id === a.viewings[0].id).deleted, true);
-  assert.equal(merged.metas.find((m) => m.id === "s01e01").rating, 4);
+  assert.equal(merged.viewings.find((v) => v.id === a.viewings[1].id).rating, 4);
   assert.deepEqual(mergeJournals(merged, older), merged);
   const other = { ...empty(), viewings: [makeViewing("s02e01", null, NOW, DEV)] };
   assert.equal(mergeJournals(merged, other).viewings.length, merged.viewings.length + 1);
@@ -427,7 +453,7 @@ test("backup: round trips, and bad files change nothing", () => {
   assert.deepEqual(back.journal.metas, j.metas);
   assert.deepEqual(back.journal.notes, j.notes);
   assert.equal(back.dropped, 0);
-  assert.equal(describe(j), "3 viewings, 3 ratings, 1 note");
+  assert.equal(describe(j), "4 viewings, 4 ratings, 1 note");
 
   assert.match(parseBackup("not json").error, /not valid JSON/);
   assert.match(parseBackup(JSON.stringify({ ...file, app: "other" })).error, /not a Friends journal backup/);

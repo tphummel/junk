@@ -15,16 +15,16 @@ export const SERVICE_MAX = 40;
 export const SERVICES_MAX = 100;
 
 /**
- * A reference episode, from data.js. `season` and `seq` (service in air order, from 1) are added here.
+ * A reference episode, from data.js. `season` and `seq` (its place in air order, from 1) are added here.
  * @typedef {{ id: string, number: number, title: string, aired: string, minutes: number | null, synopsis: string, guests: [string, string][], season: number, seq: number }} Episode
  * The journal has three kinds of record, all keyed by `id` and merged by `updatedAt` (ADR 0005). `at` is when it happened (epoch
  * ms), `offset` the UTC offset in minutes there (east positive). Viewings and notes are removed by setting `deleted`, so an
  * import of an older backup cannot bring them back.
- * @typedef {{ id: string, rating: number | null, tags: string[], updatedAt: number, deviceId?: string }} Meta  one per episode: its id is the episode id
- * @typedef {{ id: string, episode: string, at: number, offset: number, updatedAt: number, service?: string, deleted?: true, deviceId?: string }} Viewing  `service` is what it was watched on (Netflix, a DVD box set), one of the person's own services
+ * @typedef {{ id: string, tags: string[], updatedAt: number, deviceId?: string }} Meta  one per episode: its id is the episode id
+ * @typedef {{ id: string, episode: string, at: number, offset: number, updatedAt: number, rating?: number, service?: string, deleted?: true, deviceId?: string }} Viewing  `rating` is 1 to 10, how this viewing was; `service` is what it was watched on (Netflix, a DVD box set), one of the person's own services
  * @typedef {{ id: string, episode: string, text: string, at: number, offset: number, updatedAt: number, deleted?: true, deviceId?: string }} Note
  * @typedef {{ metas: Meta[], viewings: Viewing[], notes: Note[] }} Journal
- * @typedef {{ meta: Meta | null, rating: number | null, tags: string[], viewings: Viewing[], notes: Note[] }} Entry  what the journal holds for one episode, deleted records left out
+ * @typedef {{ meta: Meta | null, rating: number | null, tags: string[], viewings: Viewing[], notes: Note[] }} Entry  what the journal holds for one episode, deleted records left out. `rating` is the latest rated viewing's rating, or null
  */
 
 /** @type {Episode[]} every episode in air order: by air date, then season, then episode number */
@@ -146,6 +146,13 @@ export function withService(v, service, now) {
   return { ...rest, ...(p ? { service: p } : {}), updatedAt: now };
 }
 
+/** The viewing with this rating, or with none (null). @param {Viewing} v @param {number | null} rating @param {number} now @returns {Viewing} */
+export function withRating(v, rating, now) {
+  const { rating: _old, ...rest } = v;
+  const r = cleanRating(rating);
+  return { ...rest, ...(r !== null ? { rating: r } : {}), updatedAt: now };
+}
+
 // ---- records ----
 
 /** A new record id. @returns {string} */
@@ -154,12 +161,14 @@ export const makeId = () => newDeviceId();
 const finite = (n) => typeof n === "number" && Number.isFinite(n);
 const optDevice = (d) => (typeof d === "string" && d ? { deviceId: d.slice(0, 64) } : {});
 
+/** A rating from 1 to RATING_MAX, or null. @param {any} r @returns {number | null} */
+export const cleanRating = (r) => (Number.isInteger(r) && r >= 1 && r <= RATING_MAX ? r : null);
+
 /** @param {any} r @returns {Meta | null} */
 export function normalizeMeta(r) {
   if (!r || typeof r !== "object" || !BY_ID.has(r.id) || !finite(r.updatedAt)) return null;
-  const rating = Number.isInteger(r.rating) && r.rating >= 1 && r.rating <= RATING_MAX ? r.rating : null;
   const tags = Array.isArray(r.tags) ? [...new Set(r.tags.map(cleanTag).filter(Boolean))].slice(0, TAGS_PER_EPISODE) : [];
-  return { id: r.id, rating, tags, updatedAt: r.updatedAt, ...optDevice(r.deviceId) };
+  return { id: r.id, tags, updatedAt: r.updatedAt, ...optDevice(r.deviceId) };
 }
 
 /** @param {any} r @returns {Viewing | null} */
@@ -171,6 +180,7 @@ export function normalizeViewing(r) {
     at: r.at,
     offset: finite(r.offset) ? r.offset : 0,
     updatedAt: finite(r.updatedAt) ? r.updatedAt : r.at,
+    ...(cleanRating(r.rating) !== null ? { rating: /** @type {number} */ (cleanRating(r.rating)) } : {}),
     ...(cleanService(r.service) ? { service: cleanService(r.service) } : {}),
     ...(r.deleted === true ? { deleted: /** @type {const} */ (true) } : {}),
     ...optDevice(r.deviceId),
@@ -194,14 +204,15 @@ export function normalizeNote(r) {
 
 /**
  * A viewing on `day` (YYYY-MM-DD). Today's gets the current time; any other day is noon that day on this device.
- * @param {string} episode @param {string | null} day @param {number} now @param {string} deviceId @param {string} [service] @returns {Viewing}
+ * @param {string} episode @param {string | null} day @param {number} now @param {string} deviceId @param {string} [service] @param {number | null} [rating] @returns {Viewing}
  */
-export function makeViewing(episode, day, now, deviceId, service = "") {
+export function makeViewing(episode, day, now, deviceId, service = "", rating = null) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? "");
   const past = m && day !== today(now) ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12).getTime() : now;
   const at = Number.isFinite(past) ? past : now;
   const p = cleanService(service);
-  return { id: makeId(), episode, at, offset: offsetAt(at), updatedAt: now, ...(p ? { service: p } : {}), deviceId };
+  const r = cleanRating(rating);
+  return { id: makeId(), episode, at, offset: offsetAt(at), updatedAt: now, ...(r !== null ? { rating: r } : {}), ...(p ? { service: p } : {}), deviceId };
 }
 
 /** @param {string} episode @param {string} text @param {number} now @param {string} deviceId @returns {Note | null} null when the text is empty */
@@ -213,9 +224,9 @@ export function makeNote(episode, text, now, deviceId) {
 /** The record with `deleted` set. @template {Viewing | Note} T @param {T} r @param {number} now @returns {T} */
 export const removed = (r, now) => ({ ...r, deleted: true, updatedAt: now });
 
-/** This episode's rating or tags changed. @param {Meta | null} old @param {string} id @param {{ rating?: number | null, tags?: string[] }} change @param {number} now @param {string} deviceId @returns {Meta} */
+/** This episode's tags changed. @param {Meta | null} old @param {string} id @param {{ tags?: string[] }} change @param {number} now @param {string} deviceId @returns {Meta} */
 export function changeMeta(old, id, change, now, deviceId) {
-  const next = normalizeMeta({ id, rating: old?.rating ?? null, tags: old?.tags ?? [], ...change, updatedAt: now, deviceId });
+  const next = normalizeMeta({ id, tags: old?.tags ?? [], ...change, updatedAt: now, deviceId });
   return /** @type {Meta} */ (next);
 }
 
@@ -237,19 +248,20 @@ export function index(j) {
   const map = new Map(EPISODES.map((e) => [e.id, { meta: null, rating: null, tags: [], viewings: [], notes: [] }]));
   for (const m of j.metas) {
     const en = map.get(m.id);
-    if (en) Object.assign(en, { meta: m, rating: m.rating, tags: m.tags });
+    if (en) Object.assign(en, { meta: m, tags: m.tags });
   }
   for (const v of j.viewings) if (!v.deleted) map.get(v.episode)?.viewings.push(v);
   for (const n of j.notes) if (!n.deleted) map.get(n.episode)?.notes.push(n);
   for (const en of map.values()) {
     en.viewings.sort((a, b) => a.at - b.at);
     en.notes.sort((a, b) => b.at - a.at);
+    en.rating = en.viewings.findLast((v) => v.rating !== undefined)?.rating ?? null;
   }
   return map;
 }
 
 /** Whether the journal holds anything the person wrote. @param {Map<string, Entry>} ix */
-export const hasData = (ix) => [...ix.values()].some((e) => e.viewings.length || e.notes.length || e.rating !== null || e.tags.length);
+export const hasData = (ix) => [...ix.values()].some((e) => e.viewings.length || e.notes.length || e.tags.length);
 
 /** @param {Map<string, Entry>} ix @param {number | null} [season] only this season */
 export function stats(ix, season = null) {
@@ -509,6 +521,7 @@ export const buildBackup = (j, device, now, settings = { services: [], defaultSe
 export const upgrade = (data) => data;
 
 /**
+
  * Validate a backup file's text without writing anything. A record the page cannot read is dropped and counted.
  * @param {string} text
  * @returns {{ ok: true, journal: Journal, settings: Settings, dropped: number } | { ok: false, error: string }}
@@ -544,6 +557,6 @@ export function describe(j) {
   const n = (c, w) => `${c} ${w}${c === 1 ? "" : "s"}`;
   const watched = j.viewings.filter((v) => !v.deleted).length;
   const notes = j.notes.filter((v) => !v.deleted).length;
-  const rated = j.metas.filter((m) => m.rating !== null).length;
+  const rated = j.viewings.filter((v) => !v.deleted && v.rating !== undefined).length;
   return `${n(watched, "viewing")}, ${n(rated, "rating")}, ${n(notes, "note")}`;
 }

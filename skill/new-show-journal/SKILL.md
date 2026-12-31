@@ -74,11 +74,11 @@ export default {
 
 ## Backup file shape
 
-`{ app, schema: 1, exportedAt, device, settings, episodes, viewings, notes }`. `settings` is `{ services?: string[], defaultService?: string }`, left out when empty; they live in `localStorage` as `<app>:services` and `<app>:defaultService`. `episodes` holds one record per episode that has a rating or tags (`id` is the episode id). Viewings and notes have their own `id`, `episode`, `at`, `offset`, `updatedAt`, `deviceId` and, once removed, `deleted: true`; a viewing may also have a `service`. Everything merges by `id`, the later `updatedAt` wins.
+`{ app, schema: 1, exportedAt, device, settings, episodes, viewings, notes }`. `settings` is `{ services?: string[], defaultService?: string }`, left out when empty; they live in `localStorage` as `<app>:services` and `<app>:defaultService`. `episodes` holds one record per episode that has tags (`id` is the episode id). Viewings and notes have their own `id`, `episode`, `at`, `offset`, `updatedAt`, `deviceId` and, once removed, `deleted: true`; a viewing may also have a `rating` (1 to 10) and a `service`. Everything merges by `id`, the later `updatedAt` wins.
 
 ## Navigation
 
-Browse, Journal, Search and Settings, in that order. Browse is the seasons and episodes; Settings holds backup and the device name. Search holds every way of finding episodes: its filters live in the address (`#/search?tag=holiday&sort=best`), and tag chips, guest names and services link to it. The old `#/rankings`, `#/tags`, `#/tag/<tag>` and `#/service/<service>` addresses still open Search with the matching filters. Journal shows the list or the calendar of viewings. A new way to find or filter episodes is a new filter in `findEpisodes` (`logic.js`), not a new nav item.
+Browse, Journal, Search and Settings, in that order. Browse is the seasons and episodes; Settings holds the services (add, remove, choose the default), backup and the device name. Search holds every way of finding episodes: its filters live in the address (`#/search?tag=holiday&sort=best`), and tag chips, guest names and services link to it. The old `#/rankings`, `#/tags`, `#/tag/<tag>` and `#/service/<service>` addresses still open Search with the matching filters. Journal shows the list or the calendar of viewings. A new way to find or filter episodes is a new filter in `findEpisodes` (`logic.js`), not a new nav item.
 
 ## Interface rules for these pages
 
@@ -96,6 +96,6 @@ The shared `sw.js` saves every file listed in its `PRECACHE` on the first visit 
 
 - Only regular, numbered episodes are kept. Specials and a season zero are left out until a show needs them.
 - The main cast shown on an episode is the show's cast, not checked per episode.
-- Ratings are 1 to 10 per episode. A rank is the rating's order; there is no manual drag-to-order.
+- A rating (1 to 10) belongs to a viewing; an episode's rating, used by search and rankings, is its latest rated viewing's, and an episode with no viewing cannot be rated. A rank is the rating's order; there is no manual drag-to-order.
 - A viewing is a date and an optional service. Who watched with you goes in a note or a tag.
 - A service can be removed only while no viewing uses it. Services that differ only in capital letters are one service.
