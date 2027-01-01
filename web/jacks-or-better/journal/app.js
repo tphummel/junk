@@ -125,6 +125,48 @@ function cardsInline(cards) {
   return out;
 }
 
+/** A play name inside a sentence: "High pair" becomes "high pair", but "A only" and "4 to a flush" keep their card letters and numbers. */
+const inline = (name) => name.replace(/^([A-Z])([a-z]+)/, (_, f, rest) => f.toLowerCase() + rest);
+
+/** The coach's lines for a checked hold, in the same order as the practice page. */
+function coachLines(d) {
+  const v = d.verdict;
+  const name = playInfo(v.play).name;
+  const lines = [];
+  if (v.ok) {
+    lines.push(`Right play: ${inline(name)}`);
+    if (typeof v.ev === 'number') lines.push(`Return: ${perCoin(v.ev)}`);
+  } else {
+    lines.push(`Better play: hold ${describeHold(d.dealt, v.best, cardName)}`);
+    lines.push(typeof v.bestEv === 'number' ? `${name}: ${perCoin(v.bestEv)}` : name);
+    lines.push(`Your hold: ${describeHold(d.dealt, heldMaskOf(d.held), cardName)}${typeof v.ev === 'number' ? `, ${perCoin(v.ev)}` : ''}`);
+    const cost = lossText(v.loss, bet);
+    if (cost) lines.push(cost);
+  }
+  if (v.alt) lines.push(`Rare exception: on these cards ${inline(playInfo(v.alt).name)} is slightly better than the list play.`);
+  return lines;
+}
+
+/** Fills the verdict block: always a Coach heading, with placeholders until a hold is checked, so the page does not jump. */
+function showVerdict(box, d) {
+  box.replaceChildren();
+  const h = document.createElement('h3');
+  h.textContent = 'Coach';
+  box.append(h);
+  const add = (text, cls, mark) => {
+    const p = document.createElement('p');
+    if (cls) p.className = cls;
+    if (mark) { const m = document.createElement('span'); m.textContent = '✅ '; m.setAttribute('aria-hidden', 'true'); p.append(m); }
+    p.append(text);
+    box.append(p);
+  };
+  if (!d.verdict) {
+    ['Tap the cards to keep, then Check hold.', 'Play: —', 'Return: —'].forEach((t) => add(t, 'ph'));
+    return;
+  }
+  coachLines(d).forEach((t, i) => add(t, i === 0 ? (d.verdict.ok ? 'lead' : 'lead bad') : '', i === 0 && d.verdict.ok));
+}
+
 function line(label, ...content) {
   const row = document.createElement('div');
   row.className = 'line';
@@ -217,19 +259,7 @@ function renderLogger() {
     }
     $('check').hidden = d.editing;
     $('changeCards').hidden = d.editing;
-    const v = $('verdict');
-    v.className = 'ph';
-    v.textContent = 'Coach: tap the cards to keep, then Check hold.';
-    if (d.verdict) {
-      v.className = '';
-      v.textContent = '';
-      if (d.verdict.ok) v.textContent = `Optimal: ${playInfo(d.verdict.play).name}.`;
-      else {
-        v.className = 'bad';
-        v.textContent = `Better hold: ${describeHold(d.dealt, d.verdict.best, cardName)} (${playInfo(d.verdict.play).name}). You held ${describeHold(d.dealt, heldMaskOf(d.held), cardName)}.`;
-      }
-      if (d.verdict.alt) v.textContent += ` Rare exception: ${playInfo(d.verdict.alt).name} is slightly better than the list play.`;
-    }
+    showVerdict($('verdict'), d);
     $('save').disabled = !full;
   } else {
     $('save').disabled = !($('result').value || $('handWon').value.trim() !== '');
