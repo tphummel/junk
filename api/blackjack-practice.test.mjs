@@ -186,3 +186,15 @@ test("earnings: perfect play on the hands dealt, the cost of deviations, and the
   assert.equal(perfectEv(recs[1], rules, strategy) > -0.6 && perfectEv(recs[1], rules, strategy) < -0.4, true);
   assert.ok(perfectEv(recs[2], rules, strategy) > 1.4);
 });
+
+test("hard 17 and hard 18 are separate spots in the report, old records included", () => {
+  const rec = (cards, key, best, chosen, ok) => ({
+    id: cards.join(), sessionId: "s", at: 1, offset: 0, bet: 10, up: "A♥", dealer: ["A♥", "6♦"], dealerBJ: false, net: 0, missed: !ok, flag: false,
+    hands: [{ cards, bet: 10, result: "lose", net: -10 }],
+    decisions: [{ cards, kind: "hard", key, up: 11, chosen, best, ok, cost: ok ? null : 0.015, evBest: -0.5, evChosen: -0.515, bet: 10 }],
+  });
+  // An older record filed an 18 under 17.
+  const s = analyze([rec(["10♠", "7♦"], 17, "surrender", "stand", false), rec(["10♠", "8♦"], 17, "stand", "stand", true)]);
+  const labels = [...s.bySituation.values()].map((x) => x.label).sort();
+  assert.deepEqual(labels, ["Hard 17 vs A", "Hard 18+ vs A"]);
+});

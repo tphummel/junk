@@ -127,6 +127,7 @@
     .key { display: flex; flex-wrap: wrap; gap: .4rem 1rem; list-style: none; margin: 1rem 0 0; padding: 0; font-size: .9rem; }
     .key li { display: flex; align-items: center; gap: .4rem; }
     .k { display: inline-grid; place-items: center; width: 2rem; height: 1.6rem; border: 1px solid var(--line); }
+    button.link { background: none; border: 0; padding: 0; min-height: 2.75rem; color: var(--primary); text-decoration: underline; cursor: pointer; }
     small#version { display: block; margin-top: 2.5rem; color: var(--muted); }
   </style>
   <meta name="theme-color" content="#111111">
@@ -221,6 +222,7 @@
     <details id="reviewBox" open hidden>
       <summary id="reviewCount"></summary>
       <ol id="review"></ol>
+      <p id="reviewMore" hidden><button type="button" id="reviewMoreBtn" class="link"></button></p>
     </details>
   </div>
 
@@ -243,7 +245,7 @@
   </div>
   <p id="importMsg" class="muted" role="status"></p>
 
-  <small id="version">2026-12-28T11:06:50Z</small>
+  <small id="version">2027-01-02T03:52:22Z</small>
 </main>
 <script type="module" src="/blackjack/practice/app.js"></script>
 <script>

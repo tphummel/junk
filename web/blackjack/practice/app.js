@@ -1,5 +1,5 @@
 import { DEFAULT_RULES, normalizeRules, shortRules } from "../engine/rules.js";
-import { HARD_TOTALS, PAIR_CARDS, SOFT_TOTALS, buildStrategy, playerEdge } from "../engine/strategy.js";
+import { HARD_ROWS, PAIR_CARDS, SOFT_TOTALS, buildStrategy, hardLabel, hardTable, playerEdge } from "../engine/strategy.js";
 import { UPCARDS } from "../engine/ev.js";
 import {
   APP, SCHEMA, DEFAULT_BANKROLL, DEFAULT_BET, DEFAULT_HANDS, MOVE_PAST, MOVE_VERB, RANKS, SUITS,
@@ -416,12 +416,23 @@ function handText(rec) {
   return rec.hands.map((h) => `${h.cards.join(" ")} (${h.result}, ${signed(h.net)})`).join("  |  ");
 }
 
+/** The all-time list shows this many flagged hands until "Show all" is pressed. */
+const HISTORY_CAP = 20;
+let showAllHands = false;
+
 function renderReview(recs) {
   const flagged = recs.filter(isFlagged).sort((a, b) => b.at - a.at);
+  // A session is short, so it lists every flagged hand; all time lists the latest few, with a link for the rest.
+  const capped = scope === "all" && !showAllHands && flagged.length > HISTORY_CAP;
+  const shown = capped ? flagged.slice(0, HISTORY_CAP) : flagged;
+  const more = $("reviewMore");
+  more.hidden = !(scope === "all" && flagged.length > HISTORY_CAP);
+  $("reviewMoreBtn").textContent = capped ? `Show all ${flagged.length.toLocaleString()} flagged hands` : "Show only the latest 20";
+  $("reviewMoreBtn").setAttribute("aria-expanded", String(!capped));
   $("reviewBox").hidden = !flagged.length;
-  $("reviewCount").textContent = `${flagged.length} flagged ${flagged.length === 1 ? "hand" : "hands"}`;
+  $("reviewCount").textContent = `${flagged.length} flagged ${flagged.length === 1 ? "hand" : "hands"}${capped ? `, latest ${HISTORY_CAP} shown` : ""}`;
   const ol = $("review"); ol.replaceChildren();
-  for (const rec of flagged.slice(0, 100)) {
+  for (const rec of shown) {
     const li = document.createElement("li");
     const head = document.createElement("div"); head.className = "when";
     const why = flagWhy(rec);
@@ -643,10 +654,9 @@ function renderGuide() {
   box.dataset.done = "1";
   const st = strategyFor(rules());
   const card = (c) => (c === 11 ? "A" : String(c));
-  const hard = (a, b) => (a === b ? (b === 17 ? "17+" : String(a)) : `${a}–${b === 17 ? "17+" : b}`);
   const soft = (a, b) => (a === b ? `A,${a - 11}` : `A,${a - 11}–A,${b - 11}`);
   box.innerHTML = `<p class="muted">Dealer upcard across, your hand down. ${shortRules(rules())}.</p>
-    <div class="charts">${guideTable("Hard totals", HARD_TOTALS, st.hard, hard)}${guideTable("Soft totals", SOFT_TOTALS, st.soft, soft)}${guideTable("Pairs", PAIR_CARDS, st.pairs, (a) => `${card(a)},${card(a)}`, false)}</div>
+    <div class="charts">${guideTable("Hard totals", HARD_ROWS, hardTable(st), hardLabel)}${guideTable("Soft totals", SOFT_TOTALS, st.soft, soft)}${guideTable("Pairs", PAIR_CARDS, st.pairs, (a) => `${card(a)},${card(a)}`, false)}</div>
     <ul class="key">
       <li><b class="k S">S</b> stand</li><li><b class="k H">H</b> hit</li>
       <li><b class="k D">D</b> double, else hit</li><li><b class="k Ds">Ds</b> double, else stand</li>
@@ -681,6 +691,7 @@ async function init() {
   $("endSession").addEventListener("click", () => endSession("ended"));
   $("scopeSession").addEventListener("click", () => { scope = "session"; render(); });
   $("scopeAll").addEventListener("click", () => { scope = "all"; render(); });
+  $("reviewMoreBtn").addEventListener("click", () => { showAllHands = !showAllHands; render(); });
   $("export").addEventListener("click", doExport);
   $("bannerExport").addEventListener("click", doExport);
   $("bannerLater").addEventListener("click", () => { ls.set("remindAfter", backupRemindAfter(Date.now())); render(); });
