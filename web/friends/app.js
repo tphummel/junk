@@ -409,9 +409,6 @@ function route() {
   return { title: "Not found", html: notFound() };
 }
 
-/** Whether the weekly backup reminder shows. */
-const backupIsDue = () => backupDue({ hasData: hasData(state.ix), lastBackupAt: lsGet("lastBackupAt"), remindAfter: lsGet("remindAfter"), now: Date.now() });
-
 function render() {
   if (!state.loaded) return;
   const r = route();
@@ -426,7 +423,8 @@ function render() {
 
   const now = Date.now();
   const last = lsGet("lastBackupAt");
-  $("reminder").hidden = !backupIsDue();
+  const due = backupDue({ hasData: hasData(state.ix), lastBackupAt: last, remindAfter: lsGet("remindAfter"), now });
+  $("reminder").hidden = !due;
   $("reminder-text").textContent = `Last backup: ${backupAgo(last, now)}. Export now.`;
   $("notice").hidden = !state.notice;
   $("notice").textContent = state.notice;
@@ -497,14 +495,10 @@ const ACTIONS = {
   export: async () => {
     const now = Date.now();
     const name = deviceBackupName(APP, new Date(now).toISOString().slice(0, 10), device);
+    // Choosing Export counts as a backup. A share sheet can report a finished save as a cancel, or not report back, so it is not waited for.
+    lsSet("lastBackupAt", new Date(now).toISOString());
     const result = await saveBackupFile(name, JSON.stringify(buildBackup(state.journal, device, now, state.settings)));
-    if (result === "cancelled") {
-      // A share sheet can report a finished save the same way as a cancel, so say how to clear the reminder.
-      if (backupIsDue()) state.notice = "Export cancelled. If the file did save, tap Already saved.";
-      return;
-    }
-    lsSet("lastBackupAt", new Date().toISOString());
-    state.notice = result === "shared" ? "Shared." : `Saved ${name}.`;
+    if (result !== "cancelled") state.notice = result === "shared" ? "Shared." : `Saved ${name}.`;
   },
   "import-open": async () => void $("import-file").click(),
   "import-cancel": async () => void (state.pending = null),
@@ -518,10 +512,6 @@ const ACTIONS = {
     state.notice = "Everything deleted.";
   },
   "reminder-later": async () => lsSet("remindAfter", backupRemindAfter(Date.now())),
-  "reminder-done": async () => {
-    lsSet("lastBackupAt", new Date().toISOString());
-    state.notice = "Marked as backed up.";
-  },
 };
 
 /** Open the page of a random episode. @param {boolean} unwatchedOnly */
@@ -615,7 +605,6 @@ view.addEventListener("change", (ev) => {
 });
 $("reminder-export").addEventListener("click", () => act(ACTIONS.export));
 $("reminder-later").addEventListener("click", () => act(ACTIONS["reminder-later"]));
-$("reminder-done").addEventListener("click", () => act(ACTIONS["reminder-done"]));
 // Changing a filter updates the address and the results, not the form, so typing is never interrupted.
 const onFilters = (ev) => {
   const form = /** @type {HTMLElement} */ (ev.target).closest("form[data-filters]");
