@@ -1,0 +1,14 @@
+{
+  "name": "best-day style sheet",
+  "short_name": "best-day",
+  "description": "A navy, red and gold style sheet inspired by the Best Day Brewing American Pils can, with a storybook.",
+  "start_url": "/styles/best-day/",
+  "scope": "/styles/best-day/",
+  "display": "standalone",
+  "background_color": "#0B1530",
+  "theme_color": "#0B1530",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
