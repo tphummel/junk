@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CARD_VALUES, dealerDistribution, shoeCounts } from "../web/blackjack/engine/ev.js";
 import { DEFAULT_RULES, describeRules, normalizeRules, rulesKey } from "../web/blackjack/engine/rules.js";
-import { buildStrategy, describeHand, lookup, playerEdge } from "../web/blackjack/engine/strategy.js";
+import { HARD_ROWS, buildStrategy, describeHand, hardLabel, hardTable, lookup, playerEdge } from "../web/blackjack/engine/strategy.js";
 
 const A = 11;
 const strategy = buildStrategy(DEFAULT_RULES);
@@ -156,4 +156,24 @@ test("every cell carries evs, and the chosen play has the highest EV", () => {
       }
     }
   }
+});
+
+test("hard 17 against an ace is its own row: surrender in H17 with surrender, stand otherwise; 18 and up always stands", () => {
+  assert.equal(code("hard", 17, A), "Rs");
+  assert.equal(lookup(strategy, [10, 7], A).action, "surrender");
+  assert.equal(lookup(strategy, [10, 7, 2], A).action, "stand"); // three cards: no surrender
+  assert.equal(lookup(strategy, [10, 8], A).action, "stand");
+  assert.equal(lookup(strategy, [10, 9], A).key, 18);
+  for (const s of [buildStrategy(normalizeRules({ h17: false })), buildStrategy(normalizeRules({ surrender: "none" }))]) {
+    assert.equal(code("hard", 17, A, s), "S");
+  }
+  // The rows a chart draws: 18 is added, stands everywhere, and merges with 17 only when 17 is also a stand everywhere.
+  assert.equal(HARD_ROWS.at(-1), 18);
+  const table = hardTable(strategy);
+  for (let u = 2; u <= 11; u++) assert.equal(table[18][u].code, "S");
+  assert.equal(hardLabel(18, 18), "18+");
+  assert.equal(hardLabel(17, 17), "17");
+  assert.equal(hardLabel(17, 18), "17+");
+  assert.equal(hardLabel(13, 14), "13–14");
+  assert.equal(hardLabel(9, 9), "9");
 });

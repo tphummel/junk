@@ -242,11 +242,20 @@ export const flagWhy = (rec) => (rec.flag && rec.missed ? "both" : rec.flag ? "y
 /** The current hand's cards as text. */
 export const cardsText = (cards) => cards.join(" ");
 
+/**
+ * The row a decision belongs to. Records made before hard 18 and up had its own row filed those hands under 17, so the
+ * cards settle it.
+ */
+export function decisionKey(d) {
+  if (d.kind !== "hard" || d.key < 17) return d.key;
+  return total(d.cards.map(parseCard)).total >= 18 ? 18 : 17;
+}
+
 export function situationLabel(d) {
   const up = d.up === 11 ? "A" : String(d.up);
   if (d.kind === "pair") return `Pair of ${d.key === 11 ? "aces" : d.key === 10 ? "tens" : `${d.key}s`} vs ${up}`;
   if (d.kind === "soft") return `Soft ${d.key} vs ${up}`;
-  return `Hard ${d.key >= 17 ? "17+" : d.key} vs ${up}`;
+  return `Hard ${d.key >= 18 ? "18+" : d.key} vs ${up}`;
 }
 
 const empty = () => ({
@@ -275,9 +284,10 @@ export function analyze(recs) {
       s.decisions++;
       s.byKind[d.kind][0]++;
       const b = s.byBest.get(d.best) || [0, 0]; b[0]++; s.byBest.set(d.best, b);
-      const key = `${d.kind}|${d.key}|${d.up}`;
+      const row = decisionKey(d);
+      const key = `${d.kind}|${row}|${d.up}`;
       let sit = s.bySituation.get(key);
-      if (!sit) { sit = { label: situationLabel(d), seen: 0, missed: 0, cost: 0, wrong: new Map(), best: d.best }; s.bySituation.set(key, sit); }
+      if (!sit) { sit = { label: situationLabel({ ...d, key: row }), seen: 0, missed: 0, cost: 0, wrong: new Map(), best: d.best }; s.bySituation.set(key, sit); }
       sit.seen++;
       if (d.ok) { s.right++; run++; s.longest = Math.max(s.longest, run); s.byKind[d.kind][1]++; b[1]++; }
       else {

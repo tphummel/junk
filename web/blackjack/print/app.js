@@ -1,5 +1,5 @@
 import { PRESETS, normalizeRules, shortRules, describeRules } from "../engine/rules.js";
-import { HARD_TOTALS, PAIR_CARDS, SOFT_TOTALS, buildStrategy, playerEdge } from "../engine/strategy.js";
+import { HARD_ROWS, PAIR_CARDS, SOFT_TOTALS, buildStrategy, hardLabel, hardTable, playerEdge } from "../engine/strategy.js";
 import { UPCARDS } from "../engine/ev.js";
 
 const STORE_KEY = "blackjack:rules"; // the same table the strategy charts remember
@@ -71,7 +71,6 @@ const field = (label, cls = "") => `<div class="f ${cls}"><span>${label}</span><
 function render() {
   const strategy = buildStrategy(rules);
   const edge = -playerEdge(strategy) * 100;
-  const hardLabel = (a, b) => (a === b ? (b === 17 ? "17+" : String(a)) : `${a}–${b === 17 ? "17+" : b}`);
   const softLabel = (a, b) => (a === b ? `A,${a - 11}` : `A,${a - 11}–A,${b - 11}`);
   const pairLabel = (a) => `${cardLabel(a)},${cardLabel(a)}`;
   const rulesText = shortRules(rules);
@@ -81,7 +80,7 @@ function render() {
 
   faces.front =
     `<header class="ch"><b>Basic strategy</b><span>${rulesText}</span></header>` +
-    `<div class="two">${tableHtml("Hard totals", HARD_TOTALS, strategy.hard, hardLabel)}${tableHtml("Soft totals", SOFT_TOTALS, strategy.soft, softLabel)}</div>` +
+    `<div class="two">${tableHtml("Hard totals", HARD_ROWS, hardTable(strategy), hardLabel)}${tableHtml("Soft totals", SOFT_TOTALS, strategy.soft, softLabel)}</div>` +
     `<div class="two">${tableHtml("Pairs", PAIR_CARDS, strategy.pairs, pairLabel, false)}<div>${legendHtml}` +
     `<p class="foot">Three or more cards: no double, split or surrender. D hits, Ds stands. Never take insurance.</p></div></div>`;
 

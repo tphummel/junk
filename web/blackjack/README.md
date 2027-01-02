@@ -24,6 +24,7 @@ Approximations, so the numbers can be trusted for what they are:
 - The dealer has peeked: EVs assume no dealer blackjack. Insurance is never recommended.
 - Every draw comes from the shoe with your first two cards and the dealer's upcard removed, with replacement afterward. Exact for infinite decks and a rounding error away for 4+ decks; for 1 and 2 decks it keeps the effect of the cards you can see.
 - Hard totals are judged over every two-card way to make them (weighted by how likely each is), the usual "total-dependent" strategy.
+- Hard 17 is its own row and hard 18 and up is a separate row that always stands: hard 17 against an ace is a surrender with late surrender and a dealer who hits soft 17, so a merged "17+" row would mislead.
 - Hands with three or more cards use the hit/stand half of the code (D = hit, Ds = stand, R = the letter after it).
 - The house edge assumes you follow the chart exactly. It is an estimate for the chosen rules.
 

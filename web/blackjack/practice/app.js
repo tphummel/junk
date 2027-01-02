@@ -1,5 +1,5 @@
 import { DEFAULT_RULES, normalizeRules, shortRules } from "../engine/rules.js";
-import { HARD_TOTALS, PAIR_CARDS, SOFT_TOTALS, buildStrategy, playerEdge } from "../engine/strategy.js";
+import { HARD_ROWS, PAIR_CARDS, SOFT_TOTALS, buildStrategy, hardLabel, hardTable, playerEdge } from "../engine/strategy.js";
 import { UPCARDS } from "../engine/ev.js";
 import {
   APP, SCHEMA, DEFAULT_BANKROLL, DEFAULT_BET, DEFAULT_HANDS, MOVE_PAST, MOVE_VERB, RANKS, SUITS,
@@ -654,10 +654,9 @@ function renderGuide() {
   box.dataset.done = "1";
   const st = strategyFor(rules());
   const card = (c) => (c === 11 ? "A" : String(c));
-  const hard = (a, b) => (a === b ? (b === 17 ? "17+" : String(a)) : `${a}–${b === 17 ? "17+" : b}`);
   const soft = (a, b) => (a === b ? `A,${a - 11}` : `A,${a - 11}–A,${b - 11}`);
   box.innerHTML = `<p class="muted">Dealer upcard across, your hand down. ${shortRules(rules())}.</p>
-    <div class="charts">${guideTable("Hard totals", HARD_TOTALS, st.hard, hard)}${guideTable("Soft totals", SOFT_TOTALS, st.soft, soft)}${guideTable("Pairs", PAIR_CARDS, st.pairs, (a) => `${card(a)},${card(a)}`, false)}</div>
+    <div class="charts">${guideTable("Hard totals", HARD_ROWS, hardTable(st), hardLabel)}${guideTable("Soft totals", SOFT_TOTALS, st.soft, soft)}${guideTable("Pairs", PAIR_CARDS, st.pairs, (a) => `${card(a)},${card(a)}`, false)}</div>
     <ul class="key">
       <li><b class="k S">S</b> stand</li><li><b class="k H">H</b> hit</li>
       <li><b class="k D">D</b> double, else hit</li><li><b class="k Ds">Ds</b> double, else stand</li>

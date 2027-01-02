@@ -129,6 +129,23 @@ export function buildStrategy(rules) {
   return strategy;
 }
 
+/** Hard rows as a chart draws them: 5 to 17, then 18 standing for 18 and up. Hard 17 is not always a stand (late surrender against an ace), so 18 is its own row. */
+export const HARD_ROWS = [...HARD_TOTALS, 18];
+
+/** The hard table with the 18 and up row added: stand against every upcard. @param {Strategy} strategy */
+export function hardTable(strategy) {
+  /** @type {Record<number, Cell>} */
+  const row = {};
+  for (const u of UPCARDS) row[u] = forcedStand();
+  return { ...strategy.hard, 18: row };
+}
+
+/** Row label for hard totals `a` to `b` that share one answer: "9", "13–14", "17", "18+", "17+". @param {number} a @param {number} b */
+export function hardLabel(a, b) {
+  if (b === 18) return a === 18 ? "18+" : `${a}+`;
+  return a === b ? String(a) : `${a}–${b}`;
+}
+
 /** A cell for totals the chart does not list because the answer never changes. */
 function forcedStand() {
   return /** @type {Cell} */ ({
@@ -184,7 +201,7 @@ export function lookup(strategy, cards, up) {
     cell = strategy.soft[key]?.[up];
   } else {
     kind = "hard";
-    key = Math.min(17, Math.max(5, h.total));
+    key = Math.min(18, Math.max(5, h.total)); // 18 stands for 18 and up
     cell = h.total >= 18 ? undefined : strategy.hard[key][up];
   }
   if (!cell) cell = forcedStand();
